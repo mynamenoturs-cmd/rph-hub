@@ -5,13 +5,15 @@ async function testGrounded(createGroundedEngine){
   const check=(name,condition)=>{if(!condition)throw Error(name);results.push(name)};
   let calls=0;
   const scope={subjectId:"math-demo",classId:"class-demo",date:"2027-01-18",language:"en",year:2,academicYear:2027,week:3,session:1,duration:60,teaching:true,scheduleMatched:true,mapVerified:true,exactSession:true,gate:{score:100,checks:[{ok:true}]},curriculum:{title:"Synthetic addition",sk:"DEMO-SK",sp:"DEMO-SP",objective:"Solve four of five addition questions.",criteria:"At least four correct.",rptRef:"r",dskpRef:"d",textbookRefs:["b"]},sources:[{id:"r",kind:"rpt",excerpt:"Synthetic addition",revision:"v1"},{id:"d",kind:"dskp",excerpt:"DEMO-SK DEMO-SP",revision:"v1"},{id:"b",kind:"textbook",excerpt:"Add 23 and 14. Solve five addition questions.",page:12,revision:"v1"}].map(x=>({...x,verified:true,subjectId:"math-demo",year:2,academicYear:2027,week:3,session:1})),coreTasks:[{id:"t1",text:"Add 23 and 14.",sourceId:"b"},{id:"t2",text:"Solve five addition questions.",sourceId:"b"}]};
+  const legacyPreferences={mode:"balanced",length:"standard",activities:["game","pak21","hands","diff"]};
+  scope.teachingPreferences=legacyPreferences;
   const good={phases:[{name:"Introduction",minutes:10,coreTaskIds:[],teacher:"Show counters.",pupils:"Observe.",assessment:"Oral answer."},{name:"Practice",minutes:45,coreTaskIds:["t1","t2"],teacher:"Guide addition.",pupils:"Complete source tasks.",assessment:"Check work."},{name:"Closure",minutes:5,coreTaskIds:[],teacher:"Review.",pupils:"Explain strategy.",assessment:"Exit ticket."}],suggestions:[{kind:"game",title:"Addition Bingo",minutes:10,coreTaskId:"t2",steps:"Match sums to answers.",materials:"Paper cards",assessment:"Explain matches."}],differentiation:{support:"Use counters.",core:"Complete source tasks.",challenge:"Explain two strategies."},pbd:{method:"Observation and written work",evidence:"Five answers",criterion:scope.curriculum.criteria}};
   const model=async request=>{
     calls++;
     check("Model receives no class identity",!Object.hasOwn(request.context,"classId"));
     check("Default teaching preference is Balanced",request.context.teachingPreferences.mode==="balanced");
     check("Exactly selected methods sent to model",JSON.stringify(request.context.teachingPreferences.activities)===JSON.stringify(["game","pak21","hands","diff"]));
-    check("Preference is explicit in model instruction",request.instruction.includes("BALANCED mode")&&request.instruction.includes("one per selected method"));
+    check("Preference is explicit in model instruction",request.instruction.includes("Teaching style: balanced")&&request.instruction.includes("one per selected method"));
     request.context.teachingPreferences.activities.push("digital");
     return clone(good)
   };
@@ -44,8 +46,8 @@ async function testGrounded(createGroundedEngine){
   await reject("Changed assessment criterion",o=>o.pbd.criterion="All correct.","PBD_CRITERION_MISMATCH",true);
   const edited=clone(good);edited.suggestions=[];const reviewed=engine.validateTeacherEdits(scope,edited);
   check("Teacher can remove all optional suggestions",reviewed.suggestions.length===0&&reviewed.phases[1].coreTasks.length===2);
-  check("Model cannot mutate default preferences",JSON.stringify(DEFAULT_TEACHING_PREFERENCES.activities)===JSON.stringify(["game","pak21","hands","diff"]));
-  check("Draft carries selected preferences",JSON.stringify(plan.teachingPreferences)===JSON.stringify(DEFAULT_TEACHING_PREFERENCES));
+  check("Model cannot mutate default preferences",JSON.stringify(DEFAULT_TEACHING_PREFERENCES.activities)===JSON.stringify(["pak21","diff"])&&scope.teachingPreferences.activities.length===4);
+  check("Draft carries selected preferences",JSON.stringify(plan.teachingPreferences)===JSON.stringify(legacyPreferences));
   const balanced=clone(good);
   balanced.suggestions.push(
     {...good.suggestions[0],kind:"pak21",title:"Think-Pair-Share",steps:"Compare solutions in pairs."},
@@ -64,6 +66,26 @@ async function testGrounded(createGroundedEngine){
   const suitable=await engine.generate(scope,async()=>noGame);
   check("No forced games when unsuitable",suitable.suggestions.length===0&&suitable.status==="DRAFT_REVIEW_REQUIRED");
   check("Selected methods never bypass teacher review",all.status==="DRAFT_REVIEW_REQUIRED"&&all.reflection===null);
+  const compactScope=clone(scope);delete compactScope.teachingPreferences;
+  const compact=clone(good);compact.suggestions=[{...good.suggestions[0],kind:"pak21",title:"Think-Pair-Share",steps:"Compare addition answers in pairs."}];compact.phases[1].pupils="Complete source tasks, then compare answers in pairs.";
+  const compactDraft=await engine.generate(compactScope,async r=>{
+    check("Compact PAK21 and differentiation default",JSON.stringify(r.context.teachingPreferences)===JSON.stringify(DEFAULT_TEACHING_PREFERENCES));
+    check("Model instructed to embed concrete PAK21 and avoid filler",r.instruction.includes("embed one concrete")&&r.instruction.includes("avoid generic filler"));
+    return compact;
+  });
+  check("Compact draft retains exact source and differentiation",compactDraft.phases[1].coreTasks.length===2&&Object.keys(compactDraft.differentiation).length===3);
+  let error;
+  try{await engine.generate(compactScope,async()=>good)}catch(e){error=e}check("Game not forced in compact default",error?.message==="SUGGESTION_INVALID");
+  error=null;try{await engine.generate(compactScope,async()=>({...compact,phases:compact.phases.map(p=>({...p,teacher:"word ".repeat(46)}))}))}catch(e){error=e}check("Overlong compact field rejected",error?.message==="DRAFT_TOO_VERBOSE");
+  error=null;try{await engine.generate({...compactScope,teachingPreferences:{mode:"creative",length:"compact",activities:["pak21"]}},async()=>compact)}catch(e){error=e}check("Differentiation retained in every profile",error?.message==="TEACHING_PREFERENCES_INVALID");
+  const creativeScope={...compactScope,teachingPreferences:{mode:"creative",length:"compact",activities:["game","pak21","hands","diff"]}};
+  const creative=await engine.generate(creativeScope,async()=>good);
+  check("Teacher can choose creative compact game",creative.teachingPreferences.mode==="creative"&&creative.suggestions[0].kind==="game");
+  error=null;try{await engine.generate(creativeScope,async()=>balanced)}catch(e){error=e}check("Compact length limits optional suggestions",error?.message==="SUGGESTION_INVALID");
+  const strictScope={...compactScope,teachingPreferences:{mode:"strict",length:"compact",activities:["diff"]}};
+  const strict=await engine.generate(strictScope,async()=>({...good,suggestions:[]}));
+  check("Teacher can choose source-only method",strict.suggestions.length===0&&strict.curriculum.sp===scope.curriculum.sp);
+  await reject("Preference cannot bypass failed gate",s=>{s.teachingPreferences={mode:"creative",length:"standard",activities:["game","pak21","hands","diff"]};s.gate.score=99},"ACCURACY_GATE_FAILED");
   return results;
 }
 const results=await testGrounded(createGroundedEngine);
