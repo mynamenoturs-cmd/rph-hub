@@ -1,0 +1,38 @@
+import {createEducationAgent} from '../experimental/rph-education-agent.mjs';
+import {EDUCATION_SKILLS} from '../experimental/education-skills.mjs';
+import {createGroundedEngine} from '../experimental/ai-source-grounded.mjs';
+async function testAgent(createEducationAgent,skills,createGroundedEngine){
+ const results=[],check=(n,v)=>{if(!v)throw Error(n);results.push(n)},copy=v=>JSON.parse(JSON.stringify(v));
+ const reject=async(n,f,code)=>{let err;try{await f()}catch(e){err=e}check(n,err?.message===code)};
+ const catalog={diagnostics:[],activate:name=>{const s=skills.find(s=>s.name===name);return s?{ok:true,value:s.body}:{ok:false}}};
+ const scope={subjectId:"demo-math",classId:"test-class",date:"2027-01-18",language:"en",year:2,academicYear:2027,week:3,session:1,duration:30,teaching:true,scheduleMatched:true,mapVerified:true,exactSession:true,gate:{score:100,checks:[{ok:true}]},curriculum:{title:"Synthetic addition",sk:"DEMO-SK",sp:"DEMO-SP",objective:"Solve four of five sums.",criteria:"At least four correct.",rptRef:"r",dskpRef:"d",textbookRefs:["b"]},sources:[{id:"r",kind:"rpt",revision:"v1",excerpt:"Synthetic addition"},{id:"d",kind:"dskp",revision:"v1",excerpt:"DEMO-SK DEMO-SP"},{id:"b",kind:"textbook",revision:"v1",page:12,excerpt:"Solve five addition questions."}].map(x=>({...x,verified:true,subjectId:"demo-math",year:2,academicYear:2027,week:3,session:1})),coreTasks:[{id:"t",text:"Solve five addition questions.",sourceId:"b"}]};
+ const good={phases:[{name:"Practice",minutes:30,coreTaskIds:["t"],teacher:"Model one sum.",pupils:"Solve five sums and compare answers in pairs.",assessment:"Check four correct."}],suggestions:[],differentiation:{support:"Use counters.",core:"Solve independently.",challenge:"Explain strategies."},pbd:{method:"Written work",evidence:"Five answers",criterion:scope.curriculum.criteria}};
+ const engine=createGroundedEngine();let calls=0,loaded=0,last,backups=0;
+ const loadCatalog=async()=>{loaded++;return catalog};
+ const provider=async req=>{calls++;last=req;return copy(good)};
+ const backup=async req=>{backups++;return provider(req)};
+ const run=createEducationAgent({loadCatalog,providers:{main:provider,backup},primary:"main"});
+ const draft=await engine.generate(scope,run);
+ check("Compact PAK21 and differentiation skills activated",last.instruction.includes("pak21\n")&&last.instruction.includes("differentiated-learning\n")&&last.instruction.includes("compact-rph\n"));
+ check("Unselected optional skills not loaded",!last.instruction.includes("game-based-learning\n")&&!last.instruction.includes("hands-on-learning\n"));
+ check("Source-only policy and review preserved",draft.referencePolicy==="SOURCE_ONLY"&&draft.status==="DRAFT_REVIEW_REQUIRED");
+ check("One call per normal draft",calls===1);
+ await reject("Missing source blocks catalog and model",()=>engine.generate({...scope,sources:scope.sources.slice(0,2)},run),"REQUIRED_SOURCE_MISSING");check("No invocation on failed gate",calls===1&&loaded===1);
+ const creative={...scope,teachingPreferences:{mode:"creative",length:"standard",activities:["game","pak21","hands","diff"]}};
+ await engine.generate(creative,run);check("Teacher optional skills activated",last.instruction.includes("game-based-learning\n")&&last.instruction.includes("hands-on-learning\n"));
+ await reject("Missing mandatory skill blocks inference",()=>engine.generate(scope,createEducationAgent({loadCatalog:async()=>({...catalog,activate:()=>({ok:false})}),providers:{main:provider},primary:"main"})),"REQUIRED_SKILL_MISSING");
+ await reject("Catalog diagnostics block inference",()=>engine.generate(scope,createEducationAgent({loadCatalog:async()=>({...catalog,diagnostics:[{}]}),providers:{main:provider},primary:"main"})),"SKILLS_CATALOG_INVALID");
+ const offline=async()=>{throw Error("AI_RATE_LIMITED")};
+ await reject("Fallback disabled by default",()=>engine.generate(scope,createEducationAgent({loadCatalog,providers:{main:offline,backup},primary:"main",fallback:"backup"})),"AI_RATE_LIMITED");
+ check("No silent fallback",backups===0);
+ const switched=await engine.generate(scope,createEducationAgent({loadCatalog,providers:{main:offline,backup},primary:"main",fallback:"backup",allowFallback:true}));
+ check("Authorized fallback works once",backups===1&&switched.status==="DRAFT_REVIEW_REQUIRED");
+ await reject("Other errors do not trigger fallback",()=>engine.generate(scope,createEducationAgent({loadCatalog,providers:{main:async()=>{throw Error("AI_RESPONSE_INVALID_JSON")},backup},primary:"main",fallback:"backup",allowFallback:true})),"AI_RESPONSE_INVALID_JSON");
+ check("No extra fallback consumption",backups===1);
+ await reject("Invalid duration still blocked",()=>engine.generate(scope,createEducationAgent({loadCatalog,providers:{main:async()=>({...good,phases:[{...good.phases[0],minutes:31}]})},primary:"main"})),"DURATION_MISMATCH");
+ check("No duplicate skill names",new Set(skills.map(x=>x.name)).size===skills.length);
+ return results;
+}
+const results=await testAgent(createEducationAgent,EDUCATION_SKILLS,createGroundedEngine);
+for(const name of results)console.log('PASS '+name);
+console.log(results.length+' education agent checks passed');
