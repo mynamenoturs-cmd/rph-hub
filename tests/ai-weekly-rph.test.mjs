@@ -18,7 +18,7 @@ async function testWeekly(createWeeklyGenerator,createGroundedEngine){
   const model=async r=>{
     modelRequests.push(r);
     if(r.context.session===5)throw Error("synthetic provider failure");
-    return {phases:[{name:"Practice",minutes:r.context.duration,coreTaskIds:["t1"],teacher:"Guide addition.",pupils:"Complete source tasks.",assessment:"Check work."}],suggestions:[{kind:"game",title:"Addition Bingo",minutes:5,coreTaskId:"t1",steps:"Match sums.",materials:"Cards",assessment:"Explain matches."}],differentiation:{support:"Use counters.",core:"Solve independently.",challenge:"Explain strategies."},pbd:{method:"Written work",evidence:"Five answers",criterion:r.context.curriculum.criteria}};
+    return {phases:[{name:"Practice",minutes:r.context.duration,coreTaskIds:["t1"],teacher:"Guide addition.",pupils:"Complete source tasks and compare answers in pairs.",assessment:"Check work."}],suggestions:[{kind:"pak21",title:"Think-Pair-Share",minutes:5,coreTaskId:"t1",steps:"Compare sums in pairs.",materials:"Cards",assessment:"Explain matches."}],differentiation:{support:"Use counters.",core:"Solve independently.",challenge:"Explain strategies."},pbd:{method:"Written work",evidence:"Five answers",criterion:r.context.curriculum.criteria}};
   };
   const weekly=createWeeklyGenerator({grounded:createGroundedEngine(),resolveScope:resolver,model});
   const plan=weekly.plan(input);
@@ -33,7 +33,7 @@ async function testWeekly(createWeeklyGenerator,createGroundedEngine){
   check("Missing DSKP prevents model call",!modelRequests.some(x=>x.context.session===4));
   check("AI error does not prevent later lesson",result.sessions.at(-1).status==="DRAFT_REVIEW_REQUIRED");
   check("No automatic approval or submission",result.canSubmit===false&&result.sessions.filter(x=>x.draft).every(x=>x.draft.status==="DRAFT_REVIEW_REQUIRED"&&x.draft.reflection===null));
-  check("Balanced methods passed to real grounded contract",modelRequests.every(x=>x.context.teachingPreferences.mode==="balanced"&&x.context.teachingPreferences.activities.join(",")==="game,pak21,hands,diff"));
+  check("Balanced methods passed to real grounded contract",modelRequests.every(x=>x.context.teachingPreferences.mode==="balanced"&&x.context.teachingPreferences.length==="compact"&&x.context.teachingPreferences.activities.join(",")==="pak21,diff"));
   check("Class and teacher identity excluded from model",modelRequests.every(x=>!("classId" in x.context)&&!("teacherId" in x.context)));
   check("Progress starts pending and finishes settled",progress[0].pending===5&&progress.at(-1).pending===0);
   const overlapping=copy(input);overlapping.timetable.push(row("conflict",1,"08:15","08:45",{subject_id:"bm"}));
@@ -59,6 +59,9 @@ async function testWeekly(createWeeklyGenerator,createGroundedEngine){
   const running=concurrent.generate(single);
   await reject("Concurrent weekly generation blocked",()=>concurrent.generate(single),"WEEK_BUSY");release();await running;
   check("Can generate again after previous batch settles",(await concurrent.generate(single)).counts.review===1);
+  const profile={mode:"creative",length:"standard",activities:["game","pak21","hands","diff"]};
+  const custom=await weekly.generate({...single,teachingPreferences:profile});
+  check("Teacher weekly preference applied",custom.sessions[0].draft.teachingPreferences.mode==="creative"&&custom.sessions[0].draft.teachingPreferences.length==="standard");
   return results;
 }
 const results=await testWeekly(createWeeklyGenerator,createGroundedEngine);
