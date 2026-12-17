@@ -1,0 +1,47 @@
+name: AI Pilot Integration (no deployment)
+on:
+  push:
+    branches: [test/ai-erph-workflow-pilot]
+permissions:
+  contents: read
+concurrency:
+  group: ai-pilot-integration
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/test/ai-erph-workflow-pilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run all synthetic AI pilot suites
+        run: |
+          set -euo pipefail
+          for f in tests/ai-erph-workflow-pilot.test.mjs tests/ai-source-grounded.test.mjs tests/ai-weekly-rph.test.mjs tests/rph-library-quality-gate.test.mjs tests/ai-workers-model.test.mjs tests/rph-education-agent.test.mjs tests/ai-custom-durable.test.mjs tests/ai-control-center.test.mjs tests/ai-generation-center.test.mjs tests/ai-weekly-docx.test.mjs; do
+            node "$f"
+          done
+      - name: Build isolated static preview
+        run: node scripts/build-ai-preview.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rph-ai-static-preview
+          path: dist-rph-ai-preview/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Install documented Agents SDK version
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0
+      - name: Check official SDK integration
+        run: |
+          node scripts/check-education-sdk.mjs
+          node scripts/ai-sdk-integration-smoke.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rph-ai-synthetic-word
+          path: preview-test-output/*.docx
+          retention-days: 7
+          if-no-files-found: error
