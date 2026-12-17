@@ -16,7 +16,7 @@ export function createWeeklyGenerator({grounded,resolveScope,model}){
     const d=new Date(v+"T00:00:00Z");
     return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v?(d.getUTCDay()||7):0;
   };
-  const allowedErrors=new Set(["SCOPE_INVALID","SESSION_NOT_VERIFIED","ACCURACY_GATE_FAILED","CURRICULUM_INVALID","SOURCE_SCOPE_INVALID","REQUIRED_SOURCE_MISSING","CURRICULUM_EVIDENCE_MISMATCH","CORE_TASK_NOT_IN_SOURCE","AI_SCHEMA_INVALID","PHASE_INVALID","DURATION_MISMATCH","CORE_TASK_COVERAGE_FAILED","SUGGESTION_INVALID","DUPLICATE_SUGGESTION_KIND","DIFFERENTIATION_INVALID","PBD_CRITERION_MISMATCH"]);
+  const allowedErrors=new Set(["SCOPE_INVALID","SESSION_NOT_VERIFIED","ACCURACY_GATE_FAILED","CURRICULUM_INVALID","SOURCE_SCOPE_INVALID","REQUIRED_SOURCE_MISSING","CURRICULUM_EVIDENCE_MISMATCH","CORE_TASK_NOT_IN_SOURCE","AI_SCHEMA_INVALID","PHASE_INVALID","DURATION_MISMATCH","CORE_TASK_COVERAGE_FAILED","SUGGESTION_INVALID","DUPLICATE_SUGGESTION_KIND","DIFFERENTIATION_INVALID","PBD_CRITERION_MISMATCH","TEACHING_PREFERENCES_INVALID","DRAFT_TOO_VERBOSE"]);
   fail(typeof grounded?.generate==="function"&&typeof resolveScope==="function"&&typeof model==="function","ADAPTER_REQUIRED");
   let busy=false;
   function build(input){
@@ -55,7 +55,7 @@ export function createWeeklyGenerator({grounded,resolveScope,model}){
         j.status="BLOCKED";j.reason="AMBIGUOUS_SESSION_ORDER";
       }
     }
-    return {teacherId:s.teacherId,jobs};
+    return {teacherId:s.teacherId,jobs,teachingPreferences:s.teachingPreferences};
   }
   function summary(jobs){
     const counts={total:jobs.length,pending:0,review:0,blocked:0,skipped:0,failed:0};
@@ -71,7 +71,7 @@ export function createWeeklyGenerator({grounded,resolveScope,model}){
     async generate(input,{onProgress}={}){
       fail(!busy,"WEEK_BUSY");busy=true;
       try{
-        const {teacherId,jobs}=build(input);
+        const {teacherId,jobs,teachingPreferences}=build(input);
         const notify=()=>{if(typeof onProgress==="function")try{onProgress(snapshot(jobs))}catch{}};
         notify();
         // Serial calls avoid bursts and race conditions in the source resolver.
@@ -87,7 +87,7 @@ export function createWeeklyGenerator({grounded,resolveScope,model}){
           if(!match){j.status="BLOCKED";j.reason="SOURCE_SESSION_MISMATCH";notify();continue;}
           let modelCalled=false,modelFailed=false;
           try{
-            const draft=await grounded.generate(scope,async request=>{
+            const draft=await grounded.generate({...scope,teachingPreferences},async request=>{
               modelCalled=true;
               try{return await model(request)}catch{modelFailed=true;throw Error("MODEL_FAILED")}
             });
