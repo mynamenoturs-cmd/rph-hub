@@ -4,18 +4,19 @@
 *{box-sizing:border-box}body{margin:0;background:#f4f5f9;color:#23283b;font:15px system-ui,sans-serif}main{max-width:800px;margin:auto;padding:20px 16px 42px}h1{font-size:26px;margin:4px 0}h2{font-size:18px;margin:0 0 10px}h3{font-size:15px;margin:12px 0 6px}p{line-height:1.5;margin:8px 0}.muted{font-size:13px;color:#606b80}.notice{background:#fff3cd;padding:12px;border-radius:10px}.card{background:#fff;border:1px solid #e0e4ef;border-radius:14px;padding:16px;margin:12px 0}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.buttons{display:flex;gap:8px;flex-wrap:wrap}button{background:#5046b5;color:white;border:0;border-radius:8px;padding:11px 15px;font:inherit;font-weight:600;cursor:pointer}button.secondary{background:#edf0fb;color:#413b85}button:disabled{opacity:.45;cursor:not-allowed}textarea{width:100%;font:inherit;border:1px solid #d5dbea;border-radius:8px;padding:9px;background:white;min-height:66px;resize:vertical}label{display:block;margin:9px 0 5px;font-weight:600}.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:10px 0}.metric{background:#f1f3fa;border-radius:9px;padding:10px}.metric strong{font-size:23px;display:block}.lesson{border-top:1px solid #e6e9f2;padding:13px 0}.badge{font-size:12px;background:#eff1f7;padding:5px 8px;border-radius:6px}.error{color:#b42318}.lock{background:#eef6f1;border-radius:9px;padding:12px;margin:10px 0}dialog{width:min(94vw,680px);max-height:88vh;border:1px solid #dbe0ea;border-radius:14px;padding:18px}dialog::backdrop{background:#171b3380}.check{font-weight:400;display:flex;gap:8px;align-items:center}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px ui-monospace,monospace;max-height:320px;overflow:auto}hr{border:0;border-top:1px solid #e5e7ef;margin:15px 0}
 </style></head><body><main>
 <header><p class="muted">RPH HUB / PREVIEW</p><h1>AI Generation Center</h1><p class="muted">Source-First · Accuracy Gate · Semakan Guru</p></header>
-<p class="notice">DEMO SINTETIK: bukan RPT, DSKP atau buku teks sebenar. Tiada panggilan AI, simpanan kekal, Word, Drive atau Classroom.</p>
+<p class="notice">DEMO SINTETIK: bukan RPT, DSKP atau buku teks sebenar. Tiada panggilan AI, simpanan kekal, Drive atau Classroom. Fail Word dilabel sebagai simulasi.</p>
 <div class="card"><div class="row"><h2>Minggu 3 · 2027</h2><span class="badge">Compact / Balanced</span></div>
 <label class="check"><input id="missing" type="checkbox">Simulasikan DSKP tidak lengkap pada Rabu</label>
 <div class="buttons"><button id="plan" class="secondary">Semak jadual baharu</button><button id="generate">Jana draf simulasi</button></div><p id="status" class="muted" aria-live="polite"></p></div>
 <div class="card"><h2>RPH mingguan</h2><div class="counts" id="counts"></div><div id="lessons"></div></div>
-<div class="card"><h2>Penyediaan eksport</h2><p class="muted">Semua sesi PdP perlu diluluskan. Sumber disemak semula sebelum menyediakan bundle eksport.</p><button id="prepare" disabled>Sediakan bundle mingguan</button><p id="exportStatus" class="muted" aria-live="polite"></p><pre id="bundle" hidden></pre></div>
+<div class="card"><h2>Penyediaan eksport</h2><p class="muted">Semua sesi PdP perlu diluluskan. Sumber disemak semula sebelum menyediakan bundle eksport.</p><button id="prepare" disabled>Muat turun Word mingguan</button><p id="exportStatus" class="muted" aria-live="polite"></p><pre id="bundle" hidden></pre></div>
 <dialog id="review"><form id="reviewForm"><div class="row"><h2>Semak RPH</h2><button type="button" class="secondary" id="close">Tutup</button></div><div class="lock" id="locked"></div><div id="editor"></div><hr><label class="check"><input type="checkbox" id="curriculum">Sumber dan tugasan teras tepat</label><label class="check"><input type="checkbox" id="pedagogy">Aktiviti, PAK21, PdP Terbeza dan PBD sesuai</label><label class="check"><input type="checkbox" id="timing">Masa PdP sesuai</label><div class="buttons"><button type="button" id="saveEdit" class="secondary">Simpan suntingan</button><button type="submit">Simpan & luluskan</button></div><p id="reviewStatus" class="muted" aria-live="polite"></p></form></dialog>
 </main><script type="module">
 import {createGroundedEngine} from "./ai-source-grounded.mjs";
 import {createWeeklyGenerator} from "./ai-weekly-rph.mjs";
 import {createGenerationCenter} from "./ai-generation-center.mjs";
 import {createGenerationDemo} from "./ai-generation-demo.mjs";
+import {buildWeeklyDocx} from "./ai-weekly-docx.mjs";
 const el=id=>document.getElementById(id);
 const demo=createGenerationDemo(),grounded=createGroundedEngine();
 const weekly=createWeeklyGenerator({grounded,resolveScope:demo.resolveScope,model:demo.model});
@@ -65,6 +66,6 @@ el("review").addEventListener("cancel",e=>{if(editorBusy)e.preventDefault()});
 el("close").onclick=()=>{if(!editorBusy)el("review").close()};
 el("saveEdit").onclick=()=>saveReview(false);
 el("reviewForm").onsubmit=e=>{e.preventDefault();saveReview(true)};
-el("prepare").onclick=async()=>{invalidateBundle();try{const promise=center.prepareWeekly();render();const result=await promise;el("bundle").textContent=JSON.stringify(result,null,2);el("bundle").hidden=false;message("exportStatus","Bundle demo disediakan — belum fail Word.")}catch(e){message("exportStatus",e.message,true)}finally{render()}};
+el("prepare").onclick=async()=>{invalidateBundle();try{const promise=center.prepareWeekly();render();const result=await promise;const doc=buildWeeklyDocx(result);const url=URL.createObjectURL(new Blob([doc.bytes],{type:doc.mime}));const a=document.createElement("a");a.href=url;a.download=doc.filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);message("exportStatus","Fail Word simulasi telah disediakan untuk muat turun.")}catch(e){message("exportStatus",e.message,true)}finally{render()}};
 await action(()=>center.plan(selection));
 </script></body></html>
