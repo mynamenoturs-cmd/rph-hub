@@ -1,4 +1,4 @@
-import { createGroundedEngine } from '../experimental/ai-source-grounded.mjs';
+import { createGroundedEngine, DEFAULT_TEACHING_PREFERENCES } from '../experimental/ai-source-grounded.mjs';
 
 async function testGrounded(createGroundedEngine){
   const clone=x=>JSON.parse(JSON.stringify(x)),engine=createGroundedEngine(),results=[];
@@ -6,7 +6,15 @@ async function testGrounded(createGroundedEngine){
   let calls=0;
   const scope={subjectId:"math-demo",classId:"class-demo",date:"2027-01-18",language:"en",year:2,academicYear:2027,week:3,session:1,duration:60,teaching:true,scheduleMatched:true,mapVerified:true,exactSession:true,gate:{score:100,checks:[{ok:true}]},curriculum:{title:"Synthetic addition",sk:"DEMO-SK",sp:"DEMO-SP",objective:"Solve four of five addition questions.",criteria:"At least four correct.",rptRef:"r",dskpRef:"d",textbookRefs:["b"]},sources:[{id:"r",kind:"rpt",excerpt:"Synthetic addition",revision:"v1"},{id:"d",kind:"dskp",excerpt:"DEMO-SK DEMO-SP",revision:"v1"},{id:"b",kind:"textbook",excerpt:"Add 23 and 14. Solve five addition questions.",page:12,revision:"v1"}].map(x=>({...x,verified:true,subjectId:"math-demo",year:2,academicYear:2027,week:3,session:1})),coreTasks:[{id:"t1",text:"Add 23 and 14.",sourceId:"b"},{id:"t2",text:"Solve five addition questions.",sourceId:"b"}]};
   const good={phases:[{name:"Introduction",minutes:10,coreTaskIds:[],teacher:"Show counters.",pupils:"Observe.",assessment:"Oral answer."},{name:"Practice",minutes:45,coreTaskIds:["t1","t2"],teacher:"Guide addition.",pupils:"Complete source tasks.",assessment:"Check work."},{name:"Closure",minutes:5,coreTaskIds:[],teacher:"Review.",pupils:"Explain strategy.",assessment:"Exit ticket."}],suggestions:[{kind:"game",title:"Addition Bingo",minutes:10,coreTaskId:"t2",steps:"Match sums to answers.",materials:"Paper cards",assessment:"Explain matches."}],differentiation:{support:"Use counters.",core:"Complete source tasks.",challenge:"Explain two strategies."},pbd:{method:"Observation and written work",evidence:"Five answers",criterion:scope.curriculum.criteria}};
-  const model=async request=>{calls++;check("Model receives no class identity",!Object.hasOwn(request.context,"classId"));return clone(good)};
+  const model=async request=>{
+    calls++;
+    check("Model receives no class identity",!Object.hasOwn(request.context,"classId"));
+    check("Default teaching preference is Balanced",request.context.teachingPreferences.mode==="balanced");
+    check("Exactly selected methods sent to model",JSON.stringify(request.context.teachingPreferences.activities)===JSON.stringify(["game","pak21","hands","diff"]));
+    check("Preference is explicit in model instruction",request.instruction.includes("BALANCED mode")&&request.instruction.includes("one per selected method"));
+    request.context.teachingPreferences.activities.push("digital");
+    return clone(good)
+  };
   const reject=async(name,mutate,code,outputMutation=false)=>{const input=clone(scope),output=clone(good);mutate(outputMutation?output:input);let error;try{await engine.generate(input,async()=>{calls++;return output})}catch(e){error=e}check(name,error?.message===code)};
   await reject("Missing RPT",s=>s.sources=s.sources.filter(x=>x.kind!=="rpt"),"REQUIRED_SOURCE_MISSING");
   await reject("Missing DSKP",s=>s.sources=s.sources.filter(x=>x.kind!=="dskp"),"REQUIRED_SOURCE_MISSING");
@@ -36,6 +44,26 @@ async function testGrounded(createGroundedEngine){
   await reject("Changed assessment criterion",o=>o.pbd.criterion="All correct.","PBD_CRITERION_MISMATCH",true);
   const edited=clone(good);edited.suggestions=[];const reviewed=engine.validateTeacherEdits(scope,edited);
   check("Teacher can remove all optional suggestions",reviewed.suggestions.length===0&&reviewed.phases[1].coreTasks.length===2);
+  check("Model cannot mutate default preferences",JSON.stringify(DEFAULT_TEACHING_PREFERENCES.activities)===JSON.stringify(["game","pak21","hands","diff"]));
+  check("Draft carries selected preferences",JSON.stringify(plan.teachingPreferences)===JSON.stringify(DEFAULT_TEACHING_PREFERENCES));
+  const balanced=clone(good);
+  balanced.suggestions.push(
+    {...good.suggestions[0],kind:"pak21",title:"Think-Pair-Share",steps:"Compare solutions in pairs."},
+    {...good.suggestions[0],kind:"hands_on",title:"Number blocks",steps:"Model the addition using counters."}
+  );
+  const all=await engine.generate(scope,async()=>balanced);
+  check("All three selected creative methods accepted",all.suggestions.length===3&&all.suggestions.map(a=>a.kind).join(",")==="game,pak21,hands_on");
+  check("All three differentiated tiers retained",Object.keys(all.differentiation).sort().join(",")==="challenge,core,support");
+  check("Total timetable duration unchanged",all.phases.reduce((sum,p)=>sum+p.minutes,0)===scope.duration);
+  check("Optional activity time not added to timetable",all.suggestions.every(a=>a.optional&&a.timing==="WITHIN_LINKED_PHASE_NOT_ADDITIVE"));
+  await reject("Unselected digital suggestion rejected",o=>o.suggestions[0].kind="digital","SUGGESTION_INVALID",true);
+  await reject("Unselected inquiry suggestion rejected",o=>o.suggestions[0].kind="inquiry","SUGGESTION_INVALID",true);
+  await reject("Duplicate activity method rejected",o=>o.suggestions.push({...o.suggestions[0]}),"DUPLICATE_SUGGESTION_KIND",true);
+  await reject("More than three optional suggestions rejected",o=>o.suggestions.push(...[1,2,3].map(i=>({...o.suggestions[0],title:"Extra "+i}))),"SUGGESTION_INVALID",true);
+  const noGame=clone(good);noGame.suggestions=[];
+  const suitable=await engine.generate(scope,async()=>noGame);
+  check("No forced games when unsuitable",suitable.suggestions.length===0&&suitable.status==="DRAFT_REVIEW_REQUIRED");
+  check("Selected methods never bypass teacher review",all.status==="DRAFT_REVIEW_REQUIRED"&&all.reflection===null);
   return results;
 }
 const results=await testGrounded(createGroundedEngine);
