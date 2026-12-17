@@ -1,6 +1,6 @@
 // Temporary loader for the RPH routing / verified-map / teacher-review / quality hotfixes.
 // Keeps the canonical app blob unchanged while loading small patches after it.
-document.write('<script src="rph-record-versions.js?v=safe-history-20261009j"><\/script>');
+document.write('<script src="rph-record-versions.js?v=erph-assignment-picker-20261217a"><\/script>');
 document.write('<script src="rph-approved-library.js?v=safe-history-20261009j"><\/script>');
 document.write('<script src="app-v03334-original.js?v=safe-history-20261009j"><\/script>');
 document.write('<script src="rph-record-history-ui.js?v=safe-history-20261009j"><\/script>');
