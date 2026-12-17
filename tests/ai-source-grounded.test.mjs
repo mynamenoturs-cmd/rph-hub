@@ -1,0 +1,43 @@
+import { createGroundedEngine } from '../experimental/ai-source-grounded.mjs';
+
+async function testGrounded(createGroundedEngine){
+  const clone=x=>JSON.parse(JSON.stringify(x)),engine=createGroundedEngine(),results=[];
+  const check=(name,condition)=>{if(!condition)throw Error(name);results.push(name)};
+  let calls=0;
+  const scope={subjectId:"math-demo",classId:"class-demo",date:"2027-01-18",language:"en",year:2,academicYear:2027,week:3,session:1,duration:60,teaching:true,scheduleMatched:true,mapVerified:true,exactSession:true,gate:{score:100,checks:[{ok:true}]},curriculum:{title:"Synthetic addition",sk:"DEMO-SK",sp:"DEMO-SP",objective:"Solve four of five addition questions.",criteria:"At least four correct.",rptRef:"r",dskpRef:"d",textbookRefs:["b"]},sources:[{id:"r",kind:"rpt",excerpt:"Synthetic addition",revision:"v1"},{id:"d",kind:"dskp",excerpt:"DEMO-SK DEMO-SP",revision:"v1"},{id:"b",kind:"textbook",excerpt:"Add 23 and 14. Solve five addition questions.",page:12,revision:"v1"}].map(x=>({...x,verified:true,subjectId:"math-demo",year:2,academicYear:2027,week:3,session:1})),coreTasks:[{id:"t1",text:"Add 23 and 14.",sourceId:"b"},{id:"t2",text:"Solve five addition questions.",sourceId:"b"}]};
+  const good={phases:[{name:"Introduction",minutes:10,coreTaskIds:[],teacher:"Show counters.",pupils:"Observe.",assessment:"Oral answer."},{name:"Practice",minutes:45,coreTaskIds:["t1","t2"],teacher:"Guide addition.",pupils:"Complete source tasks.",assessment:"Check work."},{name:"Closure",minutes:5,coreTaskIds:[],teacher:"Review.",pupils:"Explain strategy.",assessment:"Exit ticket."}],suggestions:[{kind:"game",title:"Addition Bingo",minutes:10,coreTaskId:"t2",steps:"Match sums to answers.",materials:"Paper cards",assessment:"Explain matches."}],differentiation:{support:"Use counters.",core:"Complete source tasks.",challenge:"Explain two strategies."},pbd:{method:"Observation and written work",evidence:"Five answers",criterion:scope.curriculum.criteria}};
+  const model=async request=>{calls++;check("Model receives no class identity",!Object.hasOwn(request.context,"classId"));return clone(good)};
+  const reject=async(name,mutate,code,outputMutation=false)=>{const input=clone(scope),output=clone(good);mutate(outputMutation?output:input);let error;try{await engine.generate(input,async()=>{calls++;return output})}catch(e){error=e}check(name,error?.message===code)};
+  await reject("Missing RPT",s=>s.sources=s.sources.filter(x=>x.kind!=="rpt"),"REQUIRED_SOURCE_MISSING");
+  await reject("Missing DSKP",s=>s.sources=s.sources.filter(x=>x.kind!=="dskp"),"REQUIRED_SOURCE_MISSING");
+  await reject("Missing textbook",s=>s.sources=s.sources.filter(x=>x.kind!=="textbook"),"REQUIRED_SOURCE_MISSING");
+  await reject("Wrong academic year",s=>s.sources[0].academicYear=2026,"SOURCE_SCOPE_INVALID");
+  await reject("Wrong subject",s=>s.sources[1].subjectId="other","SOURCE_SCOPE_INVALID");
+  await reject("Wrong session",s=>s.sources[2].session=2,"SOURCE_SCOPE_INVALID");
+  await reject("Gate failure",s=>s.gate.checks[0].ok=false,"ACCURACY_GATE_FAILED");
+  await reject("No teaching",s=>s.teaching=false,"SESSION_NOT_VERIFIED");
+  await reject("Fabricated source task",s=>s.coreTasks[0].text="Multiply numbers.","CORE_TASK_NOT_IN_SOURCE");
+  await reject("Unmatched standard",s=>s.curriculum.sp="DEMO-FAKE","CURRICULUM_EVIDENCE_MISMATCH");
+  check("Preflight failures never call model",calls===0);
+  const plan=await engine.generate(scope,model);
+  check("Verified curriculum retained",JSON.stringify(plan.curriculum)===JSON.stringify(scope.curriculum));
+  check("Textbook task text retained",plan.phases[1].coreTasks[0].text===scope.coreTasks[0].text);
+  check("Games separately marked optional AI",plan.suggestions[0].origin==="AI_SUGGESTION"&&plan.suggestions[0].optional&&plan.suggestions[0].timing==="WITHIN_LINKED_PHASE_NOT_ADDITIVE");
+  check("Reflection not invented",plan.reflection===null);
+  check("Review is mandatory",plan.status==="DRAFT_REVIEW_REQUIRED");
+  await reject("AI cannot replace SK",o=>o.sk="other","AI_SCHEMA_INVALID",true);
+  await reject("Missing core task",o=>o.phases[1].coreTaskIds=["t1"],"CORE_TASK_COVERAGE_FAILED",true);
+  await reject("Repeated core task",o=>o.phases[0].coreTaskIds=["t1"],"CORE_TASK_COVERAGE_FAILED",true);
+  await reject("Wrong total minutes",o=>o.phases[0].minutes=15,"DURATION_MISMATCH",true);
+  await reject("Game not linked to verified task",o=>o.suggestions[0].coreTaskId="invented","SUGGESTION_INVALID",true);
+  await reject("Game exceeds allotted phase",o=>o.suggestions[0].minutes=46,"SUGGESTION_INVALID",true);
+  await reject("Fake textbook citation on game",o=>o.suggestions[0].page=99,"SUGGESTION_INVALID",true);
+  await reject("Missing differentiated tier",o=>delete o.differentiation.support,"DIFFERENTIATION_INVALID",true);
+  await reject("Changed assessment criterion",o=>o.pbd.criterion="All correct.","PBD_CRITERION_MISMATCH",true);
+  const edited=clone(good);edited.suggestions=[];const reviewed=engine.validateTeacherEdits(scope,edited);
+  check("Teacher can remove all optional suggestions",reviewed.suggestions.length===0&&reviewed.phases[1].coreTasks.length===2);
+  return results;
+}
+const results=await testGrounded(createGroundedEngine);
+for (const name of results) console.log('PASS '+name);
+console.log(results.length+' source-grounded synthetic checks passed');
