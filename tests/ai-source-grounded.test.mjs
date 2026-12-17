@@ -86,6 +86,22 @@ async function testGrounded(createGroundedEngine){
   const strict=await engine.generate(strictScope,async()=>({...good,suggestions:[]}));
   check("Teacher can choose source-only method",strict.suggestions.length===0&&strict.curriculum.sp===scope.curriculum.sp);
   await reject("Preference cannot bypass failed gate",s=>{s.teachingPreferences={mode:"creative",length:"standard",activities:["game","pak21","hands","diff"]};s.gate.score=99},"ACCURACY_GATE_FAILED");
+  const libraryScope={...clone(compactScope),libraryExamples:[{id:"old-rph",approved:true,qualityScore:100,content:"LIBRARY_ONLY_SENTINEL generic content"}],approvedLibrary:{content:"LIBRARY_ONLY_SENTINEL"}};
+  const fresh=await engine.generate(libraryScope,async request=>{
+    check("Source-only policy is explicit",request.context.referencePolicy==="SOURCE_ONLY"&&request.instruction.includes("Library approval is not evidence"));
+    check("Historical examples never sent to model",!JSON.stringify(request).includes("LIBRARY_ONLY_SENTINEL"));
+    check("Library field cannot add new curriculum evidence",request.context.sources.every(x=>["rpt","dskp","textbook"].includes(x.kind)));
+    return compact;
+  });
+  check("Draft records source-only provenance",fresh.referencePolicy==="SOURCE_ONLY"&&fresh.sourceEvidence.length===3);
+  const noLibrary=await engine.generate(compactScope,async()=>compact);
+  check("Draft works without any library",JSON.stringify(fresh)===JSON.stringify(noLibrary));
+  let libraryError;
+  try{await engine.generate({...libraryScope,sources:libraryScope.sources.filter(x=>x.kind!=="textbook")},async()=>{throw Error("MODEL_SHOULD_NOT_RUN")})}catch(e){libraryError=e}
+  check("Approved library cannot replace textbook",libraryError?.message==="REQUIRED_SOURCE_MISSING");
+  libraryError=null;
+  try{await engine.generate({...libraryScope,gate:{score:90,checks:[{ok:false}]}},async()=>{throw Error("MODEL_SHOULD_NOT_RUN")})}catch(e){libraryError=e}
+  check("Library never bypasses gate",libraryError?.message==="ACCURACY_GATE_FAILED");
   return results;
 }
 const results=await testGrounded(createGroundedEngine);
