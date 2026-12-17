@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Generation Center — RPH Hub Preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f9;color:#23283b;font:15px system-ui,sans-serif}main{max-width:800px;margin:auto;padding:20px 16px 42px}h1{font-size:26px;margin:4px 0}h2{font-size:18px;margin:0 0 10px}h3{font-size:15px;margin:12px 0 6px}p{line-height:1.5;margin:8px 0}.muted{font-size:13px;color:#606b80}.notice{background:#fff3cd;padding:12px;border-radius:10px}.card{background:#fff;border:1px solid #e0e4ef;border-radius:14px;padding:16px;margin:12px 0}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.buttons{display:flex;gap:8px;flex-wrap:wrap}button{background:#5046b5;color:white;border:0;border-radius:8px;padding:11px 15px;font:inherit;font-weight:600;cursor:pointer}button.secondary{background:#edf0fb;color:#413b85}button:disabled{opacity:.45;cursor:not-allowed}textarea{width:100%;font:inherit;border:1px solid #d5dbea;border-radius:8px;padding:9px;background:white;min-height:66px;resize:vertical}label{display:block;margin:9px 0 5px;font-weight:600}.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:10px 0}.metric{background:#f1f3fa;border-radius:9px;padding:10px}.metric strong{font-size:23px;display:block}.lesson{border-top:1px solid #e6e9f2;padding:13px 0}.badge{font-size:12px;background:#eff1f7;padding:5px 8px;border-radius:6px}.error{color:#b42318}.lock{background:#eef6f1;border-radius:9px;padding:12px;margin:10px 0}dialog{width:min(94vw,680px);max-height:88vh;border:1px solid #dbe0ea;border-radius:14px;padding:18px}dialog::backdrop{background:#171b3380}.check{font-weight:400;display:flex;gap:8px;align-items:center}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px ui-monospace,monospace;max-height:320px;overflow:auto}hr{border:0;border-top:1px solid #e5e7ef;margin:15px 0}
+</style></head><body><main>
+<header><p class="muted">RPH HUB / PREVIEW</p><h1>AI Generation Center</h1><p class="muted">Source-First · Accuracy Gate · Semakan Guru</p></header>
+<p class="notice">DEMO SINTETIK: bukan RPT, DSKP atau buku teks sebenar. Tiada panggilan AI, simpanan kekal, Word, Drive atau Classroom.</p>
+<div class="card"><div class="row"><h2>Minggu 3 · 2027</h2><span class="badge">Compact / Balanced</span></div>
+<label class="check"><input id="missing" type="checkbox">Simulasikan DSKP tidak lengkap pada Rabu</label>
+<div class="buttons"><button id="plan" class="secondary">Semak jadual baharu</button><button id="generate">Jana draf simulasi</button></div><p id="status" class="muted" aria-live="polite"></p></div>
+<div class="card"><h2>RPH mingguan</h2><div class="counts" id="counts"></div><div id="lessons"></div></div>
+<div class="card"><h2>Penyediaan eksport</h2><p class="muted">Semua sesi PdP perlu diluluskan. Sumber disemak semula sebelum menyediakan bundle eksport.</p><button id="prepare" disabled>Sediakan bundle mingguan</button><p id="exportStatus" class="muted" aria-live="polite"></p><pre id="bundle" hidden></pre></div>
+<dialog id="review"><form id="reviewForm"><div class="row"><h2>Semak RPH</h2><button type="button" class="secondary" id="close">Tutup</button></div><div class="lock" id="locked"></div><div id="editor"></div><hr><label class="check"><input type="checkbox" id="curriculum">Sumber dan tugasan teras tepat</label><label class="check"><input type="checkbox" id="pedagogy">Aktiviti, PAK21, PdP Terbeza dan PBD sesuai</label><label class="check"><input type="checkbox" id="timing">Masa PdP sesuai</label><div class="buttons"><button type="button" id="saveEdit" class="secondary">Simpan suntingan</button><button type="submit">Simpan & luluskan</button></div><p id="reviewStatus" class="muted" aria-live="polite"></p></form></dialog>
+</main><script type="module">
+import {createGroundedEngine} from "./ai-source-grounded.mjs";
+import {createWeeklyGenerator} from "./ai-weekly-rph.mjs";
+import {createGenerationCenter} from "./ai-generation-center.mjs";
+import {createGenerationDemo} from "./ai-generation-demo.mjs";
+const el=id=>document.getElementById(id);
+const demo=createGenerationDemo(),grounded=createGroundedEngine();
+const weekly=createWeeklyGenerator({grounded,resolveScope:demo.resolveScope,model:demo.model});
+const center=createGenerationCenter({...demo,grounded,weekly});
+const selection={academicYear:demo.academicYear,week:demo.week};
+const labels={PENDING:"Belum dijana",DRAFT_REVIEW_REQUIRED:"Perlu semakan",REVIEW_APPROVED:"Diluluskan",BLOCKED:"Disekat",FAILED:"Gagal",NON_TEACHING:"Bukan PdP"};
+const days=["Ahad","Isnin","Selasa","Rabu","Khamis","Jumaat","Sabtu"];
+let selected=null,editable=null,editorBusy=false;
+function node(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n}
+function message(id,msg,error=false){el(id).textContent=msg;el(id).classList.toggle("error",error)}
+function invalidateBundle(){el("bundle").hidden=true;el("bundle").textContent="";message("exportStatus","")}
+function render(s=center.state()){
+  el("counts").replaceChildren(...[["Perlu semakan",s.counts.review],["Diluluskan",s.counts.approved],["Disekat/gagal",s.counts.blocked+s.counts.failed]].map(([name,count])=>{const n=node("div",undefined,"metric");n.append(node("strong",count),node("span",name,"muted"));return n}));
+  el("lessons").replaceChildren(...s.sessions.map(r=>{const item=node("div",undefined,"lesson row"),left=node("div");left.append(node("strong",days[new Date(r.date+"T00:00:00Z").getUTCDay()]+" · "+r.date),node("p",r.start+"–"+r.end+" · "+r.subjectId+" · "+r.classId,"muted"),node("span",labels[r.status]||r.status,"badge"));if(r.reason)left.append(node("p",r.reason,"muted"));item.append(left);if(r.draft){const b=node("button","Semak","secondary");b.disabled=s.busy;b.onclick=()=>openReview(r,s.runRevision);item.append(b)}return item}));
+  el("plan").disabled=s.busy;el("generate").disabled=s.busy||!s.sessions.some(r=>r.status==="PENDING")||s.sessions.some(r=>r.draft);el("prepare").disabled=!s.canPrepare;el("missing").disabled=s.busy;
+}
+async function action(fn){invalidateBundle();try{const pending=fn();render();await pending;message("status","Selesai.")}catch(e){message("status",e.message,true)}finally{render()}}
+el("plan").onclick=()=>action(async()=>{if(center.state().sessions.some(r=>r.draft)&&!confirm("Draf demo semasa akan diganti. Teruskan?"))return;demo.setMissing(el("missing").checked);await center.plan(selection)});
+el("generate").onclick=()=>action(()=>center.generate({onProgress:s=>render(s)}));
+el("missing").onchange=()=>message("status","Tekan Semak jadual baharu untuk menggunakan perubahan simulasi.");
+function field(label,value,write){const wrap=node("div"),l=node("label",label),input=node("textarea");input.value=value;input.oninput=()=>write(input.value);l.append(input);wrap.append(l);return wrap}
+function openReview(row,run){
+ selected={id:row.id,revision:row.revision,run};
+ editable=center.editable(row.id);
+ const d=row.draft;
+ el("locked").replaceChildren(node("strong","Sumber terkunci — simulasi"),node("p",d.curriculum.title+" · SK "+d.curriculum.sk+" · SP "+d.curriculum.sp),node("p",d.curriculum.objective),node("p",d.curriculum.criteria),...d.phases.flatMap(p=>p.coreTasks.map(t=>node("p",t.text))),node("p","Buku teks demo: "+d.sourceEvidence.filter(x=>x.kind==="textbook").map(x=>x.page).join(", "),"muted"));
+ const content=[];
+ editable.phases.forEach((p,i)=>{content.push(node("h3",p.name+" · "+p.minutes+" minit"));for(const [k,label] of [["teacher","Tindakan guru"],["pupils","Tindakan murid"],["assessment","Semakan"]])content.push(field(label,p[k],v=>editable.phases[i][k]=v))});
+ content.push(node("h3","PdP Terbeza"));for(const [k,label] of [["support","Peneroka"],["core","Pembina"],["challenge","Pencabar"]])content.push(field(label,editable.differentiation[k],v=>editable.differentiation[k]=v));
+ content.push(node("h3","PBD"),field("Kaedah",editable.pbd.method,v=>editable.pbd.method=v),field("Evidens",editable.pbd.evidence,v=>editable.pbd.evidence=v));
+ el("editor").replaceChildren(...content);for(const k of ["curriculum","pedagogy","timing"])el(k).checked=false;message("reviewStatus","");el("review").showModal();
+}
+async function saveReview(approve){
+ if(editorBusy)return;
+ const confirmation=Object.fromEntries(["curriculum","pedagogy","timing"].map(k=>[k,el(k).checked]));
+ if(approve&&!Object.values(confirmation).every(Boolean)){message("reviewStatus","Sahkan ketiga-tiga semakan dahulu.",true);return}
+ editorBusy=true;invalidateBundle();el("reviewForm").querySelectorAll("button,textarea,input").forEach(x=>x.disabled=true);
+ try{
+   let s=await center.edit(selected.id,selected.revision,selected.run,editable);
+   selected.revision=s.sessions.find(r=>r.id===selected.id).revision;
+   if(approve)s=await center.approve(selected.id,selected.revision,selected.run,confirmation);
+   el("review").close();message("status",approve?"RPH diluluskan dalam demo.":"Suntingan disimpan; perlu semakan semula.");
+ }catch(e){const row=center.state().sessions.find(r=>r.id===selected.id);if(row&&center.state().runRevision===selected.run)selected.revision=row.revision;message("reviewStatus",e.message,true)}
+ finally{editorBusy=false;el("reviewForm").querySelectorAll("button,textarea,input").forEach(x=>x.disabled=false);render()}
+}
+el("review").addEventListener("cancel",e=>{if(editorBusy)e.preventDefault()});
+el("close").onclick=()=>{if(!editorBusy)el("review").close()};
+el("saveEdit").onclick=()=>saveReview(false);
+el("reviewForm").onsubmit=e=>{e.preventDefault();saveReview(true)};
+el("prepare").onclick=async()=>{invalidateBundle();try{const promise=center.prepareWeekly();render();const result=await promise;el("bundle").textContent=JSON.stringify(result,null,2);el("bundle").hidden=false;message("exportStatus","Bundle demo disediakan — belum fail Word.")}catch(e){message("exportStatus",e.message,true)}finally{render()}};
+await action(()=>center.plan(selection));
+</script></body></html>
