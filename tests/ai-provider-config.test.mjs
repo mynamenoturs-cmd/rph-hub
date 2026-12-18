@@ -26,7 +26,7 @@ for(const [url,id,profile,label] of [["https://api.deepseek.com","deepseek-flash
   check("No secrets or endpoint in public catalog",!JSON.stringify(r.catalog).includes(secret)&&!JSON.stringify(r.catalog).includes(url));
   const draft=await engine.generate(scope,r.providers.custom);
   check(label+" same source and pedagogy gates",draft.status==="DRAFT_REVIEW_REQUIRED"&&draft.pbd.criterion===scope.curriculum.criteria);
-  check("Correct endpoint, model and secret header",last.url===normalizeCustomEndpoint(url)&&last.body.model===id&&last.req.headers.authorization==="Bearer "+secret&&last.req.redirect==="error");
+  check("Correct endpoint, model and secret header",last.url===normalizeCustomEndpoint(url)&&last.body.model===id&&last.req.headers.authorization==="Bearer "+secret&&last.req.redirect==="manual");
   check("No secret in prompt",!last.req.body.includes(secret));
   if(profile==="deepseek")check("DeepSeek bounded non-thinking mode",last.body.thinking.type==="disabled"&&last.body.max_tokens===2048);
   if(profile==="gemini")check("Gemini low reasoning configuration",last.body.reasoning_effort==="low"&&last.body.max_tokens===4096);
@@ -36,4 +36,9 @@ const before=calls;
 await assert.rejects(()=>engine.generate({...scope,sources:scope.sources.slice(0,2)},p.provider),/REQUIRED_SOURCE_MISSING/);check("Accuracy Gate before custom API",calls===before);
 output={...good,phases:[{...good.phases[1],minutes:30}]};
 await assert.rejects(()=>engine.generate(scope,p.provider),/PEDAGOGY_PHASE_SEQUENCE/);check("Custom AI cannot bypass pedagogy gate",calls===before+1);
+let redirectCalls=0;
+const redirectProvider=createConfiguredCustomProvider({env:env("https://api.example.com/v1"),fetcher:async (url,options)=>{redirectCalls++;assert.equal(options.redirect,"manual");return new Response(null,{status:307,headers:{location:"https://evil.example"}})}});
+await assert.rejects(()=>engine.generate(scope,redirectProvider.provider),/AI_PROVIDER_REDIRECT_BLOCKED/);
+check("Redirect blocked without retry or forwarding credentials",redirectCalls===1);
 console.log(checks+" custom provider configuration checks passed");
+

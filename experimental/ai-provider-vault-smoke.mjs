@@ -3,7 +3,7 @@ import {createCustomAIModel} from "./ai-custom-provider.mjs";
 import {createGroundedEngine} from "./ai-source-grounded.mjs";
 import {createEducationAgent} from "./rph-education-agent.mjs";
 import {syntheticProviderScope} from "../scripts/ai-provider-smoke-fixture.mjs";
-export function createVaultSmoke({loadCatalog,approvedEndpoints,fetcher=globalThis.fetch}){
+export function createVaultSmoke({loadCatalog,approvedEndpoints,fetcher=(...args)=>globalThis.fetch(...args)}){
   return async ({endpoint,model,apiKey})=>{
     let calls=0;
     const provider=createCustomAIModel({enabled:true,endpoint,model,apiKey,approvedEndpoints,fetcher:(...args)=>{

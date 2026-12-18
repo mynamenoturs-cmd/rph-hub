@@ -117,5 +117,13 @@ jobs:
           jq -e '.error=="ADMIN_REQUIRED"' "$tmp/denied.json" >/dev/null
           [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -o "$tmp/denied.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]
           jq -e '.error=="ADMIN_REQUIRED" and .diagnostic=="PILOT_TOKEN_REQUIRED"' "$tmp/denied.json" >/dev/null
+          # Negative live handshake: a deliberately fictitious token must reach the real
+          # Supabase Auth endpoint and be rejected there. Never use an actual user token,
+          # real provider key, or inference request in CI.
+          [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Authorization: Bearer synthetic.invalid.not-a-real-signature' -o "$tmp/handshake.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]
+          diag="$(jq -r '.diagnostic // "MISSING"' "$tmp/handshake.json")"
+          if [[ ! "$diag" =~ ^PILOT_[A-Z_]{1,40}$ ]]; then diag=UNKNOWN; fi
+          echo "Live synthetic Auth rejection: $diag"
+          [[ "$diag" == PILOT_AUTH_REJECTED ]]
           echo "Exact JeRouter endpoint approved; existing binding metadata unchanged; anonymous access denied."
-          echo "JeRouter chat URL approved on the isolated pilot only. No upstream request or provider key was used." >> "$GITHUB_STEP_SUMMARY"
+          echo "JeRouter chat URL approved on the isolated pilot only. No provider request or key was used. Synthetic Auth transport check rejected the fake token." >> "$GITHUB_STEP_SUMMARY"

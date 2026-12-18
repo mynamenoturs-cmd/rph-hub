@@ -1,7 +1,7 @@
 // Authenticated portal mount: application passes its existing Supabase access-token getter
 // and a trusted deployment-configured API URL. Never expose this form before ADMIN GET.
 import {describeProviderEndpoint} from "./ai-provider-endpoint.mjs";
-export function createProviderManagerAPI({apiURL,getAccessToken,fetcher=globalThis.fetch}){
+export function createProviderManagerAPI({apiURL,getAccessToken,fetcher=(...args)=>globalThis.fetch(...args)}){
   const url=new URL(apiURL);
   if(url.protocol!=="https:"||url.username||url.password||url.search||url.hash||url.pathname!=="/api/ai/admin/providers"||typeof getAccessToken!=="function")throw Error("API_CONFIG_INVALID");
   return async (action,body={})=>{

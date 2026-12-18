@@ -1,6 +1,6 @@
 // Authentication is resolved from the Supabase server, not browser-asserted roles.
 const emailPattern=/^g-[a-z0-9._-]+@moe-dl\.edu\.my$/;
-export function createVaultAuthenticator({env,fetcher=globalThis.fetch,registerFreshSession=false,clock=Date.now}){
+export function createVaultAuthenticator({env,fetcher=(...args)=>globalThis.fetch(...args),registerFreshSession=false,clock=Date.now}){
   const base=String(env.SUPABASE_URL??"").replace(/\/$/,"");
   const allowed=String(env.RPH_VAULT_ADMIN_EMAILS??"").split(",").map(v=>v.trim().toLowerCase()).filter(Boolean);
   if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base)||!env.SUPABASE_ANON_KEY||!allowed.length||!allowed.every(e=>emailPattern.test(e)))throw Error("AUTH_CONFIG_INVALID");
@@ -9,11 +9,28 @@ export function createVaultAuthenticator({env,fetcher=globalThis.fetch,registerF
     const auth=request.headers.get("authorization")??"";
     if(!/^Bearer [A-Za-z0-9._-]{20,16000}$/.test(auth))return deny("PILOT_TOKEN_REQUIRED");
     const headers={authorization:auth,apikey:env.SUPABASE_ANON_KEY,accept:"application/json"};
-    const read=async path=>{
-      const r=await fetcher(base+path,{headers,redirect:"error",signal:AbortSignal.timeout(10000)});
-      if(!r.ok)throw Error("AUTH_REJECTED");return r.json();
+    const requestSupabase=async(path,init,consume)=>{
+      // Use the standard AbortController instead of relying on runtime-specific timeout helpers.
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+      try{return await consume(await fetcher(base+path,{...init,redirect:"manual",signal:controller.signal}))}
+      finally{clearTimeout(timer)}
     };
-    let user;try{user=await read("/auth/v1/user")}catch{return deny("PILOT_AUTH_UNAVAILABLE")}
+    const read=async path=>requestSupabase(path,{headers},async r=>{
+      // Manual mode never follows a redirect, including on runtimes that do not support redirect:error.
+      // The exact trusted Supabase origin is the only possible credential destination.
+      if(r.status>=300&&r.status<400)throw Error("PILOT_AUTH_REDIRECT");
+      if(r.status===401||r.status===403||r.status===400)throw Error("PILOT_AUTH_REJECTED");
+      if(!r.ok)throw Error("PILOT_AUTH_HTTP");
+      return r.json();
+    });
+    let user;try{user=await read("/auth/v1/user")}catch(error){
+      if(["PILOT_AUTH_REDIRECT","PILOT_AUTH_REJECTED","PILOT_AUTH_HTTP"].includes(error?.message))return deny(error.message);
+      if(error?.name==="AbortError"||error?.name==="TimeoutError")return deny("PILOT_AUTH_TIMEOUT");
+      if(/illegal invocation/i.test(error?.message??""))return deny("PILOT_AUTH_RUNTIME_BINDING");
+      if(/(?:DNS|hostname|resolve host)/i.test(error?.message??""))return deny("PILOT_AUTH_DNS");
+      if(/(?:SSL|TLS|certificate)/i.test(error?.message??""))return deny("PILOT_AUTH_TLS");
+      return deny("PILOT_AUTH_UNAVAILABLE");
+    }
     const email=user?.email?.toLowerCase(),id=user?.id;
     if(!emailPattern.test(email??"")||!allowed.includes(email)||!user.email_confirmed_at||!(/^[a-f0-9-]{36}$/i.test(id??"")))return deny("PILOT_ADMIN_REQUIRED");
     const segment=auth.slice(7).split(".")[1];
@@ -37,9 +54,7 @@ export function createVaultAuthenticator({env,fetcher=globalThis.fetch,registerF
       if(p.force_logout_at&&(!Number.isFinite(Date.parse(p.force_logout_at))||issued<=Date.parse(p.force_logout_at)))return deny("PILOT_SESSION_REVOKED");
       const row={session_id:claims.session_id,user_id:id,email,delima_id:email.split("@")[0],full_name:String(p.full_name??"").slice(0,300),login_at:new Date(issued).toISOString(),last_seen_at:new Date(now).toISOString(),status:"active",user_agent:(request.headers.get("user-agent")??"").slice(0,500),platform:"RPH Hub AI pilot"};
       try{
-        const r=await fetcher(base+"/rest/v1/login_sessions",{method:"POST",headers:{...headers,"content-type":"application/json",prefer:"return=representation"},redirect:"error",signal:AbortSignal.timeout(10000),body:JSON.stringify(row)});
-        if(!r.ok)return deny("PILOT_SESSION_REGISTER");
-        const created=await r.json();if(!Array.isArray(created)||created.length!==1)return deny("PILOT_SESSION_REGISTER");session=created[0];
+        const created=await requestSupabase("/rest/v1/login_sessions",{method:"POST",headers:{...headers,"content-type":"application/json",prefer:"return=representation"},body:JSON.stringify(row)},async r=>{if(!r.ok)throw Error("PILOT_SESSION_REGISTER");return r.json()});if(!Array.isArray(created)||created.length!==1)return deny("PILOT_SESSION_REGISTER");session=created[0];
       }catch{return deny("PILOT_SESSION_REGISTER")}
     }
     if(!session)return deny("PILOT_FRESH_LOGIN_REQUIRED");

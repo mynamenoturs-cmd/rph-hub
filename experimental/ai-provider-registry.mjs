@@ -2,7 +2,7 @@
 import {createCustomAIModel,normalizeCustomEndpoint,customProviderProfile,validCustomProviderCredentials} from "./ai-custom-provider.mjs";
 import {createWorkersAIModel} from "./ai-workers-model.mjs";
 
-export function createConfiguredCustomProvider({env={},fetcher=globalThis.fetch}={}){
+export function createConfiguredCustomProvider({env={},fetcher=(...args)=>globalThis.fetch(...args)}={}){
   const supplied=[env.RPH_CUSTOM_AI_ENDPOINT,env.RPH_CUSTOM_AI_MODEL,env.RPH_CUSTOM_AI_API_KEY];
   if(supplied.every(v=>v===undefined||v===""))throw Error("CUSTOM_PROVIDER_NOT_CONFIGURED");
   if(supplied.some(v=>typeof v!=="string"||!v.trim()))throw Error("CUSTOM_PROVIDER_INCOMPLETE");
@@ -15,7 +15,7 @@ export function createConfiguredCustomProvider({env={},fetcher=globalThis.fetch}
   return {provider:createCustomAIModel({enabled:true,endpoint,model,apiKey,approvedEndpoints:[endpoint],fetcher}),label,profile};
 }
 
-export function createProviderRegistry({env={},fetcher=globalThis.fetch}={}){
+export function createProviderRegistry({env={},fetcher=(...args)=>globalThis.fetch(...args)}={}){
   const providers=Object.create(null);
   const catalog=[{id:"workers-ai",label:"Cloudflare Workers AI",configured:typeof env.AI?.run==="function"}];
   // Existing fallback can still receive AI_BINDING_MISSING when no Workers binding exists.
@@ -33,3 +33,4 @@ export function createProviderRegistry({env={},fetcher=globalThis.fetch}={}){
   }
   return {providers,catalog,customStatus};
 }
+

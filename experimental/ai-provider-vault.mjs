@@ -17,7 +17,7 @@ const stateKey="provider-vault-v1";
 const blank=()=>({revision:0,providers:[],primary:null,fallback:null,day:"",used:0,lastAttempt:0});
 export const TEST_LIMIT=5;
 const publicProvider=p=>({id:p.id,label:p.label,endpoint:p.endpoint,model:p.model,revision:p.revision,hasKey:true,enabled:p.enabled,test:p.test});
-const cleanTestError=e=>["AI_PROVIDER_UNAVAILABLE","AI_RATE_LIMITED","AI_PROVIDER_AUTH_FAILED","AI_PROVIDER_REJECTED","AI_RESPONSE_TOO_LARGE","AI_RESPONSE_INVALID_JSON","AI_RESPONSE_INCOMPLETE"].includes(e?.message)?e.message:"QUALITY_OR_VALIDATION_FAILED";
+const cleanTestError=e=>["AI_PROVIDER_UNAVAILABLE","AI_PROVIDER_REDIRECT_BLOCKED","AI_RATE_LIMITED","AI_PROVIDER_AUTH_FAILED","AI_PROVIDER_REJECTED","AI_RESPONSE_TOO_LARGE","AI_RESPONSE_INVALID_JSON","AI_RESPONSE_INCOMPLETE"].includes(e?.message)?e.message:"QUALITY_OR_VALIDATION_FAILED";
 export function createProviderVault({transaction,masterKey,approvedEndpoints=DEFAULT_ENDPOINTS,runTest,clock=Date.now,cryptoImpl=globalThis.crypto,namespace="rph-hub-pilot"}={}){
   fail(typeof transaction==="function"&&typeof runTest==="function"&&cryptoImpl?.subtle&&typeof masterKey==="string"&&/^[a-fA-F0-9]{64}$/.test(masterKey)&&validId(namespace),"VAULT_CONFIG_INVALID");
   fail(Array.isArray(approvedEndpoints)&&approvedEndpoints.length>0&&approvedEndpoints.every(e=>normalizeCustomEndpoint(e)===e),"VAULT_CONFIG_INVALID");

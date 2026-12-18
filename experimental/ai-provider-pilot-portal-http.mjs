@@ -11,7 +11,7 @@ export function isPublicSupabaseKey(key){
   }catch{return false}
 }
 const verifiedOrigin=value=>typeof value==="string"&&/^https:\/\/rph-hub-ai-provider-vault-pilot\.[a-z0-9-]+\.workers\.dev$/.test(value);
-export function createPilotPortalHandler({env,vault,fetcher=globalThis.fetch,clock=Date.now}){
+export function createPilotPortalHandler({env,vault,fetcher=(...args)=>globalThis.fetch(...args),clock=Date.now}){
   const origin=env.RPH_PROVIDER_PORTAL_ORIGIN;
   if(!verifiedOrigin(origin)||!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(env.SUPABASE_URL??"")||!isPublicSupabaseKey(env.SUPABASE_ANON_KEY))throw Error("PORTAL_CONFIG_INVALID");
   const authenticate=createVaultAuthenticator({env,fetcher,clock});

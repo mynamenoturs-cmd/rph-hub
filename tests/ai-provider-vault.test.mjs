@@ -103,7 +103,7 @@ test("Supabase verifier uses trusted rows and session, not metadata",async()=>{
  const token="header."+Buffer.from(JSON.stringify(claims)).toString("base64url")+".signature";
  let role="admin",status="allowed",sessionStatus="active",kick=null;
  const auth=createVaultAuthenticator({env:{SUPABASE_URL:"https://abc.supabase.co",SUPABASE_ANON_KEY:"anon",RPH_VAULT_ADMIN_EMAILS:email},fetcher:async(url,opts)=>{
-  assert.equal(opts.redirect,"error");assert.equal(opts.headers.authorization,"Bearer "+token);
+  assert.equal(opts.redirect,"manual");assert.equal(opts.headers.authorization,"Bearer "+token);
   const body=url.endsWith("/auth/v1/user")?{email,id,email_confirmed_at:"yes",user_metadata:{role:"admin"}}:url.includes("/authorized_users")?[{email,user_id:id,status,role}]:url.includes("/profiles")?[{user_id:id,role,access_status:"allowed",force_logout_at:kick}]:[{session_id:session,user_id:id,status:sessionStatus,login_at:new Date(1799999999000).toISOString()}];
   return Response.json(body);
  }});
@@ -182,7 +182,7 @@ test("fresh allowlisted admin may register a session exactly once, without resur
  const token="header."+Buffer.from(JSON.stringify({iat,session_id:sid})).toString("base64url")+".signature";
  let sessions=[],created=0,role="admin",kick=null,signed=now;
  const fetcher=async(url,opts)=>{
-  assert.equal(opts.redirect,"error");
+  assert.equal(opts.redirect,"manual");
   if(url.endsWith("/auth/v1/user"))return Response.json({id,email,email_confirmed_at:"yes",last_sign_in_at:new Date(signed).toISOString()});
   if(url.includes("/authorized_users"))return Response.json([{email,user_id:id,status:"allowed",role}]);
   if(url.includes("/profiles"))return Response.json([{user_id:id,role,access_status:"allowed",force_logout_at:kick}]);
@@ -217,6 +217,8 @@ test("pilot login checks exact origin and emits safe diagnostic codes without le
   calls++;
   if(url.endsWith("/auth/v1/user")){
    if(stage==="auth_error")throw Error("private upstream detail");
+   if(stage==="auth_rejected")return new Response("private authentication error",{status:401});
+   if(stage==="auth_redirect")return new Response(null,{status:302,headers:{location:"https://evil.example"}});
    return Response.json({id,email,email_confirmed_at:"yes",last_sign_in_at:new Date(now).toISOString()});
   }
   if(url.includes("/authorized_users"))return Response.json([{email,user_id:id,status:"allowed",role:"admin"}]);
@@ -230,8 +232,23 @@ test("pilot login checks exact origin and emits safe diagnostic codes without le
  const blocked=await post("null","Bearer "+token);assert.equal(blocked.status,403);assert.deepEqual(await blocked.json(),{error:"ORIGIN_DENIED"});assert.equal(calls,0);
  const noToken=await post(o);assert.equal(noToken.status,403);assert.deepEqual(await noToken.json(),{error:"ADMIN_REQUIRED",diagnostic:"PILOT_TOKEN_REQUIRED"});assert.equal(calls,0);
  const unavailable=await post(o,"Bearer "+token);assert.equal(unavailable.status,403);assert.deepEqual(await unavailable.json(),{error:"ADMIN_REQUIRED",diagnostic:"PILOT_AUTH_UNAVAILABLE"});
+ stage="auth_rejected";const rejected=await post(o,"Bearer "+token);assert.deepEqual(await rejected.json(),{error:"ADMIN_REQUIRED",diagnostic:"PILOT_AUTH_REJECTED"});
+ stage="auth_redirect";const redirected=await post(o,"Bearer "+token);assert.deepEqual(await redirected.json(),{error:"ADMIN_REQUIRED",diagnostic:"PILOT_AUTH_REDIRECT"});
  stage="db_error";const denied=await post(o,"Bearer "+token);assert.deepEqual(await denied.json(),{error:"ADMIN_REQUIRED",diagnostic:"PILOT_SESSION_REGISTER"});assert.equal(registered,0);
  stage="success";const accepted=await post(o,"Bearer "+token);assert.equal(accepted.status,200);assert.deepEqual(await accepted.json(),{authorized:true});assert.equal(registered,1);
  assert.equal((await post(o,"Bearer "+token)).status,200);assert.equal(registered,1);
  session.status="kicked";const kicked=await post(o,"Bearer "+token);assert.equal(kicked.status,403);assert.deepEqual(await kicked.json(),{error:"ADMIN_REQUIRED",diagnostic:"PILOT_SESSION_REVOKED"});assert.equal(registered,1);
+});
+
+test("default server fetch is called with the native global receiver and manual redirect mode",async()=>{
+ const original=globalThis.fetch;let calls=0;
+ try{
+  globalThis.fetch=async function(url,opts){
+   assert.equal(this,globalThis);assert.equal(opts.redirect,"manual");assert.equal(url,"https://abc.supabase.co/auth/v1/user");assert.ok(opts.signal instanceof AbortSignal);calls++;
+   return new Response(null,{status:401});
+  };
+  const auth=createVaultAuthenticator({env:{SUPABASE_URL:"https://abc.supabase.co",SUPABASE_ANON_KEY:"anon",RPH_VAULT_ADMIN_EMAILS:"g-admin@moe-dl.edu.my"}});
+  let reason;assert.equal(await auth(new Request(origin,{headers:{authorization:"Bearer synthetic.invalid.not-a-real-signature"}}),{onFailure:code=>reason=code}),null);
+  assert.equal(reason,"PILOT_AUTH_REJECTED");assert.equal(calls,1);
+ }finally{globalThis.fetch=original}
 });
