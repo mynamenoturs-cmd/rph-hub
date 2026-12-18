@@ -35,3 +35,6 @@ One-time setup: add the GitHub Actions secret `RPH_VAULT_ADMIN_EMAILS` with the 
 7. After one-time setup the admin can add/change provider and API key directly in the portal without repeated GitHub secrets or redeploy. New endpoint approval remains deployment-controlled for safety: set the exact chat endpoint in the Worker dashboard variable, not the source code; no unapproved host receives a key or request.
 
 External API costs depend on the provider; the app's test allowance is not a provider billing cap. Do not activate a paid Cloudflare plan; verify free-tier eligibility/quotas before deployment. No Hermes, PC or VPS is required for the serverless design.
+
+## JeRouter V2 pilot endpoint
+The exact chat endpoint `https://je.jerouter.web.id/v1/chat/completions` is approved by the project owner for the isolated pilot. A guarded test-branch workflow triggered only by an explicit commit beginning `test(pilot): approve exact JeRouter endpoint` appends it to the current Worker allowlist, preserves other approved endpoints and existing secret bindings, and verifies anonymous access is still denied. It does not send any request to JeRouter. Other new domains still need explicit approval. The administrator must sign in and manually configure the actual model ID and key before testing.

@@ -1,0 +1,116 @@
+name: AI Pilot Vault exact JeRouter endpoint approval
+on:
+  push:
+    branches: [test/ai-erph-workflow-pilot]
+permissions:
+  contents: read
+concurrency:
+  group: rph-ai-vault-pilot-bootstrap
+  cancel-in-progress: false
+jobs:
+  approve:
+    if: >-
+      github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
+      github.run_attempt == 1 &&
+      startsWith(github.event.head_commit.message, 'test(pilot): approve exact JeRouter endpoint')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Security checks and authenticated pilot asset build
+        run: |
+          set -euo pipefail
+          node --test tests/ai-provider-vault.test.mjs
+          node tests/ai-provider-config.test.mjs
+          node tests/ai-source-grounded.test.mjs
+          python - <<'PY'
+          import tomllib
+          for name in ("wrangler.toml","wrangler.portal.toml"):
+              with open("experimental/provider-vault/"+name,"rb") as f: c=tomllib.load(f)
+              assert c["name"]=="rph-hub-ai-provider-vault-pilot"
+              assert c["preview_urls"] is False and c["vars"]["RPH_PROVIDER_VAULT_ENABLED"]=="0"
+              assert c["observability"]["enabled"] is False
+              assert not any(k in c for k in ("routes","route","env","services"))
+              assert c["migrations"]==[{"tag":"v1","new_sqlite_classes":["RphProviderVault"]}]
+          assert c["workers_dev"] is True and c["assets"]=={"directory":"./dist","binding":"ASSETS","run_worker_first":True}
+          PY
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0 wrangler@4 @supabase/supabase-js@2.120.1 esbuild@0.28.2
+          node scripts/build-provider-vault-portal.mjs
+          [[ "$(find experimental/provider-vault/dist -type f -printf '%f\n' | sort | paste -sd ' ' -)" == 'index.html pilot.css pilot.js' ]]
+          npx --no-install wrangler deploy --dry-run --config experimental/provider-vault/wrangler.portal.toml --outdir "$RUNNER_TEMP/rph-vault-admin-bundle"
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Add only the approved JeRouter chat URL and retain all existing keys
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+          CI: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == 'refs/heads/test/ai-erph-workflow-pilot' ]]
+          [[ -n "$CLOUDFLARE_API_TOKEN" && "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]]
+          worker=rph-hub-ai-provider-vault-pilot
+          origin=https://rph-hub-ai-provider-vault-pilot.mynamenoturs.workers.dev
+          approved=https://je.jerouter.web.id/v1/chat/completions
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
+          script="$api/scripts/$worker"
+          tmp="$(mktemp -d)"; chmod 700 "$tmp"
+          trap 'rm -rf "$tmp"' EXIT
+          get(){ curl --silent --show-error --max-time 35 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -o "$2" -w '%{http_code}' "$1"; }
+          read_settings(){
+            [[ "$(get "$script/settings" "$1")" == 200 ]]
+            jq -e --arg origin "$origin" '.success == true and any(.result.bindings[]?;.name=="RPH_PROVIDER_VAULT_ENABLED" and .type=="plain_text" and .text=="1") and any(.result.bindings[]?;.name=="RPH_PROVIDER_PORTAL_ORIGIN" and .type=="plain_text" and .text==$origin) and any(.result.bindings[]?;.name=="RPH_PROVIDER_VAULT" and .type=="durable_object_namespace" and .class_name=="RphProviderVault")' "$1" >/dev/null
+          }
+          verify_secret_names(){
+            for key in RPH_VAULT_ADMIN_EMAILS SUPABASE_URL SUPABASE_ANON_KEY RPH_PROVIDER_VAULT_MASTER_KEY; do
+              [[ "$(get "$script/secrets/$key" "$tmp/binding.json")" == 200 ]]
+              jq -e --arg name "$key" '.success == true and .result.name==$name and .result.type=="secret_text"' "$tmp/binding.json" >/dev/null
+            done
+          }
+          verify_subdomain(){
+            [[ "$(get "$script/subdomain" "$tmp/subdomain.json")" == 200 ]]
+            jq -e '.success == true and .result.enabled==true and .result.previews_enabled==false' "$tmp/subdomain.json" >/dev/null
+            [[ "$(get "$api/subdomain" "$tmp/account-subdomain.json")" == 200 ]]
+            [[ "https://$worker.$(jq -er '.result.subdomain | select(test("^[a-z0-9-]+$"))' "$tmp/account-subdomain.json").workers.dev" == "$origin" ]]
+          }
+          read_settings "$tmp/before.json"
+          verify_secret_names
+          verify_subdomain
+          # Refuse to overwrite an unknown binding type or any noncanonical existing endpoint.
+          prior="$(jq -er '[.result.bindings[]?|select(.name=="RPH_PROVIDER_APPROVED_ENDPOINTS")] | if length==0 then "" elif length==1 and .[0].type=="plain_text" then .[0].text else error("Unknown endpoint binding type") end' "$tmp/before.json")"
+          combined="$(PRIOR="$prior" APPROVED="$approved" node --input-type=module - <<'JS'
+          import {normalizeCustomEndpoint} from "./experimental/ai-provider-endpoint.mjs";
+          const endpoints=[...String(process.env.PRIOR).split(",").map(x=>x.trim()).filter(Boolean),process.env.APPROVED];
+          if(!endpoints.every(x=>normalizeCustomEndpoint(x)===x))throw Error("Invalid approved endpoint");
+          console.log([...new Set(endpoints)].join(","));
+          JS
+          )"
+          # This is the exact same authenticated pilot code and assets. Do not rotate secrets,
+          # upload new credentials, change routes, or touch Pages. Retain existing variables.
+          if [[ "$prior" != "$combined" ]]; then
+            npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
+          fi
+          read_settings "$tmp/after.json"
+          verify_secret_names
+          verify_subdomain
+          jq -e --arg combined "$combined" 'any(.result.bindings[]?;.name=="RPH_PROVIDER_APPROVED_ENDPOINTS" and .type=="plain_text" and .text==$combined)' "$tmp/after.json" >/dev/null
+          # Compare binding metadata with endpoint variable omitted; no secret values are output.
+          for when in before after; do
+            jq -S '[.result.bindings[]|select(.name!="RPH_PROVIDER_APPROVED_ENDPOINTS")|{name,type,namespace_id,class_name,text}]|sort_by(.name)' "$tmp/$when.json" > "$tmp/$when-bindings.json"
+          done
+          cmp -s "$tmp/before-bindings.json" "$tmp/after-bindings.json"
+          curl --silent --show-error --fail --retry 3 --retry-delay 2 --retry-all-errors --max-time 30 -o "$tmp/index.html" "$origin/"
+          grep -q 'Log masuk pentadbir' "$tmp/index.html"
+          [[ "$(curl --silent --show-error --max-time 30 -o "$tmp/denied.json" -w '%{http_code}' "$origin/api/ai/admin/providers")" == 403 ]]
+          jq -e '.error=="ADMIN_REQUIRED"' "$tmp/denied.json" >/dev/null
+          [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -o "$tmp/denied.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]
+          jq -e '.error=="ADMIN_REQUIRED"' "$tmp/denied.json" >/dev/null
+          echo "Exact JeRouter endpoint approved; existing binding metadata unchanged; anonymous access denied."
+          echo "JeRouter chat URL approved on the isolated pilot only. No upstream request or provider key was used." >> "$GITHUB_STEP_SUMMARY"
