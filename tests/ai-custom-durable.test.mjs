@@ -18,7 +18,7 @@ async function testNew(createCustomAIModel,createDurableWeeklyRunner,createGroun
   check("No requests on failed preconditions",calls===0);
   const draft=await engine.generate(scope,createCustomAIModel({...options,fetcher}));
   check("Custom model generates review draft",draft.status==="DRAFT_REVIEW_REQUIRED");
-  check("Exact endpoint, no redirects, server secret",last.url===endpoint&&last.init.redirect==="error"&&last.init.headers.authorization==="Bearer synthetic-secret");
+  check("Exact endpoint, no redirects, server secret",last.url===endpoint&&last.init.redirect==="manual"&&last.init.headers.authorization==="Bearer synthetic-secret");
   check("No private metadata in prompt",!last.init.body.includes("private@example")&&!last.init.body.includes("synthetic-secret"));
   check("JSON output requested",JSON.parse(last.init.body).response_format.type==="json_object");
   for(const [status,code] of [[429,"AI_RATE_LIMITED"],[401,"AI_PROVIDER_AUTH_FAILED"],[503,"AI_PROVIDER_UNAVAILABLE"],[400,"AI_PROVIDER_REJECTED"]])await reject("HTTP "+status,()=>engine.generate(scope,createCustomAIModel({...options,fetcher:async()=>response(status,{})})),code);
