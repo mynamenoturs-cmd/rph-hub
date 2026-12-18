@@ -13,6 +13,7 @@
 <div class="checks"><label><input type="checkbox" value="pak21" class="method">PAK21</label><label><input type="checkbox" value="diff" class="method" checked disabled>PdP Terbeza (wajib)</label><label><input type="checkbox" value="game" class="method">Permainan</label><label><input type="checkbox" value="hands" class="method">Hands-on</label></div>
 <hr><span class="pill">Accuracy Gate wajib</span> <span class="pill">Semakan guru wajib</span>
 <button class="save">Simpan tetapan simulasi</button><p id="prefStatus" class="status" aria-live="polite"></p></form></section>
+<section class="card" id="providerPanel" hidden><h2>AI Provider Manager</h2><div id="providerManager"></div></section>
 <section class="card" id="adminPanel" hidden><h2>Pengurusan AI</h2><form id="adminForm">
 <div class="checks"><label><input type="checkbox" id="enabled">Aktifkan penjanaan (simulasi)</label></div>
 <label for="primary">Provider utama</label><select id="primary"><option value="workers-ai">Workers AI</option><option value="custom">Custom API</option></select>
@@ -28,6 +29,7 @@
 <button class="save">Simpan polisi simulasi</button><p id="adminStatus" class="status" aria-live="polite"></p></form></section>
 </main><script type="module">
 import {createAIControlCenter} from "./ai-control-center.mjs";
+import {mountProviderManager} from "./ai-provider-manager-client.mjs";
 const el=id=>document.getElementById(id);
 const values=new Map();
 let tail=Promise.resolve();
@@ -39,7 +41,7 @@ let prefRevision=0,policyRevision=0,prefOwner="";
 const message=(id,text,error=false)=>{el(id).textContent=text;el(id).classList.toggle("error",error)};
 async function readPref(){const actor=teacher(),p=await core.getTeacherPreferences(actor);if(actor.id!==teacher().id)return;prefOwner=actor.id;prefRevision=p.revision;el("mode").value=p.value.mode;el("length").value=p.value.length;document.querySelectorAll(".method").forEach(x=>x.checked=p.value.activities.includes(x.value));message("prefStatus","")}
 async function readAdmin(){const {policy}=await core.getAdminConfig(admin);policyRevision=policy.revision;const p=policy.value;el("enabled").checked=p.enabled;el("primary").value=p.primary;el("fallback").value=p.fallback||"";el("daily").value=p.dailyAttemptLimit;el("weekly").value=p.maxLessonsPerJob}
-function show(which){const isAdmin=which==="admin";el("teacherPanel").hidden=isAdmin;el("adminPanel").hidden=!isAdmin;el("teacherTab").setAttribute("aria-selected",String(!isAdmin));el("adminTab").setAttribute("aria-selected",String(isAdmin))}
+function show(which){const isAdmin=which==="admin";el("teacherPanel").hidden=isAdmin;el("adminPanel").hidden=!isAdmin;el("providerPanel").hidden=!isAdmin;el("teacherTab").setAttribute("aria-selected",String(!isAdmin));el("adminTab").setAttribute("aria-selected",String(isAdmin))}
 el("teacherTab").onclick=()=>show("teacher");el("adminTab").onclick=()=>show("admin");el("identity").onchange=readPref;
 el("prefForm").onsubmit=async e=>{e.preventDefault();const actor=teacher();if(prefOwner!==actor.id)return;try{const r=await core.saveTeacherPreferences(actor,{mode:el("mode").value,length:el("length").value,activities:[...document.querySelectorAll(".method:checked")].map(x=>x.value)},prefRevision);if(actor.id===teacher().id){prefRevision=r.revision;message("prefStatus","Tetapan disimpan dalam sesi demo.")}}catch(err){message("prefStatus",err.message,true)}};
 el("adminForm").onsubmit=async e=>{e.preventDefault();try{const r=await core.saveAdminConfig(admin,{enabled:el("enabled").checked,primary:el("primary").value,fallback:el("fallback").value||null,dailyAttemptLimit:Number(el("daily").value),maxLessonsPerJob:Number(el("weekly").value)},policyRevision);policyRevision=r.revision;message("adminStatus","Polisi disimpan dalam sesi demo.")}catch(err){message("adminStatus",err.message,true)}};
@@ -47,4 +49,28 @@ const presets={gemini:["https://generativelanguage.googleapis.com/v1beta/openai"
 function showPreset(){const [endpoint,model]=presets[el("providerPreset").value];el("endpointExample").textContent="RPH_CUSTOM_AI_ENDPOINT = "+endpoint;el("modelExample").textContent="RPH_CUSTOM_AI_MODEL = "+model}
 el("providerPreset").onchange=showPreset;showPreset();
 await readPref();await readAdmin();
+let demoState={revision:0,providers:[],primary:null,fallback:null,limit:5,used:0,approvedEndpoints:["https://api.openai.com/v1/chat/completions","https://api.deepseek.com/chat/completions","https://generativelanguage.googleapis.com/v1beta/openai/chat/completions","https://openrouter.ai/api/v1/chat/completions"]};
+const demoAPI=async (action,b={})=>{
+  const s=demoState, fail=(ok,code)=>{if(!ok)throw Error(code)};
+  if(action==="list")return structuredClone(s);
+  fail(b.revision===s.revision,"REVISION_CONFLICT");
+  const p=s.providers.find(x=>x.id===b.id);
+  const unselect=id=>{if(s.primary===id){s.primary=null;s.fallback=null}if(s.fallback===id)s.fallback=null};
+  if(action==="save"){
+    fail(s.approvedEndpoints.includes(b.endpoint)&&b.label.trim()&&/^[a-zA-Z0-9._:/-]{1,160}$/.test(b.model),"INVALID_PROVIDER");
+    fail(p||s.providers.length<8,"PROVIDER_LIMIT");
+    const changed={id:p?.id||crypto.randomUUID(),endpoint:b.endpoint,label:b.label,model:b.model,enabled:false,test:null};
+    if(p){s.providers[s.providers.indexOf(p)]=changed;unselect(p.id)}else s.providers.push(changed);
+  }else if(action==="select"){
+    fail((!b.primary&&!b.fallback)||(s.providers.some(x=>x.id===b.primary&&x.enabled)&&(!b.fallback||b.primary!==b.fallback&&s.providers.some(x=>x.id===b.fallback&&x.enabled))),"TEST_REQUIRED");
+    s.primary=b.primary;s.fallback=b.fallback;
+  }else{
+    fail(p,"PROVIDER_NOT_FOUND");
+    if(action==="test"){fail(b.confirm&&s.used<s.limit,"TEST_DAILY_LIMIT");s.used++;p.enabled=false;unselect(p.id);p.test={status:"PASS",code:"SIMULATED_PASS"}}
+    else if(action==="enable"){fail(!b.enabled||p.test?.status==="PASS","TEST_REQUIRED");p.enabled=b.enabled;if(!p.enabled)unselect(p.id)}
+    else if(action==="remove"){s.providers.splice(s.providers.indexOf(p),1);unselect(p.id)}
+  }
+  s.revision++;return structuredClone(s);
+};
+await mountProviderManager(el("providerManager"),{api:demoAPI,demo:true,confirmTest:()=>confirm("Simulasikan ujian? Tiada panggilan AI sebenar.")});
 </script></body></html>

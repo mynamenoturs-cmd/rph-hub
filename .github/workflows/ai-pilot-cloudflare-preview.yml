@@ -8,6 +8,7 @@ on:
       - 'scripts/ai-workers-smoke.mjs'
       - 'experimental/ai-generation-panel.html'
       - 'experimental/ai-control-panel.html'
+      - 'experimental/ai-provider-manager-client.mjs'
       - 'experimental/ai-generation-center.mjs'
       - 'experimental/ai-generation-demo.mjs'
       - 'experimental/ai-source-grounded.mjs'
@@ -41,10 +42,10 @@ jobs:
           done
           rm -rf dist-rph-ai-preview
           node scripts/build-ai-preview.mjs
-          expected='ai-control-center.mjs ai-control-panel.html ai-generation-center.mjs ai-generation-demo.mjs ai-generation-panel.html ai-source-grounded.mjs ai-weekly-docx.mjs ai-weekly-rph.mjs index.html'
+          expected='ai-control-center.mjs ai-control-panel.html ai-generation-center.mjs ai-generation-demo.mjs ai-generation-panel.html ai-provider-manager-client.mjs ai-source-grounded.mjs ai-weekly-docx.mjs ai-weekly-rph.mjs index.html'
           actual="$(find dist-rph-ai-preview -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | sort | paste -sd ' ' -)"
           [[ "$actual" == "$expected" ]] || { echo 'Unexpected preview assets'; exit 1; }
-          [[ "$(find dist-rph-ai-preview -mindepth 1 | wc -l)" -eq 9 ]]
+          [[ "$(find dist-rph-ai-preview -mindepth 1 | wc -l)" -eq 10 ]]
           mkdir -p "$RUNNER_TEMP/rph-ai-isolated/site" "$RUNNER_TEMP/rph-ai-isolated/tools"
           cp dist-rph-ai-preview/* "$RUNNER_TEMP/rph-ai-isolated/site/"
           printf '/*\n  X-Robots-Tag: noindex, nofollow\n  X-Content-Type-Options: nosniff\n  Cache-Control: no-store\n' > "$RUNNER_TEMP/rph-ai-isolated/site/_headers"
@@ -102,3 +103,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_AI_TOKEN: ${{ secrets.CLOUDFLARE_AI_TOKEN }}
         run: node scripts/ai-workers-smoke.mjs
+

@@ -1,0 +1,28 @@
+# AI Provider Manager — isolated test branch
+
+Branch: `test/ai-erph-workflow-pilot`. Do not merge or deploy to production yet.
+
+## What is available
+- Portal admin view (test-source code): AI Provider Manager (Pilot). It uses the existing DELIMa Supabase session; it will not show the key form until the Worker confirms admin access.
+- Static AI Control Center preview: simulated CRUD, provider testing, switching primary/fallback. Never enter actual keys there.
+- Separate Worker + SQLite Durable Object: up to eight external OpenAI-compatible providers, AES-256-GCM encrypted keys (random nonce, AAD bound to ID/revision/endpoint/model), no key retrieval endpoint, transactional revision checking.
+- Admin must be in explicit Worker email allowlist and have approved DELIMa access, admin role and an active Supabase session. Server checks current Auth user, authorized_users, profiles and login_sessions. No service role key.
+- Each explicit test consumes at most one upstream call, five per Malaysia calendar day, at least 60 seconds apart; a failure also counts. Only a synthetic fixture is used. Both Accuracy and Pedagogical Quality Gates required. No automatic fallback during tests. Retests/edits unselect and disable the configuration until a new pass.
+- Provider selection is stored, not wired to actual RPH generation yet. It must later flow into the existing authenticated, server-verified source resolver and per-job budget policy; do not bypass either gate or teacher review.
+
+## One-time deployment (not performed automatically)
+1. Cloudflare account API token: Account > Workers Scripts > Edit; scope to the account hosting the isolated Worker. Existing Pages Edit token alone does not grant Worker deployment. No production route.
+2. Install Agents SDK and Wrangler dependencies in an isolated checkout. The SDK version is the same as the integration CI.
+   `npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0 wrangler@4`
+3. Dry-run: `npx wrangler deploy --dry-run --config experimental/provider-vault/wrangler.toml`.
+4. Configure a **pilot-only HTTPS origin**, exact Worker endpoint and admin DELIMa emails. The committed Worker config is disabled and has no public hostname. Explicitly configure a dedicated pilot route/hostname (never rph-hub.pages.dev) and set `RPH_PROVIDER_VAULT_ENABLED=1` only after secrets, route and auth are verified. Keep observability disabled; never log request bodies, authorization headers or upstream responses.
+5. Set Worker secrets through Cloudflare dashboard / Wrangler secret put, not through Git files or chat:
+   - `RPH_PROVIDER_VAULT_MASTER_KEY` — 64 hexadecimal characters from 32 cryptographically random bytes (e.g. `openssl rand -hex 32`). Back up securely: replacing it without migration makes existing credentials unreadable.
+   - `SUPABASE_URL` and `SUPABASE_ANON_KEY` — existing project's URL and anon/publishable key.
+   - `RPH_VAULT_ADMIN_EMAILS` — comma-separated exact approved DELIMa admin emails.
+   - `RPH_PROVIDER_PORTAL_ORIGIN` — exact pilot portal HTTPS origin.
+   Additional trusted deployment variable `RPH_PROVIDER_APPROVED_ENDPOINTS` lists exact HTTPS endpoints, comma-separated; no arbitrary proxy endpoints from browser.
+6. Add deployment-only meta tag `<meta name="rph-provider-vault-api" content="https://PILOT-WORKER-HOST/api/ai/admin/providers">` inside a **full authenticated test portal** page, never in the static demo preview. The branch loader already mounts the admin UI. Verify actual DELIMa login, RLS access and allowlist, blocked teacher, kicked session, exact origin, real test call, quota, key storage and both gates before enabling a real pilot. No real pupil data should be sent in this flow.
+7. After one-time setup the admin can add/change provider and API key directly in the portal without repeated GitHub secrets or redeploy. New endpoint approval remains deployment-controlled for safety.
+
+External API costs depend on the provider; the app's test allowance is not a provider billing cap. Do not activate a paid Cloudflare plan; verify free-tier eligibility/quotas before deployment. No Hermes, PC or VPS is required for the serverless design.

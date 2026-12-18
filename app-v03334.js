@@ -115,3 +115,7 @@ document.write('<script src="rph-bm2-hermes-review.js?v=20261011e"><\/script>');
 // Last-stage parity for BM2 W29 source-specific cards; no generator approval bypass.
 document.write('<script src="rph-bm2-week29-card-parity.js?v=20261010b"><\/script>');
 document.write('<script src="rph-fusion-edit.js?v=fusion-panel-controls-20261022c"><\/script>');
+
+// Pilot-only provider manager: remains locked until the authenticated backend is configured.
+document.write('<script src="rph-ai-provider-portal-pilot.js?v=20261218a"><\/script>');
+

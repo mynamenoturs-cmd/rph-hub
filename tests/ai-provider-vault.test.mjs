@@ -1,0 +1,125 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createProviderVault,DEFAULT_ENDPOINTS} from "../experimental/ai-provider-vault.mjs";
+import {createProviderManagerHandler,createVaultAuthenticator} from "../experimental/ai-provider-manager-http.mjs";
+import {createProviderManagerAPI} from "../experimental/ai-provider-manager-client.mjs";
+const admin={id:"admin-1",authorized:true,role:"admin"};
+const teacher={id:"teacher-1",authorized:true,role:"teacher"};
+const secret="secret-test-key-NEVER-PUBLIC";
+const origin="https://pilot.example.org";
+const input={label:"Provider",endpoint:DEFAULT_ENDPOINTS[0],model:"demo-model",apiKey:secret};
+function fixture(runTest=async()=>({status:"PASS_BOTH_GATES"})){
+  let data=new Map(),tail=Promise.resolve(),now=Date.parse("2027-01-01T15:00:00Z"),calls=0;
+  const transaction=fn=>{
+    const op=tail.then(async()=>{
+      const temp=new Map(structuredClone([...data]));
+      const r=await fn({get:async k=>structuredClone(temp.get(k)),put:async(k,v)=>temp.set(k,structuredClone(v))});
+      data=temp;return r;
+    });tail=op.catch(()=>{});return op;
+  };
+  const vault=createProviderVault({transaction,masterKey:"ab".repeat(32),clock:()=>now,runTest:async p=>{calls++;return runTest(p)}});
+  return {vault,get data(){return JSON.stringify([...data])},get calls(){return calls},advance(ms=60000){now+=ms}};
+}
+async function add(v,revision=0,overrides={}){return v.save(admin,{...input,...overrides,revision})}
+test("admin only on every method",async()=>{
+ const {vault:v}=fixture();
+ for(const name of ["list","save","test","setEnabled","remove","select"])await assert.rejects(v[name](teacher,{}),/ADMIN_REQUIRED/);
+});
+test("encrypted at rest, response has no key, default disabled",async()=>{
+ const f=fixture();const s=await add(f.vault);
+ assert.equal(s.providers[0].enabled,false);
+ assert.equal(s.providers[0].hasKey,true);
+ assert.ok(!JSON.stringify(s).includes(secret));assert.ok(!JSON.stringify(s).includes("ciphertext"));assert.ok(!f.data.includes(secret));assert.ok(f.data.includes("ciphertext"));
+});
+test("requires explicit test and both gates before enable and selection",async()=>{
+ const f=fixture(async p=>{assert.equal(p.apiKey,secret);return {status:"PASS_BOTH_GATES"}}),v=f.vault;
+ let s=await add(v),id=s.providers[0].id;
+ await assert.rejects(v.setEnabled(admin,{id,enabled:true,revision:s.revision}),/TEST_REQUIRED/);
+ await assert.rejects(v.test(admin,{id,revision:s.revision}),/TEST_CONFIRM_REQUIRED/);
+ assert.equal(f.calls,0);
+ s=await v.test(admin,{id,confirm:true,revision:s.revision});
+ assert.equal(s.providers[0].test.code,"PASS_BOTH_GATES");assert.equal(f.calls,1);
+ s=await v.setEnabled(admin,{id,enabled:true,revision:s.revision});
+ s=await v.select(admin,{primary:id,revision:s.revision});assert.equal(s.primary,id);
+ s=await v.save(admin,{id,label:"Renamed",model:"new-model",endpoint:input.endpoint,revision:s.revision});
+ assert.equal(s.primary,null);assert.equal(s.providers[0].enabled,false);assert.equal(s.providers[0].test,null);
+ f.advance();s=await v.test(admin,{id,confirm:true,revision:s.revision});assert.equal(s.providers[0].test.status,"PASS");
+});
+test("reject unsafe endpoint, change endpoint requires replacement key, stale revisions rejected",async()=>{
+ const {vault:v}=fixture();let s=await add(v);const id=s.providers[0].id;
+ for(const endpoint of ["http://api.openai.com/v1","https://evil.example/v1","https://127.0.0.1/v1","https://api.openai.com/v1?key=x"])await assert.rejects(add(v,s.revision,{endpoint}),/AI_ENDPOINT_NOT_APPROVED/);
+ await assert.rejects(v.save(admin,{id,label:"Changed",model:"m",endpoint:DEFAULT_ENDPOINTS[1],revision:s.revision}),/NEW_KEY_REQUIRED/);
+ await assert.rejects(add(v,0),/REVISION_CONFLICT/);
+});
+test("gate failure cannot enable; arbitrary upstream error is sanitized",async()=>{
+ const f=fixture(async()=>{throw Error("upstream leaked "+secret)}),v=f.vault;
+ let s=await add(v);const id=s.providers[0].id;s=await v.test(admin,{id,confirm:true,revision:s.revision});
+ assert.equal(s.providers[0].test.code,"QUALITY_OR_VALIDATION_FAILED");assert.ok(!JSON.stringify(s).includes(secret));
+ await assert.rejects(v.setEnabled(admin,{id,enabled:true,revision:s.revision}),/TEST_REQUIRED/);
+});
+test("cooldown and daily cap count failed tests",async()=>{
+ const f=fixture(async()=>{throw Error("AI_RATE_LIMITED")}),v=f.vault;
+ let s=await add(v),id=s.providers[0].id;
+ for(let i=0;i<5;i++){
+   s=await v.test(admin,{id,confirm:true,revision:s.revision});assert.equal(s.used,i+1);
+   if(i===0)await assert.rejects(v.test(admin,{id,confirm:true,revision:s.revision}),/TEST_COOLDOWN/);
+   f.advance();
+ }
+ await assert.rejects(v.test(admin,{id,confirm:true,revision:s.revision}),/TEST_DAILY_LIMIT/);
+ f.advance(3600000);s=await v.test(admin,{id,confirm:true,revision:s.revision});assert.equal(s.used,1);assert.equal(f.calls,6);
+});
+test("in-flight result cannot approve changed configuration",async()=>{
+ let start,finish;const started=new Promise(r=>start=r),waiting=new Promise(r=>finish=r);
+ const f=fixture(async()=>{start();await waiting;return {status:"PASS_BOTH_GATES"}}),v=f.vault;
+ let s=await add(v),id=s.providers[0].id;
+ const testing=v.test(admin,{id,confirm:true,revision:s.revision});await started;
+ s=await v.list(admin);s=await v.save(admin,{id,label:"changed",model:"new",endpoint:input.endpoint,apiKey:"replacement",revision:s.revision});
+ finish();s=await testing;assert.equal(s.providers[0].test,null);assert.equal(s.providers[0].enabled,false);
+});
+test("primary and fallback distinct; removal clears selection",async()=>{
+ const f=fixture(),v=f.vault;let s=await add(v),a=s.providers[0].id;s=await add(v,s.revision,{label:"B"});const b=s.providers[1].id;
+ for(const id of [a,b]){s=await v.test(admin,{id,confirm:true,revision:s.revision});f.advance();s=await v.setEnabled(admin,{id,enabled:true,revision:s.revision})}
+ await assert.rejects(v.select(admin,{primary:a,fallback:a,revision:s.revision}),/TEST_REQUIRED/);
+ s=await v.select(admin,{primary:a,fallback:b,revision:s.revision});assert.equal(s.fallback,b);
+ s=await v.remove(admin,{id:a,revision:s.revision});assert.equal(s.primary,null);assert.equal(s.fallback,null);
+});
+test("HTTP denies cross-origin / teacher / oversize and returns secrets only to encrypted store",async()=>{
+ const {vault:v}=fixture();
+ const handler=createProviderManagerHandler({authenticate:async req=>req.headers.get("authorization")==="Bearer trusted"?admin:teacher,vault:v,origin});
+ function req(method,body,overrides={}){return new Request(origin+"/api/ai/admin/providers",{method,headers:{origin,authorization:"Bearer trusted","content-type":"application/json",...overrides},...(body===undefined?{}:{body:JSON.stringify(body)})})}
+ assert.equal((await handler(req("GET",undefined,{origin:"https://evil.example"}))).status,403);
+ assert.equal((await handler(req("GET",undefined,{authorization:"Bearer teacher"}))).status,403);
+ assert.equal((await handler(req("POST",{action:"save",label:"x".repeat(13000)}))).status,413);
+ assert.equal((await handler(req("POST",{action:"save",...input,revision:0,role:"admin"}))).status,400);
+ const r=await handler(req("POST",{action:"save",...input,revision:0}));assert.equal(r.status,200);assert.equal(r.headers.get("cache-control"),"no-store");assert.ok(!(await r.text()).includes(secret));
+});
+test("authenticated client never sends key in URL and does not persist it",async()=>{
+ const api=createProviderManagerAPI({apiURL:origin+"/api/ai/admin/providers",getAccessToken:async()=>"verified-token",fetcher:async(url,opts)=>{
+ assert.ok(!url.includes(secret));assert.equal(opts.headers.authorization,"Bearer verified-token");assert.equal(opts.cache,"no-store");assert.equal(opts.redirect,"error");assert.equal(JSON.parse(opts.body).apiKey,secret);return Response.json({revision:1});
+ }});assert.equal((await api("save",input)).revision,1);
+});
+test("Supabase verifier uses trusted rows and session, not metadata",async()=>{
+ const id="a1234567-abcd-1234-abcd-123456789abc",session="b1234567-abcd-1234-abcd-123456789abc",email="g-admin@moe-dl.edu.my",claims={iat:1800000000,session_id:session};
+ const token="header."+Buffer.from(JSON.stringify(claims)).toString("base64url")+".signature";
+ let role="admin",status="allowed",sessionStatus="active",kick=null;
+ const auth=createVaultAuthenticator({env:{SUPABASE_URL:"https://abc.supabase.co",SUPABASE_ANON_KEY:"anon",RPH_VAULT_ADMIN_EMAILS:email},fetcher:async(url,opts)=>{
+  assert.equal(opts.redirect,"error");assert.equal(opts.headers.authorization,"Bearer "+token);
+  const body=url.endsWith("/auth/v1/user")?{email,id,email_confirmed_at:"yes",user_metadata:{role:"admin"}}:url.includes("/authorized_users")?[{email,user_id:id,status,role}]:url.includes("/profiles")?[{user_id:id,role,access_status:"allowed",force_logout_at:kick}]:[{session_id:session,user_id:id,status:sessionStatus,login_at:new Date(1799999999000).toISOString()}];
+  return Response.json(body);
+ }});
+ const req=new Request(origin,{headers:{authorization:"Bearer "+token}});
+ assert.deepEqual(await auth(req),{id,role:"admin",authorized:true});
+ role="teacher";assert.equal(await auth(req),null);role="admin";status="blocked";assert.equal(await auth(req),null);status="allowed";sessionStatus="kicked";assert.equal(await auth(req),null);sessionStatus="active";kick=new Date(1799999999500).toISOString();assert.equal(await auth(req),null);
+});
+
+import {createVaultSmoke} from "../experimental/ai-provider-vault-smoke.mjs";
+test("vault smoke runs skill agent, real source engine and both gates, never retries",async()=>{
+ const good={phases:[{name:"Set induction – place value",minutes:5,coreTaskIds:[],teacher:"Show two-digit numbers on a place value chart.",pupils:"Identify the tens and ones.",assessment:"Listen for correct values."},{name:"Practice – addition",minutes:20,coreTaskIds:["t1"],teacher:"Model addition of 23 and 14 using tens and ones.",pupils:"Solve all five addition questions and compare explanations in pairs.",assessment:"Check five written addition answers."},{name:"Closure – exit check",minutes:5,coreTaskIds:[],teacher:"Review one addition error.",pupils:"Explain a corrected sum independently.",assessment:"Check the exit answer."}],suggestions:[],differentiation:{support:"Use tens and ones counters for five guided sums.",core:"Solve all five addition questions independently using the chart.",challenge:"Explain a second strategy and write a similar sum."},pbd:{method:"Written work and observation",evidence:"Five written addition answers",criterion:"At least four correct."}};
+ let calls=0,output=good;
+ const run=createVaultSmoke({approvedEndpoints:DEFAULT_ENDPOINTS,loadCatalog:async()=>({activate:()=>({ok:true,value:"Trusted skill instructions."}),diagnostics:[]}),fetcher:async(url,req)=>{
+  calls++;assert.equal(req.headers.authorization,"Bearer "+secret);assert.ok(!req.body.includes(secret));assert.ok(!req.body.includes("synthetic-class"));return new Response(JSON.stringify({choices:[{finish_reason:"stop",message:{content:JSON.stringify(output)}}]}),{status:200});
+ }});
+ assert.deepEqual(await run({...input}),{status:"PASS_BOTH_GATES"});assert.equal(calls,1);
+ output={...good,phases:[{...good.phases[1],minutes:30}]};
+ await assert.rejects(run({...input}),/PEDAGOGY_PHASE_SEQUENCE/);assert.equal(calls,2);
+});
