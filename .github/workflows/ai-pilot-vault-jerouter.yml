@@ -4,9 +4,6 @@ on:
     branches: [test/ai-erph-workflow-pilot]
 permissions:
   contents: read
-concurrency:
-  group: rph-ai-vault-pilot-bootstrap
-  cancel-in-progress: false
 jobs:
   approve:
     if: >-
@@ -15,6 +12,9 @@ jobs:
       (startsWith(github.event.head_commit.message, 'test(pilot): approve exact JeRouter endpoint') ||
       startsWith(github.event.head_commit.message, 'fix(pilot): repair pilot session') ||
       startsWith(github.event.head_commit.message, 'fix(pilot): explain provider test failures'))
+    concurrency:
+      group: rph-ai-vault-pilot-bootstrap
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

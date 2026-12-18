@@ -4,15 +4,15 @@ on:
     branches: [test/ai-erph-workflow-pilot]
 permissions:
   contents: read
-concurrency:
-  group: rph-ai-vault-pilot-bootstrap
-  cancel-in-progress: false
 jobs:
   bootstrap:
     if: >-
       github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
       github.run_attempt == 1 &&
       startsWith(github.event.head_commit.message, 'test(pilot): bootstrap locked provider vault')
+    concurrency:
+      group: rph-ai-vault-pilot-bootstrap
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
