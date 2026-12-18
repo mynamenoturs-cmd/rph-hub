@@ -7,7 +7,7 @@ export const EDUCATION_SKILLS = Object.freeze([
   {
     "name": "compact-rph",
     "description": "Write practical, concise lesson steps in the chosen language.",
-    "body": "Use short, concrete actions tied to the actual textbook task. No generic opening scripts, repeated explanations or invented reflection. Follow the selected length, exact minutes and output schema. Preserve source text separately."
+    "body": "Use concise but complete opening, guided practice and closing for ordinary periods. Put the actual task detail and clear teacher/pupil actions in each relevant phase. Compact is not skeletal: aim for concrete teaching steps, not generic scripts or filler. Follow the selected length, exact minutes and output schema. Preserve source text separately."
   },
   {
     "name": "pak21",
@@ -17,7 +17,7 @@ export const EDUCATION_SKILLS = Object.freeze([
   {
     "name": "differentiated-learning",
     "description": "Adapt one learning objective for Peneroka, Pembina and Pencabar.",
-    "body": "Give three concrete tasks: scaffolded practice, independent core practice and appropriate extension. Vary support and challenge, not the verified success criterion. Do not assume pupil diagnoses or actual mastery."
+    "body": "Give three distinct, concrete tasks: scaffolded practice with specific low-tech materials or prompts, independent core practice and appropriate extension of the same skill. For early arithmetic avoid calculators unless source-authorized. Vary support and challenge, not the verified success criterion. Do not assume pupil diagnoses or actual mastery."
   },
   {
     "name": "pbd-assessment",
@@ -37,6 +37,6 @@ export const EDUCATION_SKILLS = Object.freeze([
   {
     "name": "pedagogical-review",
     "description": "Self-check the draft before it goes to a teacher.",
-    "body": "Check specificity, sequence, time, PAK21 if selected, three differentiation tiers and PBD. Keep concise and correct. This is a drafting aid, not independent verification or approval; the Accuracy Gate and teacher review remain mandatory."
+    "body": "Check opening-to-closure sequence, concrete source-linked activity, observable evidence, realistic timing, PAK21 inside the core practice if selected and three actionable differentiated tiers. Keep concise and correct. This is a drafting aid, not independent verification or approval; the Accuracy Gate and teacher review remain mandatory."
   }
 ].map(x=>Object.freeze(x)));

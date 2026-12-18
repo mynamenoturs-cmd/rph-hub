@@ -48,15 +48,60 @@ export function createGroundedEngine(){
       "SOURCE_ONLY policy: write a fresh lesson from the verified RPT, DSKP and textbook evidence; do not reuse historical RPH examples or infer missing curriculum from templates. Library approval is not evidence of pedagogical quality.",
       "Return JSON only: {phases:[{name,minutes,coreTaskIds,teacher,pupils,assessment}],suggestions:[{kind,title,minutes,coreTaskId,steps,materials,assessment}],differentiation:{support,core,challenge},pbd:{method,evidence,criterion}}.",
       "Include every core task in exactly one scheduled phase. Total phase minutes must equal duration.",
+      "For 15 minutes or longer, produce 3–5 coherent phases: first name starts with Set induction (English) or Set induksi (Malay), middle phase(s) teach and practise the exact source tasks, final name starts with Closure or Penutup. For 5–14 minutes use 2–4 short phases. Use meaningful subheadings and realistic minutes; do not put the whole lesson in one generic phase.",
+      "Compact is concise but usable, NOT skeletal. Aim for "+(s.duration<15?"45–95":s.duration<45?"100–180":"130–220")+" generated words in compact mode; avoid padding. Explain what the teacher models, what pupils do with a named or visible source detail, and precisely what evidence is checked. Main teacher and pupil actions each need at least five meaningful words; assessment at least three. Opening and closing need at least three meaningful words per teacher/pupil action.",
       "Suggestions are optional alternative or supplementary methods within the assigned phase time, not additional compulsory time. Each must support an existing core task.",
       "Teaching style: "+s.teachingPreferences.mode+". All styles must retain verified textbook tasks and curriculum.",
-      "Selected methods: "+s.teachingPreferences.activities.join(", ")+". If PAK21 is selected, embed one concrete cooperative or interactive PAK21 method in a scheduled phase, not just a label. Games and hands-on are optional if selected and suitable.",
+      "Selected methods: "+s.teachingPreferences.activities.join(", ")+". If PAK21 is selected, embed one concrete cooperative or interactive PAK21 method in a scheduled core-task phase: pupils work with a partner or group and compare, explain, discuss, share, check or present their answers. An optional suggestion alone does not count. Games and hands-on are optional if selected and suitable.",
       "Write concise, specific teacher and pupil actions directly tied to the source task; avoid generic filler, repeated explanations and lengthy scripts. Generated prose maximum "+limits(s.teachingPreferences).words+" whitespace-delimited words in total and "+limits(s.teachingPreferences).field+" words per text field. Source text is not part of this limit.",
       "Return at most "+limits(s.teachingPreferences).suggestions+" optional suggestions, one per selected method, with short steps, accessible materials and formative assessment. Suggestions are alternatives within a phase, not cumulative additional minutes.",
-      "Provide differentiated support, core and challenge tasks targeting the same verified learning objective, with concrete pupil actions. Do not lower or change the verified success criterion.",
+      "Provide differentiated support, core and challenge tasks targeting the same verified learning objective, each at least five meaningful words. Scaffold with accessible manipulatives, prompts, visuals or guided steps; core pupils complete the verified task; challenge pupils explain or extend the same skill. Do not lower or change the verified success criterion. PBD evidence must describe a concrete pupil product or observable performance (at least three words). For Year 1–3 arithmetic, do not use calculators unless the verified source includes them.",
       "Do not require paid tools, personal pupil data, external links or unsafe activities. Keep source-based tasks intact.",
       "Do not invent student achievement, attendance, reflection results, source citations or textbook pages. Teacher review is mandatory."
     ].join("\n"),context:{subjectId:s.subjectId,year:s.year,academicYear:s.academicYear,week:s.week,session:s.session,duration:s.duration,language:s.language,referencePolicy:LIBRARY_REFERENCE_POLICY,teachingPreferences:copy(s.teachingPreferences),curriculum:copy(s.curriculum),sources:copy(s.sources),coreTasks:copy(s.coreTasks)}};
+  }
+  // Heuristic quality checks for AI drafts, after the exact-source Accuracy Gate.
+  // These checks reject underdeveloped drafts but cannot establish semantic pedagogy.
+  // Teachers may deliberately edit an otherwise accurate draft after human review.
+  function checkPedagogy(s,out){
+    const phaseCount=s.duration>=15?3:s.duration>=5?2:1;
+    fail(out.phases.length>=phaseCount&&out.phases.length<=(s.duration>=15?5:s.duration>=5?4:3),"PEDAGOGY_PHASE_SEQUENCE");
+    const opening=/^(?:set induction|introduction|opening|warm[ -]?up|set induksi|pengenalan|permulaan|aktiviti awal|induksi)\b/i;
+    const closing=/^(?:closure|conclusion|closing|plenary|reflection|exit ticket|penutup|rumusan|refleksi|tiket keluar)\b/i;
+    if(s.duration>=15){
+      fail(opening.test(out.phases[0].name.trim())&&closing.test(out.phases.at(-1).name.trim()),"PEDAGOGY_PHASE_SEQUENCE");
+      fail(out.phases.slice(1,-1).some(p=>p.coreTaskIds.length>0),"PEDAGOGY_CORE_PRACTICE_REQUIRED");
+    }
+    const main=out.phases.filter(p=>p.coreTaskIds.length>0);
+    const bland=/^(?:guide pupils|guide practice|complete source tasks|do (?:the )?(?:work|activity|exercise)|solve (?:the )?questions|check (?:the )?(?:work|answers)|use counters|solve independently|explain strategies|bimbing murid|buat latihan|jawab soalan|semak jawapan|jalankan aktiviti)[.!]?$/i;
+    const concrete=(v,min)=>wordCount(v)>=min&&!bland.test(norm(v));
+    fail(main.every(p=>concrete(p.teacher,5)&&concrete(p.pupils,5)&&concrete(p.assessment,3)),"PEDAGOGY_GENERIC_MAIN_ACTIVITY");
+    if(s.duration>=15){
+      fail([out.phases[0],out.phases.at(-1)].every(p=>concrete(p.teacher,3)&&concrete(p.pupils,3)&&wordCount(p.assessment)>=2),"PEDAGOGY_GENERIC_OPEN_CLOSE");
+    }
+    // Require a visible anchor to this exact lesson, not just generic 'source task' language.
+    const stop=new Set("synthetic demo source tasks task textbook questions question answers answer complete solve activity practice lesson learning pupils teacher correct four five three two dengan daripada kepada untuk murid guru soalan jawapan latihan aktiviti pembelajaran menyelesaikan selesaikan betul".split(" "));
+    const tokens=[s.curriculum.title,s.curriculum.objective,...s.coreTasks.map(t=>t.text)].join(" ").toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+    const anchors=[...new Set(tokens.filter(t=>(t.length>=4||/^\d{2,}$/.test(t))&&!stop.has(t)))];
+    if(anchors.length){
+      const actions=main.map(p=>p.teacher+" "+p.pupils).join(" ").toLowerCase();
+      fail(anchors.some(t=>actions.includes(t)),"PEDAGOGY_SOURCE_ANCHOR_REQUIRED");
+    }
+    if(s.teachingPreferences.activities.includes("pak21")){
+      const partners=/\b(?:pair(?:s|ed)?|partner(?:s)?|groups?|peer(?:s)?|classmate(?:s)?|rakan|pasangan|berpasangan|kumpulan|bergilir|berkumpulan)\b/i;
+      const interaction=/\b(?:compar\w*|explain\w*|discuss\w*|shar\w*|check\w*|review\w*|present\w*|justify\w*|swap\w*|listen\w*|bincang\w*|banding\w*|terang\w*|kongsi\w*|semak\w*|bentang\w*|tukar\w*|jelas\w*|membanding\w*|menerang\w*|menjelas\w*|berbincang\w*|berkongsi\w*|menyemak\w*|membentang\w*)\b/i;
+      fail(main.some(p=>partners.test(p.pupils)&&interaction.test(p.pupils)),"PEDAGOGY_PAK21_NOT_EMBEDDED");
+    }
+    const tiers=Object.values(out.differentiation);
+    fail(tiers.every(t=>concrete(t,5))&&unique(tiers.map(t=>norm(t).toLowerCase())),"PEDAGOGY_DIFFERENTIATION_TOO_GENERIC");
+    fail(concrete(out.pbd.evidence,3),"PEDAGOGY_PBD_EVIDENCE_TOO_GENERIC");
+    // For early primary arithmetic, do not outsource the targeted calculation to calculators
+    // unless a verified source explicitly includes them. A teacher can still choose otherwise.
+    const arithmetic=/\b(?:addition|add|sums?|subtraction|subtract|multiplication|multiply|division|divide|tambah|penambahan|tolak|penolakan|darab|pendaraban|bahagi|pembahagian)\b/i;
+    const calculator=/\b(?:calculators?|kalkulator|mesin kira)\b/i;
+    if(s.year<=3&&arithmetic.test([s.curriculum.title,s.curriculum.objective,...s.coreTasks.map(t=>t.text)].join(" "))&&!calculator.test(s.sources.map(x=>x.excerpt).join(" "))){
+      fail(!calculator.test(JSON.stringify(out)),"PEDAGOGY_UNSUPPORTED_CALCULATOR");
+    }
   }
   function validate(s,out){
     fail(shape(out,["phases","suggestions","differentiation","pbd"]),"AI_SCHEMA_INVALID");
@@ -75,5 +120,5 @@ export function createGroundedEngine(){
     fail(prose.every(v=>wordCount(v)<=cap.field)&&prose.reduce((n,v)=>n+wordCount(v),0)<=cap.words,"DRAFT_TOO_VERBOSE");
     return {status:"DRAFT_REVIEW_REQUIRED",referencePolicy:LIBRARY_REFERENCE_POLICY,teachingPreferences:copy(s.teachingPreferences),scope:{classId:s.classId,subjectId:s.subjectId,date:s.date,year:s.year,academicYear:s.academicYear,week:s.week,session:s.session,duration:s.duration,language:s.language},curriculum:copy(s.curriculum),sourceEvidence:s.sources.map(({id,kind,revision,page})=>({id,kind,revision,...(kind==="textbook"?{page}:{})})),phases:out.phases.map(p=>({...copy(p),coreTasks:p.coreTaskIds.map(id=>copy(s.coreTasks.find(t=>t.id===id)))})),suggestions:out.suggestions.map(a=>({...copy(a),origin:"AI_SUGGESTION",optional:true,timing:"WITHIN_LINKED_PHASE_NOT_ADDITIVE"})),differentiation:copy(out.differentiation),pbd:copy(out.pbd),reflection:null};
   }
-  return {async generate(input,model){const s=prepare(input);fail(typeof model==="function","MODEL_REQUIRED");const output=await model(requestFor(s));return validate(s,output)},validateTeacherEdits(input,output){return validate(prepare(input),output)}};
+  return {async generate(input,model){const s=prepare(input);fail(typeof model==="function","MODEL_REQUIRED");const output=await model(requestFor(s));const checked=validate(s,output);checkPedagogy(s,output);return checked},validateTeacherEdits(input,output){return validate(prepare(input),output)}};
 }

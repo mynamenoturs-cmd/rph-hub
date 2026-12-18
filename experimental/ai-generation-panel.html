@@ -22,6 +22,7 @@ const demo=createGenerationDemo(),grounded=createGroundedEngine();
 const weekly=createWeeklyGenerator({grounded,resolveScope:demo.resolveScope,model:demo.model});
 const center=createGenerationCenter({...demo,grounded,weekly});
 const selection={academicYear:demo.academicYear,week:demo.week};
+const pedagogyReasons={PEDAGOGY_PHASE_SEQUENCE:"Langkah PdP belum lengkap.",PEDAGOGY_CORE_PRACTICE_REQUIRED:"Tugasan sumber belum dimasukkan dalam aktiviti utama.",PEDAGOGY_GENERIC_MAIN_ACTIVITY:"Aktiviti utama terlalu umum; perlu langkah yang lebih spesifik.",PEDAGOGY_GENERIC_OPEN_CLOSE:"Set induksi atau penutup terlalu umum.",PEDAGOGY_SOURCE_ANCHOR_REQUIRED:"Aktiviti belum jelas berkait dengan tugasan sumber.",PEDAGOGY_PAK21_NOT_EMBEDDED:"PAK21 belum diterapkan dalam aktiviti utama.",PEDAGOGY_DIFFERENTIATION_TOO_GENERIC:"Cadangan PdP terbeza belum cukup spesifik.",PEDAGOGY_PBD_EVIDENCE_TOO_GENERIC:"Bukti PBD belum cukup jelas.",PEDAGOGY_UNSUPPORTED_CALCULATOR:"Cadangan alat tidak disokong oleh sumber latihan awal."};
 const labels={PENDING:"Belum dijana",DRAFT_REVIEW_REQUIRED:"Perlu semakan",REVIEW_APPROVED:"Diluluskan",BLOCKED:"Disekat",FAILED:"Gagal",NON_TEACHING:"Bukan PdP"};
 const days=["Ahad","Isnin","Selasa","Rabu","Khamis","Jumaat","Sabtu"];
 let selected=null,editable=null,editorBusy=false;
@@ -30,7 +31,7 @@ function message(id,msg,error=false){el(id).textContent=msg;el(id).classList.tog
 function invalidateBundle(){el("bundle").hidden=true;el("bundle").textContent="";message("exportStatus","")}
 function render(s=center.state()){
   el("counts").replaceChildren(...[["Perlu semakan",s.counts.review],["Diluluskan",s.counts.approved],["Disekat/gagal",s.counts.blocked+s.counts.failed]].map(([name,count])=>{const n=node("div",undefined,"metric");n.append(node("strong",count),node("span",name,"muted"));return n}));
-  el("lessons").replaceChildren(...s.sessions.map(r=>{const item=node("div",undefined,"lesson row"),left=node("div");left.append(node("strong",days[new Date(r.date+"T00:00:00Z").getUTCDay()]+" · "+r.date),node("p",r.start+"–"+r.end+" · "+r.subjectId+" · "+r.classId,"muted"),node("span",labels[r.status]||r.status,"badge"));if(r.reason)left.append(node("p",r.reason,"muted"));item.append(left);if(r.draft){const b=node("button","Semak","secondary");b.disabled=s.busy;b.onclick=()=>openReview(r,s.runRevision);item.append(b)}return item}));
+  el("lessons").replaceChildren(...s.sessions.map(r=>{const item=node("div",undefined,"lesson row"),left=node("div");left.append(node("strong",days[new Date(r.date+"T00:00:00Z").getUTCDay()]+" · "+r.date),node("p",r.start+"–"+r.end+" · "+r.subjectId+" · "+r.classId,"muted"),node("span",labels[r.status]||r.status,"badge"));if(r.reason)left.append(node("p",pedagogyReasons[r.reason]||r.reason,"muted"));item.append(left);if(r.draft){const b=node("button","Semak","secondary");b.disabled=s.busy;b.onclick=()=>openReview(r,s.runRevision);item.append(b)}return item}));
   el("plan").disabled=s.busy;el("generate").disabled=s.busy||!s.sessions.some(r=>r.status==="PENDING")||s.sessions.some(r=>r.draft);el("prepare").disabled=!s.canPrepare;el("missing").disabled=s.busy;
 }
 async function action(fn){invalidateBundle();try{const pending=fn();render();await pending;message("status","Selesai.")}catch(e){message("status",e.message,true)}finally{render()}}

@@ -24,7 +24,7 @@ export function createWorkersAIModel({ai,enabled=false}={}){
     const text={type:"string"},integer={type:"integer"},strings={type:"array",items:text};
     const object=properties=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
     const schema=object({
-      phases:{type:"array",items:object({name:text,minutes:integer,coreTaskIds:strings,teacher:text,pupils:text,assessment:text})},
+      phases:{type:"array",minItems:context.duration>=15?3:context.duration>=5?2:1,maxItems:context.duration>=15?5:context.duration>=5?4:3,items:object({name:text,minutes:integer,coreTaskIds:strings,teacher:text,pupils:text,assessment:text})},
       suggestions:{type:"array",items:object({kind:{type:"string",enum:["game","pak21","hands_on"]},title:text,minutes:integer,coreTaskId:text,steps:text,materials:text,assessment:text})},
       differentiation:object({support:text,core:text,challenge:text}),
       pbd:object({method:text,evidence:text,criterion:{type:"string",enum:[context.curriculum.criteria]}})

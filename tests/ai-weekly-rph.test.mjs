@@ -18,7 +18,7 @@ async function testWeekly(createWeeklyGenerator,createGroundedEngine){
   const model=async r=>{
     modelRequests.push(r);
     if(r.context.session===5)throw Error("synthetic provider failure");
-    return {phases:[{name:"Practice",minutes:r.context.duration,coreTaskIds:["t1"],teacher:"Guide addition.",pupils:"Complete source tasks and compare answers in pairs.",assessment:"Check work."}],suggestions:[{kind:"pak21",title:"Think-Pair-Share",minutes:5,coreTaskId:"t1",steps:"Compare sums in pairs.",materials:"Cards",assessment:"Explain matches."}],differentiation:{support:"Use counters.",core:"Solve independently.",challenge:"Explain strategies."},pbd:{method:"Written work",evidence:"Five answers",criterion:r.context.curriculum.criteria}};
+    return {phases:[{name:"Set induction – place value",minutes:5,coreTaskIds:[],teacher:"Show two two-digit numbers using a place-value chart.",pupils:"Identify the tens and ones.",assessment:"Listen for correct place values."},{name:"Practice – addition",minutes:r.context.duration-10,coreTaskIds:["t1"],teacher:"Model addition by combining tens and ones on a chart.",pupils:"Solve five addition questions, then compare answers in pairs and explain one solution.",assessment:"Check each pupil's written sums."},{name:"Closure – exit check",minutes:5,coreTaskIds:[],teacher:"Review one incorrect addition strategy.",pupils:"Explain a corrected sum independently.",assessment:"Check the exit answer."}],suggestions:[{kind:"pak21",title:"Think-Pair-Share",minutes:5,coreTaskId:"t1",steps:"Compare sums in pairs.",materials:"Cards",assessment:"Explain matches."}],differentiation:{support:"Use tens and ones counters to model the five sums with guidance.",core:"Solve all five addition questions independently using the chart.",challenge:"Explain a second addition strategy and create a similar sum."},pbd:{method:"Written work",evidence:"Five written addition answers and one explanation",criterion:r.context.curriculum.criteria}};
   };
   const weekly=createWeeklyGenerator({grounded:createGroundedEngine(),resolveScope:resolver,model});
   const plan=weekly.plan(input);
@@ -62,6 +62,9 @@ async function testWeekly(createWeeklyGenerator,createGroundedEngine){
   const profile={mode:"creative",length:"standard",activities:["game","pak21","hands","diff"]};
   const custom=await weekly.generate({...single,teachingPreferences:profile});
   check("Teacher weekly preference applied",custom.sessions[0].draft.teachingPreferences.mode==="creative"&&custom.sessions[0].draft.teachingPreferences.length==="standard");
+  const quality=createWeeklyGenerator({grounded:createGroundedEngine(),resolveScope:resolver,model:async r=>{const d=await model(r);if(r.context.session===1)d.phases=[{...d.phases[1],minutes:r.context.duration}];return d}});
+  const q=await quality.generate(input);
+  check("Pedagogy failure reason preserved; later sessions can still generate",q.sessions[0].reason==="PEDAGOGY_PHASE_SEQUENCE"&&q.sessions[0].status==="FAILED"&&q.sessions.at(-1).status==="DRAFT_REVIEW_REQUIRED");
   return results;
 }
 const results=await testWeekly(createWeeklyGenerator,createGroundedEngine);

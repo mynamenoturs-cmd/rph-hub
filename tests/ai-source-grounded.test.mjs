@@ -7,7 +7,7 @@ async function testGrounded(createGroundedEngine){
   const scope={subjectId:"math-demo",classId:"class-demo",date:"2027-01-18",language:"en",year:2,academicYear:2027,week:3,session:1,duration:60,teaching:true,scheduleMatched:true,mapVerified:true,exactSession:true,gate:{score:100,checks:[{ok:true}]},curriculum:{title:"Synthetic addition",sk:"DEMO-SK",sp:"DEMO-SP",objective:"Solve four of five addition questions.",criteria:"At least four correct.",rptRef:"r",dskpRef:"d",textbookRefs:["b"]},sources:[{id:"r",kind:"rpt",excerpt:"Synthetic addition",revision:"v1"},{id:"d",kind:"dskp",excerpt:"DEMO-SK DEMO-SP",revision:"v1"},{id:"b",kind:"textbook",excerpt:"Add 23 and 14. Solve five addition questions.",page:12,revision:"v1"}].map(x=>({...x,verified:true,subjectId:"math-demo",year:2,academicYear:2027,week:3,session:1})),coreTasks:[{id:"t1",text:"Add 23 and 14.",sourceId:"b"},{id:"t2",text:"Solve five addition questions.",sourceId:"b"}]};
   const legacyPreferences={mode:"balanced",length:"standard",activities:["game","pak21","hands","diff"]};
   scope.teachingPreferences=legacyPreferences;
-  const good={phases:[{name:"Introduction",minutes:10,coreTaskIds:[],teacher:"Show counters.",pupils:"Observe.",assessment:"Oral answer."},{name:"Practice",minutes:45,coreTaskIds:["t1","t2"],teacher:"Guide addition.",pupils:"Complete source tasks.",assessment:"Check work."},{name:"Closure",minutes:5,coreTaskIds:[],teacher:"Review.",pupils:"Explain strategy.",assessment:"Exit ticket."}],suggestions:[{kind:"game",title:"Addition Bingo",minutes:10,coreTaskId:"t2",steps:"Match sums to answers.",materials:"Paper cards",assessment:"Explain matches."}],differentiation:{support:"Use counters.",core:"Complete source tasks.",challenge:"Explain two strategies."},pbd:{method:"Observation and written work",evidence:"Five answers",criterion:scope.curriculum.criteria}};
+  const good={phases:[{name:"Introduction – place value",minutes:10,coreTaskIds:[],teacher:"Show the number 23 with tens and ones.",pupils:"Identify two tens and three ones.",assessment:"Listen for correct place values."},{name:"Practice – addition",minutes:45,coreTaskIds:["t1","t2"],teacher:"Model addition of 23 and 14 using place value counters.",pupils:"Solve five addition questions and compare answers in pairs.",assessment:"Check the five written answers."},{name:"Closure – exit check",minutes:5,coreTaskIds:[],teacher:"Review one common addition error.",pupils:"Explain a corrected sum independently.",assessment:"Check the exit answer."}],suggestions:[{kind:"game",title:"Addition Bingo",minutes:10,coreTaskId:"t2",steps:"Match sums to answers.",materials:"Paper cards",assessment:"Explain matches."}],differentiation:{support:"Use tens and ones counters to model the five sums with guidance.",core:"Solve all five addition questions independently using the chart.",challenge:"Explain a second addition strategy and create a similar sum."},pbd:{method:"Observation and written work",evidence:"Five written addition answers and one explanation",criterion:scope.curriculum.criteria}};
   const model=async request=>{
     calls++;
     check("Model receives no class identity",!Object.hasOwn(request.context,"classId"));
@@ -67,7 +67,7 @@ async function testGrounded(createGroundedEngine){
   check("No forced games when unsuitable",suitable.suggestions.length===0&&suitable.status==="DRAFT_REVIEW_REQUIRED");
   check("Selected methods never bypass teacher review",all.status==="DRAFT_REVIEW_REQUIRED"&&all.reflection===null);
   const compactScope=clone(scope);delete compactScope.teachingPreferences;
-  const compact=clone(good);compact.suggestions=[{...good.suggestions[0],kind:"pak21",title:"Think-Pair-Share",steps:"Compare addition answers in pairs."}];compact.phases[1].pupils="Complete source tasks, then compare answers in pairs.";
+  const compact=clone(good);compact.suggestions=[{...good.suggestions[0],kind:"pak21",title:"Think-Pair-Share",steps:"Compare addition answers in pairs."}];compact.phases[1].pupils="Solve five addition questions, then compare answers in pairs.";
   const compactDraft=await engine.generate(compactScope,async r=>{
     check("Compact PAK21 and differentiation default",JSON.stringify(r.context.teachingPreferences)===JSON.stringify(DEFAULT_TEACHING_PREFERENCES));
     check("Model instructed to embed concrete PAK21 and avoid filler",r.instruction.includes("embed one concrete")&&r.instruction.includes("avoid generic filler"));
@@ -102,6 +102,27 @@ async function testGrounded(createGroundedEngine){
   libraryError=null;
   try{await engine.generate({...libraryScope,gate:{score:90,checks:[{ok:false}]}},async()=>{throw Error("MODEL_SHOULD_NOT_RUN")})}catch(e){libraryError=e}
   check("Library never bypasses gate",libraryError?.message==="ACCURACY_GATE_FAILED");
+
+  // Pedagogical Quality Gate: valid structure is not the same as a useful lesson.
+  await reject("Single generic 60-minute phase blocked",o=>{o.phases=[{...o.phases[1],minutes:60}]}, "PEDAGOGY_PHASE_SEQUENCE",true);
+  await reject("Generic main activity blocked",o=>{o.phases[1].teacher="Guide pupils.";o.phases[1].pupils="Complete source tasks.";}, "PEDAGOGY_GENERIC_MAIN_ACTIVITY",true);
+  await reject("Source-free main actions blocked",o=>{o.phases[1].teacher="Provide a worked example using the chart.";o.phases[1].pupils="Discuss the steps in pairs and compare results.";}, "PEDAGOGY_SOURCE_ANCHOR_REQUIRED",true);
+  await reject("Optional PAK21 is not enough",o=>{o.phases[1].pupils="Solve the five addition questions independently.";o.suggestions=[{...o.suggestions[0],kind:"pak21",title:"Peer review"}]}, "PEDAGOGY_PAK21_NOT_EMBEDDED",true);
+  await reject("Generic differentiation blocked",o=>o.differentiation.support="Use counters.", "PEDAGOGY_DIFFERENTIATION_TOO_GENERIC",true);
+  await reject("Unsupported early arithmetic calculator blocked",o=>o.differentiation.support="Use a calculator to solve the five addition questions.", "PEDAGOGY_UNSUPPORTED_CALCULATOR",true);
+  await reject("Vague assessment evidence blocked",o=>o.pbd.evidence="Answers.", "PEDAGOGY_PBD_EVIDENCE_TOO_GENERIC",true);
+  const intentional=clone(good);intentional.differentiation.support="Use counters.";
+  check("Teacher may intentionally simplify after review; source remains locked",engine.validateTeacherEdits(scope,intentional).pbd.criterion===scope.curriculum.criteria);
+  const short=clone(compactScope);short.duration=10;
+  const shortOutput=clone(compact);shortOutput.phases=[{...compact.phases[0],minutes:2},{...compact.phases[1],minutes:8}];shortOutput.suggestions=[];
+  check("Short periods can use two phases", (await engine.generate(short,async()=>shortOutput)).phases.length===2);
+  const bm=clone(compactScope);bm.language="ms";bm.duration=30;bm.subjectId="bm-demo";bm.curriculum.title="Penambahan nombor dua digit";bm.curriculum.objective="Menambah dua nombor dua digit";bm.curriculum.criteria="Empat daripada lima jawapan betul.";bm.sources=bm.sources.map(x=>({...x,subjectId:bm.subjectId}));
+  bm.sources[0].excerpt=bm.curriculum.title;bm.sources[2].excerpt="Tambah 23 dan 14. Selesaikan lima soalan penambahan.";bm.coreTasks=[{id:"t1",sourceId:"b",text:"Tambah 23 dan 14."},{id:"t2",sourceId:"b",text:"Selesaikan lima soalan penambahan."}];
+  const bmOut={phases:[{name:"Set induksi – nilai tempat",minutes:5,coreTaskIds:[],teacher:"Tunjukkan nombor 23 dan 14 pada carta.",pupils:"Kenal pasti puluh dan sa.",assessment:"Dengar jawapan lisan murid."},{name:"Aktiviti utama – penambahan",minutes:20,coreTaskIds:["t1","t2"],teacher:"Guru tunjuk cara menambah puluh dan sa menggunakan carta nilai tempat.",pupils:"Murid selesaikan lima soalan penambahan dan bandingkan jawapan secara berpasangan.",assessment:"Semak empat daripada lima jawapan."},{name:"Penutup – rumusan",minutes:5,coreTaskIds:[],teacher:"Bincangkan satu kesilapan nilai tempat.",pupils:"Terangkan cara membetulkan jawapan sendiri.",assessment:"Semak jawapan tiket keluar."}],suggestions:[],differentiation:{support:"Gunakan blok puluh dan sa dengan bimbingan untuk lima soalan.",core:"Selesaikan lima soalan penambahan secara kendiri.",challenge:"Terangkan strategi penambahan kedua dan cipta satu soalan serupa."},pbd:{method:"Pemerhatian dan latihan bertulis",evidence:"Lima jawapan penambahan bertulis murid",criterion:bm.curriculum.criteria}};
+  check("Malay compact lesson accepted without English labels", (await engine.generate(bm,async()=>bmOut)).phases.length===3);
+  const wrongBm=clone(bmOut);wrongBm.pbd.criterion="Satu jawapan betul.";
+  let bmError;try{await engine.generate(bm,async()=>wrongBm)}catch(e){bmError=e}
+  check("Malay accuracy gate still rejects changed criterion",bmError?.message==="PBD_CRITERION_MISMATCH");
   return results;
 }
 const results=await testGrounded(createGroundedEngine);

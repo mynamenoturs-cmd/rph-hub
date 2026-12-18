@@ -79,7 +79,7 @@ jobs:
   inference:
     if: >-
       github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
-      (vars.RPH_AI_SMOKE == '1' || (github.run_attempt == 1 && github.event.head_commit.message == 'fix(pilot): lock PBD criterion to verified source and retest AI once'))
+      (vars.RPH_AI_SMOKE == '1' || (github.run_attempt == 1 && github.event.head_commit.message == 'feat(pilot): pedagogical quality gate for complete compact RPH and one model smoke'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -89,8 +89,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify provider adapter before inference
-        run: node tests/ai-workers-model.test.mjs
+      - name: Verify provider and pedagogy before inference
+        run: |
+          node tests/ai-workers-model.test.mjs
+          node tests/ai-source-grounded.test.mjs
       - name: One explicitly enabled synthetic Workers AI call
         env:
           RPH_AI_SMOKE: '1'
