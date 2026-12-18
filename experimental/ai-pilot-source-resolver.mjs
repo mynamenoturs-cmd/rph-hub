@@ -2,6 +2,7 @@
 // This first route supports explicit, single-page RPT sessions with a single SK/SP pair.
 // Ambiguous, unlinked, partial OCR, calendar-review, or inferred sessions fail closed.
 import {createGroundedEngine} from "./ai-source-grounded.mjs";
+import {validateCurriculumGoals} from "./ai-pilot-curriculum-review.mjs";
 const fail=(ok,code)=>{if(!ok)throw Error(code)};
 const uuid=x=>typeof x==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x);
 const norm=x=>String(x??"").replace(/\s+/g," ").trim();
@@ -55,7 +56,7 @@ const minutes=t=>{const m=/^(\d{2}):(\d{2})(?::00)?$/.exec(t??"");return m&&+m[1
 const one=(rows,code)=>{fail(rows.length===1,code);return rows[0]};
 const bySlot=(a,b)=>Number(a.day_of_week)-Number(b.day_of_week)||minutes(a.start_time)-minutes(b.start_time);
 const digest=async v=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(v))))).map(b=>b.toString(16).padStart(2,"0")).join("");
-export const generationErrors=new Set(["INVALID_SELECTION","RPT_WEEK_NOT_FOUND","RPT_WEEK_AMBIGUOUS","TIMETABLE_MISSING","TIMETABLE_AMBIGUOUS","LESSON_MAP_MISSING","LESSON_MAP_AMBIGUOUS","MAP_REVIEW_REQUIRED","SOURCE_LINK_MISSING","SOURCE_NOT_INDEXED","RPT_SESSION_UNPROVEN","RPT_DATE_UNPROVEN","DSKP_UNPROVEN","TEXTBOOK_UNPROVEN","SOURCE_TASK_UNPROVEN","SOURCE_SCOPE_UNSUPPORTED","SOURCE_READ_FAILED","SOURCE_RESULT_TOO_LARGE","TEACHING_PREFERENCES_INVALID"]);
+export const generationErrors=new Set(["INVALID_SELECTION","RPT_WEEK_NOT_FOUND","RPT_WEEK_AMBIGUOUS","TIMETABLE_MISSING","TIMETABLE_AMBIGUOUS","LESSON_MAP_MISSING","LESSON_MAP_AMBIGUOUS","MAP_REVIEW_REQUIRED","SOURCE_LINK_MISSING","SOURCE_NOT_INDEXED","RPT_SESSION_UNPROVEN","RPT_DATE_UNPROVEN","DSKP_UNPROVEN","TEXTBOOK_UNPROVEN","SOURCE_TASK_UNPROVEN","SOURCE_SCOPE_UNSUPPORTED","SOURCE_READ_FAILED","SOURCE_RESULT_TOO_LARGE","TEACHING_PREFERENCES_INVALID","CURRICULUM_REVIEW_UNSUPPORTED","CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS","CURRICULUM_GOALS_INVALID","CURRICULUM_APPROVAL_REQUIRED"]);
 export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>globalThis.fetch(...a)}){
   fail(actor?.authorized&&actor.role==="admin"&&uuid(actor.id),"ADMIN_REQUIRED");
   const token=request.headers.get("authorization");
@@ -93,7 +94,7 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
       const weekly=rows.filter(x=>x.class_id===t.class_id&&x.subject_id===t.subject_id).sort(bySlot);
       const duration=minutes(t.end_time)-minutes(t.start_time);
       if(!c||!s||!Number.isInteger(+c.year)||!Number.isInteger(duration)||duration<5||duration>180||weekly.some((x,i)=>!Number.isFinite(minutes(x.start_time))||(i>0&&bySlot(weekly[i-1],x)===0)))return [];
-      return [{id:t.id,classId:c.id,classLabel:c.name,year:+c.year,subjectId:s.id,subjectLabel:s.name,duration,session:weekly.findIndex(x=>x.id===t.id)+1,weeklyCount:weekly.length,start:t.start_time,end:t.end_time}];
+      return [{id:t.id,classId:c.id,classLabel:c.name,year:+c.year,subjectId:s.id,subjectLabel:s.name,duration,session:weekly.findIndex(x=>x.id===t.id)+1,weeklyCount:weekly.length,weeklyDays:weekly.map(x=>Number(x.day_of_week)),start:t.start_time,end:t.end_time}];
     });
   }
   async function matchWeek({date,slotId}){
@@ -112,7 +113,7 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
     const result=one([...distinct.values()],"RPT_WEEK_AMBIGUOUS");
     return {week:result.week,start:result.start,end:result.end,session:slot.session};
   }
-  async function prepare({date,slotId,week,language,teachingPreferences}){
+  async function resolve({date,slotId,week,language,teachingPreferences},reviewMode=false){
     fail(dateKey(date)&&uuid(slotId)&&Number.isInteger(week)&&week>=1&&week<=53&&["ms","en"].includes(language),"INVALID_SELECTION");
     const slot=one((await slots(date)).filter(t=>t.id===slotId),"TIMETABLE_MISSING");
     const academicYear=+date.slice(0,4),year=slot.year,session=slot.session;
@@ -130,15 +131,24 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
     if(meta.revalidation_status)issues.push("SOURCE_REVIEW_PENDING");
     if(norm(m.objective).length<20||norm(m.objective).length>450)issues.push("OBJECTIVE_MISSING_OR_INVALID");
     if(norm(m.success_criteria).length<15||norm(m.success_criteria).length>450)issues.push("CRITERIA_MISSING_OR_INVALID");
-    if(issues.length){
+    if(issues.length&&!reviewMode){
       const err=Error("MAP_REVIEW_REQUIRED");
       err.readiness={confidence:Number.isFinite(confidence)&&confidence>=0&&confidence<=100?confidence:null,verified:m.verification_status==="verified",issues};
       throw err;
     }
+    // Independent, narrowly scoped teacher-review lane. A bulk draft stays unverified;
+    // only the original, explicit RPT session can become a pilot approval after proof.
+    if(reviewMode&&teachingPreferences!==undefined){
+      const p=teachingPreferences;
+      fail(p&&typeof p==="object"&&!Array.isArray(p)&&Object.keys(p).sort().join(",")==="activities,length,mode"&&["balanced","strict","creative"].includes(p.mode)&&["compact","standard"].includes(p.length)&&Array.isArray(p.activities)&&new Set(p.activities).size===p.activities.length&&p.activities.includes("diff")&&p.activities.every(x=>["pak21","diff","game","hands"].includes(x)),"TEACHING_PREFERENCES_INVALID");
+    }
+    if(reviewMode)fail(Number.isFinite(confidence)&&confidence>=85&&confidence<=100&&m.verification_status==="needs_review"&&meta.mapping_status==="bulk-draft-needs-teacher-review"&&meta.revalidation_status==="source_consistent_2026_rpt"&&m.week_exact===true&&m.sp_crosscheck===true&&meta.session_exact===true&&meta.rpt_session_authoritative===true&&meta.session_inferred!==true&&meta.page_route_verified===true&&Number(meta.textbook_mapping_confidence)===100,"CURRICULUM_REVIEW_UNSUPPORTED");
     const stable=meta.stable_session_id;
     const sk=norm(m.sk),sp=norm(m.sp),title=norm(m.title);
     const page=Number(m.textbook_page_start),pdf=Number(meta.textbook_pdf_page);
-    fail(/^[A-Za-z0-9-]{3,64}$/.test(stable??"")&&/\b\d+\.\d+$/.test(sk)&&/^\d+\.\d+$/.test(sk)&&/^\d+\.\d+\.\d+$/.test(sp)&&sp.startsWith(sk+".")&&meta.main_sp===sp&&Array.isArray(meta.rpt_sp_codes)&&meta.rpt_sp_codes.length===1&&meta.rpt_sp_codes[0]===sp&&Array.isArray(meta.dskp_codes_matched)&&meta.dskp_codes_matched.includes(sp)&&Array.isArray(meta.dskp_codes_missing)&&meta.dskp_codes_missing.length===0&&Number.isInteger(page)&&page>0&&Number(m.textbook_page_end??page)===page&&Number.isInteger(pdf)&&pdf>0&&Number(meta.textbook_printed_page)===page&&Array.isArray(meta.declared_bt_pages)&&meta.declared_bt_pages.length===1&&Number(meta.declared_bt_pages[0])===page&&title.length>=3&&title.length<=200,"SOURCE_SCOPE_UNSUPPORTED");
+    const declared=Array.isArray(meta.declared_bt_pages)?meta.declared_bt_pages.map(Number):[];
+    const codeMeta=Array.isArray(meta.rpt_sp_codes)&&meta.rpt_sp_codes.length===1&&meta.rpt_sp_codes[0]===sp&&Array.isArray(meta.dskp_codes_matched)&&meta.dskp_codes_matched.includes(sp)&&Array.isArray(meta.dskp_codes_missing)&&meta.dskp_codes_missing.length===0;
+    fail(/^[A-Za-z0-9-]{3,64}$/.test(stable??"")&&/^\d+\.\d+$/.test(sk)&&/^\d+\.\d+\.\d+$/.test(sp)&&sp.startsWith(sk+".")&&meta.main_sp===sp&&(reviewMode||codeMeta)&&Number.isInteger(page)&&page>0&&Number(m.textbook_page_end??page)===page&&Number.isInteger(pdf)&&pdf>0&&Number(meta.textbook_printed_page)===page&&declared.length>0&&declared.every(n=>n===page)&&(reviewMode||declared.length===1)&&title.length>=3&&title.length<=200,"SOURCE_SCOPE_UNSUPPORTED");
     const ids=m.source_document_ids;
     fail(Array.isArray(ids)&&ids.length>=3&&ids.length<=12&&ids.every(uuid),"SOURCE_LINK_MISSING");
     const docs=await read("source_documents",{...own,id:"in.("+ids.join(",")+")",subject_id:"eq."+slot.subjectId,year:"eq."+year,academic_year:"eq."+academicYear,select:"id,source_type,extraction_status,updated_at"},12);
@@ -156,7 +166,7 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
     const rt=one(rptRows,"RPT_SESSION_UNPROVEN").content;
     const stableMarker=new RegExp("^"+esc(stable)+"(?=Sesi\\s|Lesson\\s|Session\\s|\\s|$)","m");
     const rowStart=rt.search(stableMarker);
-    fail(rowStart>=0,"RPT_SESSION_UNPROVEN");
+    fail(rowStart>=0&&(!reviewMode||[...rt.matchAll(new RegExp(stableMarker.source,"gm"))].length===1),"RPT_SESSION_UNPROVEN");
     const preceding=rt.slice(0,rowStart);
     const headers=weekHeaders(preceding);
     const header=headers.at(-1);
@@ -165,8 +175,35 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
     fail(range,"RPT_DATE_UNPROVEN");
     const after=rt.slice(rowStart+stable.length);
     const rowEnd=after.search(/^(?:[A-Za-z0-9-]*M\d{1,2}-S\d{1,2}|[A-Za-z0-9-]*W\d{1,2}-S\d{1,2}|MINGGU\s+\d{1,2}|WEEK\s+\d{1,2})/mi);
-    const row=norm(stable+after.slice(0,rowEnd<0?1600:rowEnd));
+    const rawRow=stable+after.slice(0,rowEnd<0?1600:rowEnd);
+    const row=norm(rawRow);
     fail(row.length<=2500&&!/pengesahan guru diperlukan|semakan guru diperlukan|teacher review required/i.test(row)&&new RegExp("^(?:Sesi|Session|Lesson)\\s*"+session+"(?!\\d)","i").test(after.trim())&&row.includes(title)&&codePattern(sk).test(row)&&codePattern(sp).test(row)&&new RegExp("(?:BT\\d*\\s*(?:m/s|ms|p\\.)?|Student.s Book\\s*p\\.)\\s*"+page+"(?!\\d)","i").test(row),"RPT_SESSION_UNPROVEN");
+    let reviewInfo=null,focus=meta.rpt_sp_focus;
+    if(reviewMode){
+      // Do not rely on legacy missing code/focus metadata. Prove the one SP and its
+      // explicit substandard directly from the indexed RPT row.
+      const codes=[...new Set(row.match(/(?<![\d.])\d+\.\d+\.\d+(?![\d.])/g)??[])];
+      const standardLine=rawRow.split(/\r?\n/).find(line=>codePattern(sk).test(line)&&codePattern(sp).test(line));
+      const declaredFocus=standardLine?.match(/\((?:[ivxlcdm]+|[a-z])\)\s*[^\n]+$/i)?.[0];
+      fail(codes.length===1&&codes[0]===sp&&declaredFocus&&declaredFocus.length<=150,"RPT_SESSION_UNPROVEN");
+      focus=norm(declaredFocus);
+      const bookRefs=[...row.matchAll(/(?:BT\d*\s*(?:m\/s|ms|p\.)?|Student.s Book\s*p\.)\s*(\d+)(?:\s*[-–,]\s*(\d+))?/gi)];
+      fail(bookRefs.length>0&&bookRefs.every(r=>Number(r[1])===page&&!r[2]),"TEXTBOOK_UNPROVEN");
+      const nextHeader=weekHeaders(rt).find(h=>h.index>rowStart);
+      // Without a following header, a truncated/out-of-page week cannot be proven.
+      fail(nextHeader,"CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS");
+      const weekBlock=rt.slice(header.index,nextHeader.index);
+      const sessions=[...weekBlock.matchAll(/^([A-Za-z0-9-]*[MW](\d{1,2})-S(\d{1,2}))(?=Sesi\s|Lesson\s|Session\s|\s|$)/gmi)];
+      fail(sessions.length>0&&sessions.length<=slot.weeklyCount&&sessions.every((x,i)=>+x[2]===week&&+x[3]===i+1)&&sessions[session-1]?.[1]===stable,"CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS");
+      const headerBlock=weekBlock.slice(0,sessions[0].index);
+      const holidays=[...headerBlock.matchAll(/\b(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\s*(?:\([^\n)]{1,35}\)\s*)?(?:Cuti\b|Public Holiday\b|School Holiday\b)/gi)].map(h=>rptDate(h[1]));
+      const daysInRange=Math.round((Date.parse(range.end)-Date.parse(range.start))/86400000)+1;
+      const full=sessions.length===slot.weeklyCount&&holidays.length===0&&new Date(range.start+"T00:00:00Z").getUTCDay()===1&&slot.weeklyDays.every(d=>d<=daysInRange);
+      // An incomplete/different week is never auto-remapped. Only its first explicit
+      // session on the actual first day is reviewable; no later ordinal guessing.
+      fail(full||(session===1&&date===range.start),"CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS");
+      reviewInfo={focus,rptSessions:sessions.length,timetableSessions:slot.weeklyCount,firstSessionOnly:!full,range,originalConfidence:confidence};
+    }
     // Exact DSKP heading pair, not a mention in a performance-level table.
     const dskpMatches=dskpRows.flatMap(p=>{
       const t=norm(p.content),spMatch=codePattern(sp).exec(t);
@@ -178,29 +215,39 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
       const block=t.slice(skMatch.index,spMatch.index+sp.length+(next<0?Math.min(after.length,450):next)).trim();
       if(block.length<40||block.length>1000||!/[\p{L}]{3}/u.test(after))return [];
       // Explicitly require the focus subcode when recorded.
-      if(meta.rpt_sp_focus&&!block.includes(norm(meta.rpt_sp_focus)))return [];
+      if(focus&&!(reviewMode?block.toLowerCase().includes(norm(focus).toLowerCase()):block.includes(norm(focus))))return [];
       return [{page:p.page_no,block}];
     });
     const ds=one(dskpMatches,"DSKP_UNPROVEN");
     const bookText=norm(one(bookRows,"TEXTBOOK_UNPROVEN").content);
     fail(bookText.length>=30&&bookText.length<=4000&&bookText.includes(title)&&norm(e.textbook?.text).length>=30&&bookText.includes(norm(e.textbook.text)),"TEXTBOOK_UNPROVEN");
+    if(reviewMode)fail(bookText.toLowerCase().includes(norm(focus.replace(/^\([^)]*\)\s*/,"")).toLowerCase()),"TEXTBOOK_UNPROVEN");
     // Core task is a literal, complete sentence appearing in both RPT and textbook.
     const action=norm(meta.rpt_activity).split(/(?<=[.!?])\s+/)[0];
     fail(action.length>=24&&action.length<=350&&/[.!?]$/.test(action)&&row.includes(action)&&bookText.includes(action),"SOURCE_TASK_UNPROVEN");
     const objective=norm(m.objective),criteria=norm(m.success_criteria);
-    fail(objective.length>=20&&criteria.length>=15&&objective.length<=450&&criteria.length<=450,"MAP_REVIEW_REQUIRED");
+    if(!reviewMode)fail(objective.length>=20&&criteria.length>=15&&objective.length<=450&&criteria.length<=450,"MAP_REVIEW_REQUIRED");
     // No document identifiers, paths, names of accounts/classes, dates, or whole RPT/DSKP
     // documents reach the external provider. Only verified curriculum excerpts, reviewed by teacher.
     const common={verified:true,subjectId:"curriculum-subject",year,academicYear,week,session};
-    const scope={...common,classId:slot.classId,date,language,duration:slot.duration,teaching:true,scheduleMatched:true,mapVerified:true,exactSession:true,gate:{score:100,checks:[{ok:true,name:"Jadual & tarikh RPT"},{ok:true,name:"Sesi RPT tepat"},{ok:true,name:"SK/SP DSKP"},{ok:true,name:"Halaman & tugasan buku teks"},{ok:true,name:"Sumber berindeks lengkap"}]},curriculum:{title,sk,sp,objective,criteria,rptRef:"rpt",dskpRef:"dskp",textbookRefs:["bt"]},sources:[
+    const scope={...common,classId:slot.classId,date,language,duration:slot.duration,teaching:true,scheduleMatched:true,mapVerified:!reviewMode,exactSession:true,gate:{score:reviewMode?0:100,checks:[{ok:true,name:"Jadual & tarikh RPT"},{ok:true,name:"Sesi RPT tepat"},{ok:true,name:"SK/SP DSKP"},{ok:true,name:"Halaman & tugasan buku teks"},{ok:true,name:"Sumber berindeks lengkap"}]},curriculum:{title,sk,sp,objective,criteria,rptRef:"rpt",dskpRef:"dskp",textbookRefs:["bt"]},sources:[
       {...common,id:"rpt",kind:"rpt",revision:"verified-rpt",excerpt:row},
       {...common,id:"dskp",kind:"dskp",revision:"verified-dskp",excerpt:ds.block},
       {...common,id:"bt",kind:"textbook",revision:"verified-textbook",page,excerpt:bookText}
-    ],coreTasks:[{id:"task-1",sourceId:"bt",text:action}],teachingPreferences};
+    ],coreTasks:[{id:"task-1",sourceId:"bt",text:action}],teachingPreferences,...(reviewMode?{reviewInfo}:{})};
     // Verify every locked field with the same engine used after provider inference.
-    await createGroundedEngine().verifyScope(scope);
+    if(!reviewMode)await createGroundedEngine().verifyScope(scope);
     const fingerprint=await digest({scope,slotId,mapId:m.id,mapRevision:m.updated_at,docRevisions:[rpt,dskp,book].map(d=>[d.id,d.updated_at]),rptPage:rptRows[0].page_no,dsPage:ds.page,pdf});
-    return {scope,fingerprint,preview:{subject:slot.subjectLabel,year,week,session,date,rptRange:range,duration:slot.duration,checks:scope.gate.checks,curriculum:scope.curriculum,sources:scope.sources.map(({kind,page,excerpt})=>({kind,page,excerpt})),coreTask:action}};
+    return {scope,fingerprint,preview:{subject:slot.subjectLabel,year,week,session,date,rptRange:range,duration:slot.duration,checks:scope.gate.checks,curriculum:scope.curriculum,sources:scope.sources.map(({kind,page,excerpt})=>({kind,page,excerpt})),coreTask:action,...(reviewMode?{reviewInfo}:{})}};
   }
-  return {slots,matchWeek,prepare};
+  async function finalizeReview(input,approval){
+    const candidate=await resolve(input,true);
+    fail(approval&&approval.fingerprint===candidate.fingerprint,"SOURCE_CHANGED");
+    const goals=validateCurriculumGoals(candidate.scope,{objective:approval.objective,criteria:approval.criteria});
+    const scope={...candidate.scope,mapVerified:true,gate:{score:100,checks:[...candidate.scope.gate.checks,{ok:true,name:"Objektif, kriteria dan sesi disahkan guru (pilot sahaja)"}]},curriculum:{...candidate.scope.curriculum,...goals}};
+    await createGroundedEngine().verifyScope(scope);
+    const fingerprint=await digest({candidate:candidate.fingerprint,approval:approval.id,goals});
+    return {scope,fingerprint,preview:{...candidate.preview,curriculum:scope.curriculum,checks:scope.gate.checks,reviewedInPilot:true}};
+  }
+  return {slots,matchWeek,prepare:input=>resolve(input,false),inspectReview:input=>resolve(input,true),finalizeReview};
 }

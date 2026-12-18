@@ -48,3 +48,41 @@ test("UI chooses week automatically and validates manual edits without another g
   assert.deepEqual(actions,["slots","match","prepare","generate","review","review"]);
  }finally{globalThis.document=previousDocument;globalThis.fetch=previousFetch}
 });
+
+test("review center presents evidence, confirms goals, then obtains source-approved preview",async()=>{
+ const previousDocument=globalThis.document,previousFetch=globalThis.fetch;
+ globalThis.document={createElement:t=>new StubElement(t),createTextNode:t=>Object.assign(new StubElement("#text"),{textContent:t})};
+ const root=new StubElement("div"),actions=[],goals={objective:"Murid membina dua ayat menggunakan frasa nama.",criteria:"Membina dua ayat frasa nama dengan betul."};
+ const reviewPreview={subject:"Bahasa Melayu",year:2,week:3,session:1,duration:30,rptRange:{start:"2027-01-18",end:"2027-01-22"},curriculum:{...curriculum,objective:"",criteria:""},coreTask:task.text,sources:[{kind:"rpt",excerpt:"Minggu 3"},{kind:"dskp",excerpt:"5.3.1"},{kind:"textbook",page:8,excerpt:task.text}],reviewInfo:{focus:"(i) pola ayat",range:{start:"2027-01-18",end:"2027-01-22"},rptSessions:1,timetableSessions:2,firstSessionOnly:true}};
+ const provider={label:"Test",model:"test",endpoint:"https://fictional.example"};
+ globalThis.fetch=async(url,opts)=>{
+  const b=JSON.parse(opts.body);actions.push(b.action);
+  if(b.action==="slots")return Response.json({slots:[{id:"slot",subjectLabel:"BM",classLabel:"2 Sapphire",duration:30,session:1}]});
+  if(b.action==="match")return Response.json({match:{week:3,start:"2027-01-18",end:"2027-01-22",session:1}});
+  if(b.action==="prepare"&&!b.approvalId)return Response.json({error:"MAP_REVIEW_REQUIRED",readiness:{confidence:88,issues:["OBJECTIVE_MISSING_OR_INVALID","CRITERIA_MISSING_OR_INVALID"]}},{status:422});
+  if(b.action==="inspectMap")return Response.json({preview:reviewPreview,provider,revision:1,fingerprint:"a".repeat(64),previous:null});
+  if(b.action==="suggestMap"){assert.equal(b.confirm,true);return Response.json({suggestion:goals,used:1,limit:3})}
+  if(b.action==="approveMap"){assert.equal(b.confirm,true);assert.equal(b.scheduleConfirmed,true);assert.equal(b.objective,goals.objective);assert.equal(b.criteria,goals.criteria);return Response.json({approvalId:"00000000-0000-0000-0000-000000000001"})}
+  if(b.action==="prepare"){assert.equal(b.approvalId,"00000000-0000-0000-0000-000000000001");return Response.json({preview:{...reviewPreview,reviewedInPilot:true,curriculum:{...curriculum,...goals},checks:[{name:"Sumber dan guru disahkan"}]},provider,revision:1,fingerprint:"b".repeat(64)})}
+  if(b.action==="generate"){assert.ok(b.approvalId);return Response.json({draft:d,used:2,limit:3})}
+  throw Error("unhandled");
+ };
+ try{
+  mountGeneration(root,{getAccessToken:async()=>"fake",isCurrent:()=>true});
+  all(root).find(e=>e.attrs.type==="date").value="2027-01-18";
+  await byText(root,"button","Semak jadual").onclick();
+  await byText(root,"button","Semak ketepatan sumber").onclick();
+  await byText(root,"button","Semak dan lengkapkan Lesson Map").onclick();
+  assert.ok(byText(root,"h3","Smart Curriculum Review Center"));
+  const fieldset=all(root).find(e=>e.tagName==="fieldset");
+  const check=all(fieldset).filter(e=>e.attrs.type==="checkbox");
+  assert.equal(check.length,3);
+  assert.equal(byText(root,"button","Sahkan sesi pilot & teruskan").disabled,true);
+  check[0].checked=true;check[0].onchange();await byText(root,"button","Cadangkan objektif dan kriteria (AI)").onclick();
+  assert.equal(all(fieldset).filter(e=>e.tagName==="textarea")[0].value,goals.objective);
+  check[1].checked=true;check[1].onchange();check[2].checked=true;check[2].onchange();
+  assert.equal(byText(root,"button","Sahkan sesi pilot & teruskan").disabled,false);
+  await byText(root,"button","Sahkan sesi pilot & teruskan").onclick();
+  assert.ok(byText(root,"h3","Accuracy Gate · lulus"));assert.deepEqual(actions,["slots","match","prepare","inspectMap","suggestMap","approveMap","prepare"]);
+ }finally{globalThis.document=previousDocument;globalThis.fetch=previousFetch}
+});

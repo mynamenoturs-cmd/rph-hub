@@ -1,5 +1,6 @@
 // A single, explicitly requested synthetic RPH; no real school content or billing retries.
 import {createCustomAIModel} from "./ai-custom-provider.mjs";
+import {validateCurriculumGoals} from "./ai-pilot-curriculum-review.mjs";
 import {createGroundedEngine} from "./ai-source-grounded.mjs";
 import {createEducationAgent} from "./rph-education-agent.mjs";
 import {syntheticProviderScope} from "../scripts/ai-provider-smoke-fixture.mjs";
@@ -37,5 +38,19 @@ export function createPilotGeneration({loadCatalog,approvedEndpoints,fetcher=(..
     const draft=await createGroundedEngine().generate(scope,agent);
     if(calls!==1)throw Error("SMOKE_CALL_LIMIT");
     return draft;
+  };
+}
+
+// An optional AI suggestion for two educational fields only, not source approval.
+export function createCurriculumSuggestion({approvedEndpoints,fetcher=(...args)=>globalThis.fetch(...args)}){
+  return async ({scope,endpoint,model,apiKey})=>{
+    if(!scope?.reviewInfo||scope.mapVerified!==false||scope.gate?.score!==0||!scope.sources?.every(s=>s.verified))throw Error("ACCURACY_GATE_FAILED");
+    let calls=0;
+    const provider=createCustomAIModel({enabled:true,endpoint,model,apiKey,approvedEndpoints,purpose:"curriculum",fetcher:async(...args)=>{
+      if(++calls!==1)throw Error("SMOKE_CALL_LIMIT");return fetcher(...args);
+    }});
+    const output=await provider({instruction:"Propose a concise, observable learning objective and an aligned measurable success criterion for this exact primary curriculum session. Use the requested language, the RPT, DSKP focus and literal textbook task. Make them suitable for the allotted teaching minutes. Only objective and criteria strings, one concise sentence each, with a concrete performance or quantity. Avoid generic wording, invented standards/pages, student data, and claims of achievement. The teacher will verify and may edit. No RPH or activities beyond the source task.",context:{...scope,referencePolicy:"SOURCE_ONLY",teachingPreferences:scope.teachingPreferences??{mode:"balanced",length:"compact",activities:["pak21","diff"]}}});
+    if(calls!==1)throw Error("SMOKE_CALL_LIMIT");
+    return {status:"CURRICULUM_SUGGESTION_REVIEW_REQUIRED",...validateCurriculumGoals(scope,output)};
   };
 }

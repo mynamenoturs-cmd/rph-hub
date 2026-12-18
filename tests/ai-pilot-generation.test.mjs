@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createPilotSourceResolver,matchRptCalendar} from "../experimental/ai-pilot-source-resolver.mjs";
 import {createPilotGenerationHandler} from "../experimental/ai-pilot-generation-http.mjs";
 import {createProviderVault,DEFAULT_ENDPOINTS} from "../experimental/ai-provider-vault.mjs";
-import {createPilotGeneration} from "../experimental/ai-provider-vault-smoke.mjs";
+import {createCurriculumSuggestion,createPilotGeneration} from "../experimental/ai-provider-vault-smoke.mjs";
 const id=n=>"00000000-0000-0000-0000-"+String(n).padStart(12,"0");
 const actor={id:id(1),authorized:true,role:"admin"};
 const origin="https://pilot.example.org", env={SUPABASE_URL:"https://example.supabase.co",SUPABASE_ANON_KEY:"public-test-key"};
@@ -147,4 +147,70 @@ test("map readiness returns exact blocking reasons and never invokes inference",
  const res=await h(req({action:"prepare",...selection})),body=await res.json();assert.equal(res.status,422);assert.equal(body.error,"MAP_REVIEW_REQUIRED");assert.equal(body.readiness.confidence,88);assert.equal(body.readiness.verified,false);
  for(const issue of ["MAP_NOT_VERIFIED","CONFIDENCE_BELOW_THRESHOLD","WEEK_COVERAGE_NOT_PROVEN","SOURCE_REVIEW_PENDING","OBJECTIVE_MISSING_OR_INVALID","CRITERIA_MISSING_OR_INVALID"])assert.ok(body.readiness.issues.includes(issue));
  assert.equal(body.fingerprint,undefined);
+});
+
+function reviewFixture(){
+ const f=fixture(),m=f.rows.lesson_maps[0];m.verification_status="needs_review";m.confidence_score=88;m.objective=null;m.success_criteria=null;
+ Object.assign(m.source_evidence.meta,{mapping_status:"bulk-draft-needs-teacher-review",revalidation_status:"source_consistent_2026_rpt",declared_bt_pages:[8,8]});
+ delete m.source_evidence.meta.rpt_sp_codes;delete m.source_evidence.meta.dskp_codes_matched;delete m.source_evidence.meta.dskp_codes_missing;delete m.source_evidence.meta.rpt_sp_focus;delete m.source_evidence.meta.week_source_complete_count;
+ const page=f.rows.source_pages[id(6)][0];
+ page.content=page.content.replace("5.3.1 Memahami pola ayat","5.3.1 Memahami pola ayat; (i) pola ayat").replace("BM2-M04-S1","MINGGU 4\n\nBM2-M04-S1");
+ f.rows.source_pages[id(8)][0].content+=" Pola ayat dan frasa. pola ayat";
+ f.rows.lesson_maps[0].source_evidence.textbook.text=f.rows.source_pages[id(8)][0].content;
+ return f;
+}
+const reviewedGoals={objective:"Murid dapat mengenal pasti frasa nama dan membina dua ayat berpola frasa.",criteria:"Membina dua ayat menggunakan frasa nama yang betul."};
+test("independent source review stays blocked until teacher confirms exact goals and session",async()=>{
+ const f=reviewFixture(),c=await f.resolver.inspectReview(selection);
+ assert.equal(c.scope.gate.score,0);assert.equal(c.scope.mapVerified,false);assert.equal(c.preview.reviewInfo.focus,"(i) pola ayat");
+ await assert.rejects(f.resolver.prepare(selection),/MAP_REVIEW_REQUIRED/);
+ await assert.rejects(f.resolver.finalizeReview(selection,{id:"bad",fingerprint:"bad",...reviewedGoals}),/SOURCE_CHANGED/);
+ await assert.rejects(f.resolver.finalizeReview(selection,{id:"bad",fingerprint:c.fingerprint,objective:"Murid belajar dengan baik dan seronok.",criteria:"Murid menguasai pembelajaran."}),/CURRICULUM_GOALS_INVALID/);
+ const a=await f.resolver.finalizeReview(selection,{id:"approval",fingerprint:c.fingerprint,...reviewedGoals});
+ assert.equal(a.scope.gate.score,100);assert.equal(a.scope.mapVerified,true);assert.equal(a.scope.curriculum.objective,reviewedGoals.objective);assert.equal(a.scope.curriculum.sp,"5.3.1");assert.equal(a.preview.reviewedInPilot,true);assert.notEqual(a.fingerprint,c.fingerprint);
+ assert.equal(f.rows.lesson_maps[0].verification_status,"needs_review");assert.equal(f.rows.lesson_maps[0].objective,null);
+});
+test("review lane rejects ambiguous later sessions, missing proof, wrong scope, mismatched focus or multiple textbook pages",async()=>{
+ const cases=[
+  [f=>f.rows.lesson_maps[0].source_evidence.meta.revalidation_status="calendar_source_review_required",/CURRICULUM_REVIEW_UNSUPPORTED/],
+  [f=>f.rows.source_documents[2].extraction_status="indexed_ocr",/SOURCE_NOT_INDEXED/],
+  [f=>f.rows.source_pages[id(6)][0].content=f.rows.source_pages[id(6)][0].content.replace("(i) pola ayat","(iii) kata tanya"),/DSKP_UNPROVEN/],
+  [f=>f.rows.source_pages[id(6)][0].content=f.rows.source_pages[id(6)][0].content.replace("BT2 m/s 8","BT2 m/s 8–9"),/TEXTBOOK_UNPROVEN/],
+  [f=>f.rows.source_pages[id(6)][0].content=f.rows.source_pages[id(6)][0].content.replace("MINGGU 4","NO NEXT HEADER"),/CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS/],
+  [f=>f.rows.source_pages[id(8)][0].content="Unrelated",/TEXTBOOK_UNPROVEN/]
+ ];
+ for(const [change,error] of cases){const f=reviewFixture();change(f);await assert.rejects(f.resolver.inspectReview(selection),error)}
+ const f=reviewFixture();f.rows.timetable_entries.push({...f.rows.timetable_entries[0],id:id(9),day_of_week:2});
+ const first=await f.resolver.inspectReview(selection);assert.equal(first.preview.reviewInfo.firstSessionOnly,true);
+ const later={...selection,date:"2027-01-19",slotId:id(9)};
+ // Explicit S2 exists, but the week's RPT has fewer sessions than the schedule.
+ f.rows.lesson_maps[0].source_evidence.meta.stable_session_id="BM2-M03-S2";
+ f.rows.source_pages[id(6)][0].content=f.rows.source_pages[id(6)][0].content.replace("BM2-M03-S1Sesi 1","BM2-M03-S2Sesi 2");
+ await assert.rejects(f.resolver.inspectReview(later),/CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS/);
+});
+test("pilot review approval isolated per actor; optional suggestion shares quota, generation uses approved source only",async()=>{
+ const f=reviewFixture(),store=new Map();let now=Date.parse("2027-01-18T01:00:00Z"),suggestions=0,generations=0;
+ const suggestion=createCurriculumSuggestion({approvedEndpoints:DEFAULT_ENDPOINTS,fetcher:async(url,opts)=>{
+   suggestions++;assert.equal(url,DEFAULT_ENDPOINTS[0]);const req=JSON.parse(opts.body),context=JSON.parse(req.messages[1].content);assert.equal(context.classId,undefined);assert.equal(context.date,undefined);assert.equal(context.curriculum.sp,"5.3.1");assert.ok(!req.messages[0].content.includes("Copy pbd.criterion"));return Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify(reviewedGoals)}}]});
+ }});
+ const v=createProviderVault({transaction:async fn=>fn({get:async k=>structuredClone(store.get(k)),put:async(k,x)=>store.set(k,structuredClone(x))}),masterKey:"ab".repeat(32),clock:()=>now,runTest:async()=>({status:"PASS_BOTH_GATES"}),runCurriculumSuggestion:suggestion,runGeneration:async({scope})=>{generations++;assert.equal(scope.gate.score,100);assert.equal(scope.curriculum.objective,reviewedGoals.objective);return {status:"DRAFT_REVIEW_REQUIRED"}}});
+ let p=await v.save(actor,{label:"Test",model:"test-model",endpoint:DEFAULT_ENDPOINTS[0],apiKey:"test-secret",revision:0}),idp=p.providers[0].id;
+ p=await v.test(actor,{id:idp,confirm:true,revision:p.revision});p=await v.setEnabled(actor,{id:idp,enabled:true,revision:p.revision});p=await v.select(actor,{primary:idp,revision:p.revision});
+ const h=createPilotGenerationHandler({env,vault:v,authenticate:async()=>actor,origin,fetcher:f.fetcher});
+ const call=async body=>(await h(req(body))).json();
+ const source=await call({action:"inspectMap",...selection});assert.equal(source.preview.reviewInfo.focus,"(i) pola ayat");assert.equal(suggestions,0);
+ assert.equal((await call({action:"suggestMap",...selection,fingerprint:source.fingerprint,revision:source.revision,confirm:false})).error,"GENERATION_CONFIRM_REQUIRED");
+ const proposed=await call({action:"suggestMap",...selection,fingerprint:source.fingerprint,revision:source.revision,confirm:true});
+ assert.equal(proposed.used,1);assert.equal(suggestions,1);assert.deepEqual(proposed.suggestion,reviewedGoals);
+ const approve={action:"approveMap",...selection,fingerprint:source.fingerprint,...reviewedGoals,confirm:true,scheduleConfirmed:true};
+ assert.equal((await call({...approve,scheduleConfirmed:false})).error,"CURRICULUM_APPROVAL_REQUIRED");
+ const approved=await call(approve);assert.ok(approved.approvalId);
+ assert.equal(await v.getCurriculumApproval({...actor,id:id(999)},{id:approved.approvalId}),null);
+ const review=await call({action:"prepare",...selection,approvalId:approved.approvalId});assert.equal(review.preview.reviewedInPilot,true);
+ const gen={action:"generate",...selection,approvalId:approved.approvalId,fingerprint:review.fingerprint,revision:review.revision,confirm:true};
+ assert.equal((await call(gen)).error,"GENERATION_COOLDOWN");assert.equal(generations,0);
+ now+=60000;const draft=await call(gen);assert.equal(draft.used,2);assert.equal(generations,1);
+ f.rows.lesson_maps[0].updated_at="2027-01-02";
+ assert.equal((await call(gen)).error,"SOURCE_CHANGED");assert.equal(generations,1);
+ now+=31*86400000;assert.equal(await v.getCurriculumApproval(actor,{id:approved.approvalId}),null);
 });

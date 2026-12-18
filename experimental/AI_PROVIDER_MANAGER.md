@@ -75,3 +75,27 @@ Quality Gates**, without accessing the provider or consuming inference quota. Re
 edits do not replace the prior draft. The validated draft can be copied as plain text.
 This remains an in-session pilot; no cloud draft persistence, Word/Drive export, classroom
 submission, or AI regeneration of individual sections is enabled by this change.
+
+### Pilot: Smart Curriculum Review Center
+
+A deliberately narrow, independently verified review lane is available for the owner's
+legacy bulk-draft Lesson Maps awaiting teacher review, with original confidence at least
+85 and explicit stable session and route metadata. The production-map threshold remains
+unchanged. The review lane verifies the exact RPT row, Group B date, SK/SP and substandard,
+single printed/PDF textbook page, literal shared task and indexed document links; it
+rejects OCR, unresolved calendar flags, extra SP codes, missing evidence and ambiguity.
+It counts explicit consecutive RPT sessions until the next week header. If the week
+coverage differs from the actual weekly timetable or has a holiday, only the first
+explicit session on the first date is reviewable; no later session is inferred.
+
+Before human approval, the candidate is not a grounded RPH scope (gate score 0).
+A teacher can enter objective and success criterion manually or explicitly request an
+optional, one-call AI suggestion from the selected tested primary provider. Both the
+suggestion and full RPH share the existing 3/day and 60-second cooldown. Suggestions
+never establish source accuracy. The teacher must confirm the source, goals and precise
+date/session. A bounded owner-specific approval (up to 30 records, 30 days) is stored
+in the isolated pilot Durable Object, tied to the candidate fingerprint. All generation
+and draft edits re-prove the original sources and match the approval. The standard
+Accuracy Gate and Pedagogical Quality Gate still run on the final RPH. No production
+Lesson Map, timetable, master data, Drive or Classroom record is modified. A source
+revision invalidates the pilot approval. Teacher verification remains mandatory.

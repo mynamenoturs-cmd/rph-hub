@@ -14,7 +14,8 @@ jobs:
       startsWith(github.event.head_commit.message, 'fix(pilot): explain provider test failures') ||
       startsWith(github.event.head_commit.message, 'feat(pilot): connect verified generation') ||
       startsWith(github.event.head_commit.message, 'feat(pilot): smart matching and editor') ||
-      startsWith(github.event.head_commit.message, 'fix(pilot): explain source readiness'))
+      startsWith(github.event.head_commit.message, 'fix(pilot): explain source readiness') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): curriculum review center'))
     concurrency:
       group: rph-ai-vault-pilot-bootstrap
       cancel-in-progress: false
@@ -108,7 +109,7 @@ jobs:
           )"
           # Deploy guarded pilot maintenance only. Do not rotate secrets,
           # upload new credentials, change routes, or touch Pages. Retain existing variables.
-          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* ]]; then
+          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* ]]; then
             npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
           fi
           read_settings "$tmp/after.json"
@@ -127,13 +128,20 @@ jobs:
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"slots","date":"2026-08-17"}' -o "$tmp/generation-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/generation-denied.json" >/dev/null
           fi
-          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* ]]; then
+          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* ]]; then
             curl --silent --show-error --fail --max-time 30 -o "$tmp/pilot.js" "$origin/pilot.js"
             grep -Fq 'Sunting draf' "$tmp/pilot.js"
             grep -Fq 'Padanan RPT' "$tmp/pilot.js"
             for action in match review; do
               [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d "{\"action\":\"$action\"}" -o "$tmp/editor-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
               jq -e '.error=="ADMIN_REQUIRED"' "$tmp/editor-denied.json" >/dev/null
+            done
+          fi
+          if [[ "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* ]]; then
+            grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"
+            for action in inspectMap suggestMap approveMap; do
+              [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d "{\"action\":\"$action\"}" -o "$tmp/review-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
+              jq -e '.error=="ADMIN_REQUIRED"' "$tmp/review-denied.json" >/dev/null
             done
           fi
           curl --silent --show-error --fail --max-time 30 -D "$tmp/headers.txt" -o /dev/null "$origin/"

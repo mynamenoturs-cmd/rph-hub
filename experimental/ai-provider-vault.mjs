@@ -23,13 +23,13 @@ const safeTestCodes=new Set([
   "AI_PROVIDER_UNAVAILABLE","AI_PROVIDER_REDIRECT_BLOCKED","AI_RATE_LIMITED","AI_PROVIDER_AUTH_FAILED","AI_PROVIDER_REJECTED",
   "AI_RESPONSE_TOO_LARGE","AI_RESPONSE_INVALID_JSON","AI_RESPONSE_INCOMPLETE","AI_SCHEMA_INVALID","AI_REQUEST_INVALID","AI_CONTEXT_TOO_LARGE","AI_PROVIDER_CONFIG_INVALID","AI_ENDPOINT_NOT_APPROVED",
   "SKILLS_CATALOG_INVALID","REQUIRED_SKILL_MISSING","SKILL_BUDGET_EXCEEDED","AGENT_SCOPE_INVALID",
-  "ACCURACY_GATE_FAILED","CURRICULUM_EVIDENCE_MISMATCH","REQUIRED_SOURCE_MISSING","CORE_TASK_NOT_IN_SOURCE","SOURCE_SCOPE_INVALID","CURRICULUM_INVALID","SESSION_NOT_VERIFIED","SCOPE_INVALID","TEACHING_PREFERENCES_INVALID",
+  "CURRICULUM_GOALS_INVALID","ACCURACY_GATE_FAILED","CURRICULUM_EVIDENCE_MISMATCH","REQUIRED_SOURCE_MISSING","CORE_TASK_NOT_IN_SOURCE","SOURCE_SCOPE_INVALID","CURRICULUM_INVALID","SESSION_NOT_VERIFIED","SCOPE_INVALID","TEACHING_PREFERENCES_INVALID",
   "PHASE_INVALID","DURATION_MISMATCH","CORE_TASK_COVERAGE_FAILED","SUGGESTION_INVALID","DUPLICATE_SUGGESTION_KIND","DIFFERENTIATION_INVALID","PBD_CRITERION_MISMATCH","DRAFT_TOO_VERBOSE",
   "PEDAGOGY_PHASE_SEQUENCE","PEDAGOGY_CORE_PRACTICE_REQUIRED","PEDAGOGY_GENERIC_MAIN_ACTIVITY","PEDAGOGY_GENERIC_OPEN_CLOSE","PEDAGOGY_SOURCE_ANCHOR_REQUIRED","PEDAGOGY_PAK21_NOT_EMBEDDED","PEDAGOGY_DIFFERENTIATION_TOO_GENERIC","PEDAGOGY_PBD_EVIDENCE_TOO_GENERIC","PEDAGOGY_UNSUPPORTED_CALCULATOR"
 ]);
 const cleanTestError=e=>safeTestCodes.has(e?.message)?e.message:"QUALITY_OR_VALIDATION_FAILED";
 const cleanStage=e=>["NOT_ATTEMPTED","REQUEST_STARTED","RESPONSE_RECEIVED"].includes(e?.requestStage)?e.requestStage:undefined;
-export function createProviderVault({transaction,masterKey,approvedEndpoints=DEFAULT_ENDPOINTS,runTest,runGeneration,clock=Date.now,cryptoImpl=globalThis.crypto,namespace="rph-hub-pilot"}={}){
+export function createProviderVault({transaction,masterKey,approvedEndpoints=DEFAULT_ENDPOINTS,runTest,runGeneration,runCurriculumSuggestion,clock=Date.now,cryptoImpl=globalThis.crypto,namespace="rph-hub-pilot"}={}){
   fail(typeof transaction==="function"&&typeof runTest==="function"&&cryptoImpl?.subtle&&typeof masterKey==="string"&&/^[a-fA-F0-9]{64}$/.test(masterKey)&&validId(namespace),"VAULT_CONFIG_INVALID");
   fail(Array.isArray(approvedEndpoints)&&approvedEndpoints.length>0&&approvedEndpoints.every(e=>normalizeCustomEndpoint(e)===e),"VAULT_CONFIG_INVALID");
   const key=cryptoImpl.subtle.importKey("raw",hexToBytes(masterKey),"AES-GCM",false,["encrypt","decrypt"]);
@@ -52,33 +52,55 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
     try{return dec.decode(await cryptoImpl.subtle.decrypt({name:"AES-GCM",iv:hexToBytes(p.secret.iv),additionalData:aad(p),tagLength:128},await key,hexToBytes(p.secret.ciphertext)))}
     catch{throw Error("VAULT_DECRYPT_FAILED")}
   }
+  // A single shared inference budget for suggestions and full drafts. No automatic
+  // retry, fallback or accidental extra requests; manual review consumes no quota.
+  async function inference(actor,{scope,revision:expected,confirm}={},purpose){
+    admin(actor);
+    const runner=purpose==="curriculum"?runCurriculumSuggestion:runGeneration;
+    fail(confirm===true&&typeof runner==="function","GENERATION_CONFIRM_REQUIRED");
+    const reserved=await transaction(async tx=>{
+      const s=await get(tx);revision(s,expected);
+      fail(s.primary&&eligible(find(s,s.primary)),"PRIMARY_PROVIDER_REQUIRED");
+      const p=find(s,s.primary),now=clock(),day=date(now);
+      const quota=await tx.get("pilot-generation-quota-v1")??{day:"",used:0,lastAttempt:0};
+      if(quota.day!==day){quota.day=day;quota.used=0}
+      fail(quota.used<3,"GENERATION_DAILY_LIMIT");
+      fail(!quota.lastAttempt||now-quota.lastAttempt>=60000,"GENERATION_COOLDOWN");
+      quota.used++;quota.lastAttempt=now;await tx.put("pilot-generation-quota-v1",quota);
+      return {p:structuredClone(p),revision:s.revision,used:quota.used};
+    });
+    let result;
+    try{
+      const apiKey=await open(reserved.p);
+      result=await runner({scope,endpoint:reserved.p.endpoint,model:reserved.p.model,apiKey});
+      fail((purpose==="curriculum"?result?.status==="CURRICULUM_SUGGESTION_REVIEW_REQUIRED":result?.status==="DRAFT_REVIEW_REQUIRED")&&!JSON.stringify(result).includes(apiKey),"QUALITY_OR_VALIDATION_FAILED");
+    }catch(e){throw Error(cleanTestError(e))}
+    return transaction(async tx=>{
+      const s=await get(tx);
+      fail(s.revision===reserved.revision&&s.primary===reserved.p.id&&eligible(find(s,s.primary)),"REVISION_CONFLICT");
+      return {...(purpose==="curriculum"?{suggestion:{objective:result.objective,criteria:result.criteria}}:{draft:result}),used:reserved.used,limit:3,provider:{label:reserved.p.label,model:reserved.p.model}};
+    });
+  }
+  const reviewKey=actor=>"pilot-curriculum-review-v1:"+actor.id;
+  const activeReviews=async(tx,actor)=>(await tx.get(reviewKey(actor))??[]).filter(r=>r.expiresAt>clock());
   return {
-    // Internal binding only. Real generation requires a fresh server-resolved packet and
-    // one explicit confirmation; no automatic retry, fallback or production write.
-    async generate(actor,{scope,revision:expected,confirm}={}){
-      admin(actor);fail(confirm===true&&typeof runGeneration==="function","GENERATION_CONFIRM_REQUIRED");
-      const reserved=await transaction(async tx=>{
-        const s=await get(tx);revision(s,expected);
-        fail(s.primary&&eligible(find(s,s.primary)),"PRIMARY_PROVIDER_REQUIRED");
-        const p=find(s,s.primary),now=clock(),day=date(now);
-        const quota=await tx.get("pilot-generation-quota-v1")??{day:"",used:0,lastAttempt:0};
-        if(quota.day!==day){quota.day=day;quota.used=0}
-        fail(quota.used<3,"GENERATION_DAILY_LIMIT");
-        fail(!quota.lastAttempt||now-quota.lastAttempt>=60000,"GENERATION_COOLDOWN");
-        quota.used++;quota.lastAttempt=now;await tx.put("pilot-generation-quota-v1",quota);
-        return {p:structuredClone(p),revision:s.revision,used:quota.used};
-      });
-      let draft;
-      try{
-        const apiKey=await open(reserved.p);
-        draft=await runGeneration({scope,endpoint:reserved.p.endpoint,model:reserved.p.model,apiKey});
-        fail(draft?.status==="DRAFT_REVIEW_REQUIRED"&&!JSON.stringify(draft).includes(apiKey),"QUALITY_OR_VALIDATION_FAILED");
-      }catch(e){throw Error(cleanTestError(e))}
+    generate(actor,input){return inference(actor,input,"draft")},
+    suggestCurriculum(actor,input){return inference(actor,input,"curriculum")},
+    // Internal binding, never directly exposed to browser. Owner + exact source fingerprint
+    // checked again on every use. Only pedagogical goals are stored, never source documents.
+    async approveCurriculum(actor,{fingerprint,objective,criteria,confirm}={}){
+      admin(actor);
+      fail(confirm===true&&/^[a-f0-9]{64}$/.test(fingerprint??"")&&typeof objective==="string"&&objective.length>=20&&objective.length<=450&&typeof criteria==="string"&&criteria.length>=15&&criteria.length<=450,"CURRICULUM_APPROVAL_REQUIRED");
       return transaction(async tx=>{
-        const s=await get(tx);
-        fail(s.revision===reserved.revision&&s.primary===reserved.p.id&&eligible(find(s,s.primary)),"REVISION_CONFLICT");
-        return {draft,used:reserved.used,limit:3,provider:{label:reserved.p.label,model:reserved.p.model}};
+        const rows=(await activeReviews(tx,actor)).filter(r=>r.fingerprint!==fingerprint);
+        const record={id:cryptoImpl.randomUUID(),fingerprint,objective,criteria,expiresAt:clock()+30*86400000};
+        rows.unshift(record);await tx.put(reviewKey(actor),rows.slice(0,30));return record;
       });
+    },
+    async getCurriculumApproval(actor,{id,fingerprint}={}){
+      admin(actor);
+      fail((id===undefined||validId(id))&&(fingerprint===undefined||/^[a-f0-9]{64}$/.test(fingerprint))&&(id||fingerprint),"CURRICULUM_APPROVAL_REQUIRED");
+      return transaction(async tx=>(await activeReviews(tx,actor)).find(r=>(!id||r.id===id)&&(!fingerprint||r.fingerprint===fingerprint))??null);
     },
     async list(actor){admin(actor);return transaction(async tx=>view(await get(tx)))},
     async save(actor,input){

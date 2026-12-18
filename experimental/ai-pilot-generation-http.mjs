@@ -1,5 +1,6 @@
 // Separate read/preview/generate path. Browser never supplies source evidence or a provider URL/key.
 import {createPilotSourceResolver,generationErrors} from "./ai-pilot-source-resolver.mjs";
+import {validateCurriculumGoals} from "./ai-pilot-curriculum-review.mjs";
 import {createGroundedEngine} from "./ai-source-grounded.mjs";
 import {readBody} from "./ai-provider-manager-http.mjs";
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
@@ -12,25 +13,57 @@ export function createPilotGenerationHandler({env,vault,authenticate,origin,fetc
     if(!actor?.authorized||actor.role!=="admin")return json({error:"ADMIN_REQUIRED"},403);
     try{
       const body=await readBody(req),{action,...input}=body;
-      const fields={slots:["date"],match:["date","slotId"],review:["date","slotId","week","language","teachingPreferences","fingerprint","edits"],prepare:["date","slotId","week","language","teachingPreferences"],generate:["date","slotId","week","language","teachingPreferences","confirm","fingerprint","revision"]};
+      const base=["date","slotId","week","language","teachingPreferences"];
+      const fields={inspectMap:base,suggestMap:[...base,"fingerprint","revision","confirm"],approveMap:[...base,"fingerprint","objective","criteria","confirm","scheduleConfirmed"],slots:["date"],match:["date","slotId"],review:["date","slotId","week","language","teachingPreferences","fingerprint","edits","approvalId"],prepare:["date","slotId","week","language","teachingPreferences","approvalId"],generate:["date","slotId","week","language","teachingPreferences","confirm","fingerprint","revision","approvalId"]};
       if(!Object.hasOwn(fields,action)||Object.keys(input).some(k=>!fields[action].includes(k)))throw Error("INVALID_BODY");
       const resolver=createPilotSourceResolver({env,request:req,actor,fetcher});
       if(action==="slots")return json({slots:await resolver.slots(input.date)});
       if(action==="match")return json({match:await resolver.matchWeek(input)});
+      const providerView=async()=>{
+        const view=await vault.list(actor),p=view.providers.find(p=>p.id===view.primary&&p.enabled&&p.test?.status==="PASS"&&p.test.configRevision===p.revision&&view.approvedEndpoints.includes(p.endpoint));
+        return {view,provider:p?{label:p.label,model:p.model,endpoint:p.endpoint}:null};
+      };
+      if(["inspectMap","suggestMap","approveMap"].includes(action)){
+        const candidate=await resolver.inspectReview(input);
+        if(action==="inspectMap"){
+          const previous=await vault.getCurriculumApproval(actor,{fingerprint:candidate.fingerprint});
+          const {view,provider}=await providerView();
+          return json({preview:candidate.preview,fingerprint:candidate.fingerprint,revision:view.revision,provider,previous:previous?{id:previous.id,objective:previous.objective,criteria:previous.criteria,expiresAt:previous.expiresAt}:null});
+        }
+        if(typeof input.fingerprint!=="string"||input.fingerprint!==candidate.fingerprint)throw Error("SOURCE_CHANGED");
+        if(action==="suggestMap"){
+          if(input.confirm!==true||!Number.isInteger(input.revision))throw Error("GENERATION_CONFIRM_REQUIRED");
+          const {view,provider}=await providerView();
+          if(!provider)throw Error("PRIMARY_PROVIDER_REQUIRED");
+          if(input.revision!==view.revision)throw Error("SOURCE_CHANGED");
+          return json(await vault.suggestCurriculum(actor,{scope:candidate.scope,revision:view.revision,confirm:true}));
+        }
+        if(input.confirm!==true||input.scheduleConfirmed!==true)throw Error("CURRICULUM_APPROVAL_REQUIRED");
+        const goals=validateCurriculumGoals(candidate.scope,{objective:input.objective,criteria:input.criteria});
+        const approved=await vault.approveCurriculum(actor,{fingerprint:candidate.fingerprint,...goals,confirm:true});
+        return json({approvalId:approved.id,expiresAt:approved.expiresAt});
+      }
+      async function resolveApproved(){
+        if(input.approvalId===undefined)return resolver.prepare(input);
+        if(typeof input.approvalId!=="string"||!(/^[a-f0-9-]{36}$/i).test(input.approvalId))throw Error("CURRICULUM_APPROVAL_REQUIRED");
+        const approval=await vault.getCurriculumApproval(actor,{id:input.approvalId});
+        if(!approval)throw Error("CURRICULUM_APPROVAL_REQUIRED");
+        return resolver.finalizeReview(input,approval);
+      }
       if(action==="review"){
         // No provider invocation, quota reservation, or production persistence. Rebuild
         // the source packet on the server; browser supplies editable pedagogical fields only.
         if(typeof input.fingerprint!=="string"||!(/^[a-f0-9]{64}$/).test(input.fingerprint)||!input.edits||typeof input.edits!=="object")throw Error("INVALID_BODY");
-        const {scope,fingerprint}=await resolver.prepare(input);
+        const {scope,fingerprint}=await resolveApproved();
         if(input.fingerprint!==fingerprint)throw Error("SOURCE_CHANGED");
         const draft=createGroundedEngine().reviewPilotEdits(scope,input.edits);
         return json({draft,reviewStatus:"PASS_BOTH_GATES"});
       }
       if(action==="generate"&&(input.confirm!==true||typeof input.fingerprint!=="string"||!Number.isInteger(input.revision)))throw Error("GENERATION_CONFIRM_REQUIRED");
-      const view=await vault.list(actor),provider=view.providers.find(p=>p.id===view.primary&&p.enabled&&p.test?.status==="PASS"&&p.test.configRevision===p.revision&&view.approvedEndpoints.includes(p.endpoint));
+      const {view,provider}=await providerView();
       if(!provider)throw Error("PRIMARY_PROVIDER_REQUIRED");
-      const {scope,fingerprint,preview}=await resolver.prepare(input);
-      if(action==="prepare")return json({preview,fingerprint,revision:view.revision,provider:{label:provider.label,model:provider.model,endpoint:provider.endpoint}});
+      const {scope,fingerprint,preview}=await resolveApproved();
+      if(action==="prepare")return json({preview,fingerprint,revision:view.revision,provider});
       if(input.fingerprint!==fingerprint||input.revision!==view.revision)throw Error("SOURCE_CHANGED");
       return json(await vault.generate(actor,{scope,revision:view.revision,confirm:true}));
     }catch(e){
