@@ -1,4 +1,4 @@
-name: AI Pilot Vault exact JeRouter endpoint approval
+name: AI Pilot Vault guarded maintenance
 on:
   push:
     branches: [test/ai-erph-workflow-pilot]
@@ -12,7 +12,8 @@ jobs:
     if: >-
       github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
       github.run_attempt == 1 &&
-      startsWith(github.event.head_commit.message, 'test(pilot): approve exact JeRouter endpoint')
+      (startsWith(github.event.head_commit.message, 'test(pilot): approve exact JeRouter endpoint') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): repair pilot session'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -45,7 +46,7 @@ jobs:
           npx --no-install wrangler deploy --dry-run --config experimental/provider-vault/wrangler.portal.toml --outdir "$RUNNER_TEMP/rph-vault-admin-bundle"
         env:
           WRANGLER_SEND_METRICS: 'false'
-      - name: Add only the approved JeRouter chat URL and retain all existing keys
+      - name: Maintain the isolated pilot and retain all existing keys and endpoints
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -92,9 +93,9 @@ jobs:
           console.log([...new Set(endpoints)].join(","));
           JS
           )"
-          # This is the exact same authenticated pilot code and assets. Do not rotate secrets,
+          # Deploy guarded pilot maintenance only. Do not rotate secrets,
           # upload new credentials, change routes, or touch Pages. Retain existing variables.
-          if [[ "$prior" != "$combined" ]]; then
+          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* ]]; then
             npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
           fi
           read_settings "$tmp/after.json"
@@ -108,9 +109,13 @@ jobs:
           cmp -s "$tmp/before-bindings.json" "$tmp/after-bindings.json"
           curl --silent --show-error --fail --retry 3 --retry-delay 2 --retry-all-errors --max-time 30 -o "$tmp/index.html" "$origin/"
           grep -q 'Log masuk pentadbir' "$tmp/index.html"
+          curl --silent --show-error --fail --max-time 30 -D "$tmp/headers.txt" -o /dev/null "$origin/"
+          grep -qi "^referrer-policy: strict-origin" "$tmp/headers.txt"
+          [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: null" -o "$tmp/null-origin.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]
+          jq -e '.error=="ORIGIN_DENIED"' "$tmp/null-origin.json" >/dev/null
           [[ "$(curl --silent --show-error --max-time 30 -o "$tmp/denied.json" -w '%{http_code}' "$origin/api/ai/admin/providers")" == 403 ]]
           jq -e '.error=="ADMIN_REQUIRED"' "$tmp/denied.json" >/dev/null
           [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -o "$tmp/denied.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]
-          jq -e '.error=="ADMIN_REQUIRED"' "$tmp/denied.json" >/dev/null
+          jq -e '.error=="ADMIN_REQUIRED" and .diagnostic=="PILOT_TOKEN_REQUIRED"' "$tmp/denied.json" >/dev/null
           echo "Exact JeRouter endpoint approved; existing binding metadata unchanged; anonymous access denied."
           echo "JeRouter chat URL approved on the isolated pilot only. No upstream request or provider key was used." >> "$GITHUB_STEP_SUMMARY"

@@ -7,7 +7,7 @@ export function createProviderManagerAPI({apiURL,getAccessToken,fetcher=globalTh
   return async (action,body={})=>{
     const accessToken=await getAccessToken();
     if(!accessToken)throw Error("ADMIN_REQUIRED");
-    const response=await fetcher(url.href,{method:action==="list"?"GET":"POST",headers:{authorization:"Bearer "+accessToken,...(action==="list"?{}:{"content-type":"application/json"})},credentials:"omit",cache:"no-store",redirect:"error",...(action==="list"?{}:{body:JSON.stringify({action,...body})})});
+    const response=await fetcher(url.href,{method:action==="list"?"GET":"POST",headers:{authorization:"Bearer "+accessToken,...(action==="list"?{}:{"content-type":"application/json"})},credentials:"omit",cache:"no-store",redirect:"error",mode:"cors",referrerPolicy:"strict-origin",...(action==="list"?{}:{body:JSON.stringify({action,...body})})});
     const result=await response.json();
     if(!response.ok)throw Error(typeof result.error==="string"&&/^[A-Z_]{1,60}$/.test(result.error)?result.error:"VAULT_FAILED");
     return result;

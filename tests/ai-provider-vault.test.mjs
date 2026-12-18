@@ -206,3 +206,32 @@ test("same-origin authenticated read without Origin works but cross-origin or mi
  assert.equal((await handle(new Request("https://evil.example/api/ai/admin/providers"))).status,403);
  assert.equal((await handle(new Request(origin+"/api/ai/admin/providers",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"remove",revision:0,id:"x"})}))).status,403);
 });
+
+test("pilot login checks exact origin and emits safe diagnostic codes without leaking underlying error",async()=>{
+ const o="https://rph-hub-ai-provider-vault-pilot.example.workers.dev",email="g-admin@moe-dl.edu.my",id="a1234567-abcd-1234-abcd-123456789abc",sid="b1234567-abcd-1234-abcd-123456789abc",now=Date.parse("2027-01-01T15:00:00Z"),iat=Math.floor(now/1000);
+ const token="header."+Buffer.from(JSON.stringify({iat,session_id:sid})).toString("base64url")+".signature";
+ const anon="header."+Buffer.from(JSON.stringify({role:"anon"})).toString("base64url")+".signature";
+ const env={RPH_PROVIDER_VAULT_ENABLED:"1",RPH_PROVIDER_PORTAL_ORIGIN:o,SUPABASE_URL:"https://abc.supabase.co",SUPABASE_ANON_KEY:anon,RPH_VAULT_ADMIN_EMAILS:email,ASSETS:{fetch:async()=>new Response("pilot html")}};
+ let calls=0,registered=0,stage="auth_error",session=null;
+ const fetcher=async (url,options)=>{
+  calls++;
+  if(url.endsWith("/auth/v1/user")){
+   if(stage==="auth_error")throw Error("private upstream detail");
+   return Response.json({id,email,email_confirmed_at:"yes",last_sign_in_at:new Date(now).toISOString()});
+  }
+  if(url.includes("/authorized_users"))return Response.json([{email,user_id:id,status:"allowed",role:"admin"}]);
+  if(url.includes("/profiles"))return Response.json([{user_id:id,role:"admin",access_status:"allowed",force_logout_at:null}]);
+  if(options.method==="POST"){if(stage==="db_error")return new Response("private DB error",{status:403});registered++;session=JSON.parse(options.body);return Response.json([session])}
+  return Response.json(session?[session]:[]);
+ };
+ const handle=createPilotPortalHandler({env,vault:fixture().vault,fetcher,clock:()=>now});
+ assert.equal((await handle(new Request(o+"/"))).headers.get("referrer-policy"),"strict-origin");
+ const post=async(origin,authorization)=>await handle(new Request(o+"/api/pilot/session",{method:"POST",headers:{origin,...(authorization?{authorization}:{})}}));
+ const blocked=await post("null","Bearer "+token);assert.equal(blocked.status,403);assert.deepEqual(await blocked.json(),{error:"ORIGIN_DENIED"});assert.equal(calls,0);
+ const noToken=await post(o);assert.equal(noToken.status,403);assert.deepEqual(await noToken.json(),{error:"ADMIN_REQUIRED",diagnostic:"PILOT_TOKEN_REQUIRED"});assert.equal(calls,0);
+ const unavailable=await post(o,"Bearer "+token);assert.equal(unavailable.status,403);assert.deepEqual(await unavailable.json(),{error:"ADMIN_REQUIRED",diagnostic:"PILOT_AUTH_UNAVAILABLE"});
+ stage="db_error";const denied=await post(o,"Bearer "+token);assert.deepEqual(await denied.json(),{error:"ADMIN_REQUIRED",diagnostic:"PILOT_SESSION_REGISTER"});assert.equal(registered,0);
+ stage="success";const accepted=await post(o,"Bearer "+token);assert.equal(accepted.status,200);assert.deepEqual(await accepted.json(),{authorized:true});assert.equal(registered,1);
+ assert.equal((await post(o,"Bearer "+token)).status,200);assert.equal(registered,1);
+ session.status="kicked";const kicked=await post(o,"Bearer "+token);assert.equal(kicked.status,403);assert.deepEqual(await kicked.json(),{error:"ADMIN_REQUIRED",diagnostic:"PILOT_SESSION_REVOKED"});assert.equal(registered,1);
+});

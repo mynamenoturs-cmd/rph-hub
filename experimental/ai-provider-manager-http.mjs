@@ -4,46 +4,49 @@ export function createVaultAuthenticator({env,fetcher=globalThis.fetch,registerF
   const base=String(env.SUPABASE_URL??"").replace(/\/$/,"");
   const allowed=String(env.RPH_VAULT_ADMIN_EMAILS??"").split(",").map(v=>v.trim().toLowerCase()).filter(Boolean);
   if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base)||!env.SUPABASE_ANON_KEY||!allowed.length||!allowed.every(e=>emailPattern.test(e)))throw Error("AUTH_CONFIG_INVALID");
-  return async request=>{
+  return async (request,{onFailure=()=>{}}={})=>{
+    const deny=code=>{onFailure(code);return null};
     const auth=request.headers.get("authorization")??"";
-    if(!/^Bearer [A-Za-z0-9._-]{20,16000}$/.test(auth))return null;
+    if(!/^Bearer [A-Za-z0-9._-]{20,16000}$/.test(auth))return deny("PILOT_TOKEN_REQUIRED");
     const headers={authorization:auth,apikey:env.SUPABASE_ANON_KEY,accept:"application/json"};
     const read=async path=>{
       const r=await fetcher(base+path,{headers,redirect:"error",signal:AbortSignal.timeout(10000)});
       if(!r.ok)throw Error("AUTH_REJECTED");return r.json();
     };
-    const user=await read("/auth/v1/user");
+    let user;try{user=await read("/auth/v1/user")}catch{return deny("PILOT_AUTH_UNAVAILABLE")}
     const email=user?.email?.toLowerCase(),id=user?.id;
-    if(!emailPattern.test(email??"")||!allowed.includes(email)||!user.email_confirmed_at||!(/^[a-f0-9-]{36}$/i.test(id??"")))return null;
+    if(!emailPattern.test(email??"")||!allowed.includes(email)||!user.email_confirmed_at||!(/^[a-f0-9-]{36}$/i.test(id??"")))return deny("PILOT_ADMIN_REQUIRED");
     const segment=auth.slice(7).split(".")[1];
-    const claims=JSON.parse(atob(segment.replace(/-/g,"+").replace(/_/g,"/")));
-    if(!/^[a-f0-9-]{36}$/i.test(claims.session_id??""))return null;
-    const [access,profiles,sessions]=await Promise.all([
+    let claims;try{claims=JSON.parse(atob(segment.replace(/-/g,"+").replace(/_/g,"/")))}catch{return deny("PILOT_TOKEN_INVALID")}
+    if(!/^[a-f0-9-]{36}$/i.test(claims.session_id??""))return deny("PILOT_TOKEN_INVALID");
+    let access,profiles,sessions;try{[access,profiles,sessions]=await Promise.all([
       read("/rest/v1/authorized_users?select=email,status,role,user_id&email=eq."+encodeURIComponent(email)),
       read("/rest/v1/profiles?select=user_id,role,access_status,force_logout_at,full_name,delima_id&user_id=eq."+encodeURIComponent(id)),
       read("/rest/v1/login_sessions?select=session_id,user_id,status,login_at&session_id=eq."+encodeURIComponent(claims.session_id))
-    ]);
-    if(!Array.isArray(access)||access.length!==1||!Array.isArray(profiles)||profiles.length!==1)return null;
+    ])}catch{return deny("PILOT_ACCESS_LOOKUP")}
+    if(!Array.isArray(access)||access.length!==1||!Array.isArray(profiles)||profiles.length!==1)return deny("PILOT_ADMIN_REQUIRED");
     const a=access[0],p=profiles[0];
-    if(a.email!==email||a.status!=="allowed"||a.role!=="admin"||a.user_id!==id||p.user_id!==id||p.role!=="admin"||p.access_status==="blocked")return null;
-    if(!Array.isArray(sessions)||sessions.length>1)return null;
+    if(a.email!==email||a.status!=="allowed"||a.role!=="admin"||a.user_id!==id||p.user_id!==id||p.role!=="admin"||p.access_status==="blocked")return deny("PILOT_ADMIN_REQUIRED");
+    if(!Array.isArray(sessions)||sessions.length>1)return deny("PILOT_SESSION_INVALID");
     let session=sessions[0];
     if(!session&&registerFreshSession){
       // Only a freshly authenticated, allowlisted admin may register a new pilot session.
       // Never upsert, resurrect or replace a kicked/blocked/ended session.
       const now=clock(),issued=claims.iat*1000,signed=Date.parse(user.last_sign_in_at??"");
-      if(!Number.isFinite(issued)||!Number.isFinite(signed)||Math.abs(now-issued)>300000||Math.abs(now-signed)>300000||Math.abs(issued-signed)>300000)return null;
-      if(p.force_logout_at&&(!Number.isFinite(Date.parse(p.force_logout_at))||issued<=Date.parse(p.force_logout_at)))return null;
+      if(!Number.isFinite(issued)||!Number.isFinite(signed)||Math.abs(now-issued)>300000||Math.abs(now-signed)>300000||Math.abs(issued-signed)>300000)return deny("PILOT_FRESH_LOGIN_REQUIRED");
+      if(p.force_logout_at&&(!Number.isFinite(Date.parse(p.force_logout_at))||issued<=Date.parse(p.force_logout_at)))return deny("PILOT_SESSION_REVOKED");
       const row={session_id:claims.session_id,user_id:id,email,delima_id:email.split("@")[0],full_name:String(p.full_name??"").slice(0,300),login_at:new Date(issued).toISOString(),last_seen_at:new Date(now).toISOString(),status:"active",user_agent:(request.headers.get("user-agent")??"").slice(0,500),platform:"RPH Hub AI pilot"};
-      const r=await fetcher(base+"/rest/v1/login_sessions",{method:"POST",headers:{...headers,"content-type":"application/json",prefer:"return=representation"},redirect:"error",signal:AbortSignal.timeout(10000),body:JSON.stringify(row)});
-      if(!r.ok)return null;
-      const created=await r.json();if(!Array.isArray(created)||created.length!==1)return null;session=created[0];
+      try{
+        const r=await fetcher(base+"/rest/v1/login_sessions",{method:"POST",headers:{...headers,"content-type":"application/json",prefer:"return=representation"},redirect:"error",signal:AbortSignal.timeout(10000),body:JSON.stringify(row)});
+        if(!r.ok)return deny("PILOT_SESSION_REGISTER");
+        const created=await r.json();if(!Array.isArray(created)||created.length!==1)return deny("PILOT_SESSION_REGISTER");session=created[0];
+      }catch{return deny("PILOT_SESSION_REGISTER")}
     }
-    if(!session)return null;
-    if(session.session_id!==claims.session_id||session.user_id!==id||session.status!=="active"||!Number.isFinite(Date.parse(session.login_at)))return null;
+    if(!session)return deny("PILOT_FRESH_LOGIN_REQUIRED");
+    if(session.session_id!==claims.session_id||session.user_id!==id||session.status!=="active"||!Number.isFinite(Date.parse(session.login_at)))return deny("PILOT_SESSION_REVOKED");
     // Both the original session and the verified JWT must postdate a forced logout.
     if(p.force_logout_at){
-      if(!Number.isFinite(claims.iat)||!Number.isFinite(Date.parse(p.force_logout_at))||Math.min(claims.iat*1000,Date.parse(session.login_at))<=Date.parse(p.force_logout_at))return null;
+      if(!Number.isFinite(claims.iat)||!Number.isFinite(Date.parse(p.force_logout_at))||Math.min(claims.iat*1000,Date.parse(session.login_at))<=Date.parse(p.force_logout_at))return deny("PILOT_SESSION_REVOKED");
     }
     return {id,role:"admin",authorized:true};
   };

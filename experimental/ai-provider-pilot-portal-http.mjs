@@ -22,7 +22,9 @@ export function createPilotPortalHandler({env,vault,fetcher=globalThis.fetch,clo
     headers.set("cache-control","no-store");
     headers.set("x-content-type-options","nosniff");
     headers.set("x-frame-options","DENY");
-    headers.set("referrer-policy","no-referrer");
+    // Origin-only referrer prevents authentication codes/paths from leaking while
+    // avoiding null Origin on browsers that suppress Origin under no-referrer.
+    headers.set("referrer-policy","strict-origin");
     headers.set("permissions-policy","camera=(), microphone=(), geolocation=()");
     headers.set("x-robots-tag","noindex, nofollow");
     headers.set("content-security-policy","default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' "+env.SUPABASE_URL+"; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
@@ -39,8 +41,10 @@ export function createPilotPortalHandler({env,vault,fetcher=globalThis.fetch,clo
     }
     if(url.pathname==="/api/pilot/session"&&request.method==="POST"){
       if(request.headers.get("origin")!==origin)return json({error:"ORIGIN_DENIED"},403);
-      const actor=await register(request).catch(()=>null);
-      return actor?.authorized?json({authorized:true}):json({error:"ADMIN_REQUIRED"},403);
+      let diagnostic=null;
+      const actor=await register(request,{onFailure:code=>{diagnostic=code}}).catch(()=>null);
+      // Fixed, non-sensitive codes only. No user data, tokens, endpoint response or secret values.
+      return actor?.authorized?json({authorized:true}):json({error:"ADMIN_REQUIRED",...(diagnostic?{diagnostic}:{})},403);
     }
     if(request.method==="GET"&&["/","/index.html","/pilot.js","/pilot.css"].includes(url.pathname)&&env.ASSETS?.fetch){
       return secureHeaders(await env.ASSETS.fetch(request));
