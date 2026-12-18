@@ -252,3 +252,24 @@ test("default server fetch is called with the native global receiver and manual 
   assert.equal(reason,"PILOT_AUTH_REJECTED");assert.equal(calls,1);
  }finally{globalThis.fetch=original}
 });
+
+test("gate diagnostics preserve fixed codes and stages, but never arbitrary provider text",async()=>{
+ let error=Error("PEDAGOGY_PAK21_NOT_EMBEDDED");error.requestStage="RESPONSE_RECEIVED";
+ const f=fixture(async()=>{throw error});let s=await add(f.vault),id=s.providers[0].id;
+ s=await f.vault.test(admin,{id,confirm:true,revision:s.revision});
+ assert.equal(s.providers[0].test.code,"PEDAGOGY_PAK21_NOT_EMBEDDED");
+ assert.equal(s.providers[0].test.requestStage,"RESPONSE_RECEIVED");
+ assert.equal(s.providers[0].enabled,false);
+ await assert.rejects(f.vault.setEnabled(admin,{id,enabled:true,revision:s.revision}),/TEST_REQUIRED/);
+ f.advance();error=Error("SECRET_LEAK");error.requestStage=secret;
+ s=await f.vault.test(admin,{id,confirm:true,revision:s.revision});
+ assert.equal(s.providers[0].test.code,"QUALITY_OR_VALIDATION_FAILED");
+ assert.equal(s.providers[0].test.requestStage,undefined);assert.ok(!JSON.stringify(s).includes(secret));
+});
+
+test("missing skills are reported before any provider request",async()=>{
+ let network=0;
+ const run=createVaultSmoke({loadCatalog:async()=>({activate:()=>({ok:false}),diagnostics:[]}),approvedEndpoints:DEFAULT_ENDPOINTS,fetcher:async()=>{network++;throw Error("must not call")}});
+ await assert.rejects(run(input),e=>e.message==="REQUIRED_SKILL_MISSING"&&e.requestStage==="NOT_ATTEMPTED");
+ assert.equal(network,0);
+});

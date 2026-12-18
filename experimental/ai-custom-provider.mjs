@@ -38,7 +38,13 @@ export function createCustomAIModel({enabled=false,endpoint,model,apiKey,approve
     try{const raw=await response.text();fail(raw.length<=128000,"AI_RESPONSE_TOO_LARGE");payload=JSON.parse(raw)}catch(e){throw Error(e?.message==="AI_RESPONSE_TOO_LARGE"?"AI_RESPONSE_TOO_LARGE":"AI_RESPONSE_INVALID_JSON")}
     const choice=payload?.choices?.[0];
     fail(choice&&choice.finish_reason==="stop"&&typeof choice.message?.content==="string"&&!choice.message?.refusal,"AI_RESPONSE_INCOMPLETE");
-    let draft;try{draft=JSON.parse(choice.message.content)}catch{throw Error("AI_RESPONSE_INVALID_JSON")}
+    let draft;try{
+      const content=choice.message.content.trim();
+      // Some compatible gateways wrap an otherwise valid JSON object in a single code fence.
+      // Unwrap only an exact whole-message JSON fence; no extraction, repairs or invented fields.
+      const fenced=content.match(/^\x60\x60\x60(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60\x60\x60$/i);
+      draft=JSON.parse(fenced?fenced[1]:content);
+    }catch{throw Error("AI_RESPONSE_INVALID_JSON")}
     fail(draft&&typeof draft==="object"&&!Array.isArray(draft),"AI_RESPONSE_INVALID_JSON");
     return draft; // Grounded engine is responsible for validating schema and every locked field.
   };

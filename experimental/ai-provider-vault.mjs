@@ -17,7 +17,18 @@ const stateKey="provider-vault-v1";
 const blank=()=>({revision:0,providers:[],primary:null,fallback:null,day:"",used:0,lastAttempt:0});
 export const TEST_LIMIT=5;
 const publicProvider=p=>({id:p.id,label:p.label,endpoint:p.endpoint,model:p.model,revision:p.revision,hasKey:true,enabled:p.enabled,test:p.test});
-const cleanTestError=e=>["AI_PROVIDER_UNAVAILABLE","AI_PROVIDER_REDIRECT_BLOCKED","AI_RATE_LIMITED","AI_PROVIDER_AUTH_FAILED","AI_PROVIDER_REJECTED","AI_RESPONSE_TOO_LARGE","AI_RESPONSE_INVALID_JSON","AI_RESPONSE_INCOMPLETE"].includes(e?.message)?e.message:"QUALITY_OR_VALIDATION_FAILED";
+// Only locally generated fixed codes may cross the vault boundary; never raw provider output.
+const safeTestCodes=new Set([
+  "VAULT_DECRYPT_FAILED","SMOKE_CALL_LIMIT","PILOT_PRE_REQUEST_FAILED","PILOT_PROVIDER_RUNTIME_FAILED",
+  "AI_PROVIDER_UNAVAILABLE","AI_PROVIDER_REDIRECT_BLOCKED","AI_RATE_LIMITED","AI_PROVIDER_AUTH_FAILED","AI_PROVIDER_REJECTED",
+  "AI_RESPONSE_TOO_LARGE","AI_RESPONSE_INVALID_JSON","AI_RESPONSE_INCOMPLETE","AI_SCHEMA_INVALID","AI_REQUEST_INVALID","AI_CONTEXT_TOO_LARGE","AI_PROVIDER_CONFIG_INVALID","AI_ENDPOINT_NOT_APPROVED",
+  "SKILLS_CATALOG_INVALID","REQUIRED_SKILL_MISSING","SKILL_BUDGET_EXCEEDED","AGENT_SCOPE_INVALID",
+  "ACCURACY_GATE_FAILED","CURRICULUM_EVIDENCE_MISMATCH","REQUIRED_SOURCE_MISSING","CORE_TASK_NOT_IN_SOURCE","SOURCE_SCOPE_INVALID","CURRICULUM_INVALID","SESSION_NOT_VERIFIED","SCOPE_INVALID","TEACHING_PREFERENCES_INVALID",
+  "PHASE_INVALID","DURATION_MISMATCH","CORE_TASK_COVERAGE_FAILED","SUGGESTION_INVALID","DUPLICATE_SUGGESTION_KIND","DIFFERENTIATION_INVALID","PBD_CRITERION_MISMATCH","DRAFT_TOO_VERBOSE",
+  "PEDAGOGY_PHASE_SEQUENCE","PEDAGOGY_CORE_PRACTICE_REQUIRED","PEDAGOGY_GENERIC_MAIN_ACTIVITY","PEDAGOGY_GENERIC_OPEN_CLOSE","PEDAGOGY_SOURCE_ANCHOR_REQUIRED","PEDAGOGY_PAK21_NOT_EMBEDDED","PEDAGOGY_DIFFERENTIATION_TOO_GENERIC","PEDAGOGY_PBD_EVIDENCE_TOO_GENERIC","PEDAGOGY_UNSUPPORTED_CALCULATOR"
+]);
+const cleanTestError=e=>safeTestCodes.has(e?.message)?e.message:"QUALITY_OR_VALIDATION_FAILED";
+const cleanStage=e=>["NOT_ATTEMPTED","REQUEST_STARTED","RESPONSE_RECEIVED"].includes(e?.requestStage)?e.requestStage:undefined;
 export function createProviderVault({transaction,masterKey,approvedEndpoints=DEFAULT_ENDPOINTS,runTest,clock=Date.now,cryptoImpl=globalThis.crypto,namespace="rph-hub-pilot"}={}){
   fail(typeof transaction==="function"&&typeof runTest==="function"&&cryptoImpl?.subtle&&typeof masterKey==="string"&&/^[a-fA-F0-9]{64}$/.test(masterKey)&&validId(namespace),"VAULT_CONFIG_INVALID");
   fail(Array.isArray(approvedEndpoints)&&approvedEndpoints.length>0&&approvedEndpoints.every(e=>normalizeCustomEndpoint(e)===e),"VAULT_CONFIG_INVALID");
@@ -101,8 +112,8 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
         const apiKey=await open(reserved);
         const outcome=await runTest({endpoint:reserved.endpoint,model:reserved.model,apiKey});
         fail(outcome?.status==="PASS_BOTH_GATES","QUALITY_OR_VALIDATION_FAILED");
-        result={status:"PASS",code:"PASS_BOTH_GATES"};
-      }catch(e){result={status:"FAIL",code:cleanTestError(e)}}
+        result={status:"PASS",code:"PASS_BOTH_GATES",requestStage:"RESPONSE_RECEIVED"};
+      }catch(e){const code=cleanTestError(e),stage=cleanStage(e)??(code==="VAULT_DECRYPT_FAILED"?"NOT_ATTEMPTED":undefined);result={status:"FAIL",code,...(stage?{requestStage:stage}:{})}}
       return transaction(async tx=>{
         const s=await get(tx);const p=s.providers.find(p=>p.id===id);
         // Never approve a replaced, removed, or concurrently retested configuration.

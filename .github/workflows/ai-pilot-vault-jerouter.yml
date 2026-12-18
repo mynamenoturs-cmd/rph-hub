@@ -13,7 +13,8 @@ jobs:
       github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
       github.run_attempt == 1 &&
       (startsWith(github.event.head_commit.message, 'test(pilot): approve exact JeRouter endpoint') ||
-      startsWith(github.event.head_commit.message, 'fix(pilot): repair pilot session'))
+      startsWith(github.event.head_commit.message, 'fix(pilot): repair pilot session') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): explain provider test failures'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -41,6 +42,15 @@ jobs:
           assert c["workers_dev"] is True and c["assets"]=={"directory":"./dist","binding":"ASSETS","run_worker_first":True}
           PY
           npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0 wrangler@4 @supabase/supabase-js@2.120.1 esbuild@0.28.2
+          # Exercise the real Agents SDK plus vault inference path in a LOCAL Worker runtime.
+          # Fake provider response only: no network to AI services or real credentials.
+          npx --no-install wrangler dev --local --config scripts/wrangler.provider-vault-probe.toml --ip 127.0.0.1 --port 8799 > "$RUNNER_TEMP/provider-probe.log" 2>&1 &
+          probe=$!
+          trap 'kill "$probe" 2>/dev/null || true' EXIT
+          curl --silent --show-error --retry 12 --retry-connrefused --retry-delay 1 --max-time 10 -o "$RUNNER_TEMP/provider-probe.json" http://127.0.0.1:8799/
+          jq -e '.ok==true and .calls==1 and .gate=="PASS_BOTH_GATES"' "$RUNNER_TEMP/provider-probe.json" || { cat "$RUNNER_TEMP/provider-probe.json"; exit 1; }
+          kill "$probe" 2>/dev/null || true
+          trap - EXIT
           node scripts/build-provider-vault-portal.mjs
           [[ "$(find experimental/provider-vault/dist -type f -printf '%f\n' | sort | paste -sd ' ' -)" == 'index.html pilot.css pilot.js' ]]
           npx --no-install wrangler deploy --dry-run --config experimental/provider-vault/wrangler.portal.toml --outdir "$RUNNER_TEMP/rph-vault-admin-bundle"
@@ -95,7 +105,7 @@ jobs:
           )"
           # Deploy guarded pilot maintenance only. Do not rotate secrets,
           # upload new credentials, change routes, or touch Pages. Retain existing variables.
-          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* ]]; then
+          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* ]]; then
             npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
           fi
           read_settings "$tmp/after.json"

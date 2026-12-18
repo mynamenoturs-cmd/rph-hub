@@ -40,5 +40,11 @@ let redirectCalls=0;
 const redirectProvider=createConfiguredCustomProvider({env:env("https://api.example.com/v1"),fetcher:async (url,options)=>{redirectCalls++;assert.equal(options.redirect,"manual");return new Response(null,{status:307,headers:{location:"https://evil.example"}})}});
 await assert.rejects(()=>engine.generate(scope,redirectProvider.provider),/AI_PROVIDER_REDIRECT_BLOCKED/);
 check("Redirect blocked without retry or forwarding credentials",redirectCalls===1);
+const fencedProvider=(text)=>createConfiguredCustomProvider({env:env("https://api.example.com/v1"),fetcher:async()=>Response.json({choices:[{finish_reason:"stop",message:{content:text}}]})}).provider;
+const fence=String.fromCharCode(96).repeat(3),nl=String.fromCharCode(10);
+const fenced=await engine.generate(scope,fencedProvider(fence+"json"+nl+JSON.stringify(good)+nl+fence));
+check("A single exact JSON fence is normalized and both gates still run",fenced.status==="DRAFT_REVIEW_REQUIRED");
+await assert.rejects(engine.generate(scope,fencedProvider("Extra commentary "+fence+nl+JSON.stringify(good)+nl+fence)),/AI_RESPONSE_INVALID_JSON/);
+check("No arbitrary JSON extraction or semantic repair",true);
 console.log(checks+" custom provider configuration checks passed");
 
