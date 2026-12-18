@@ -1,11 +1,13 @@
 // Only the public Supabase client settings are fetched. No provider secret or school record is read.
+import {mountGeneration} from "./generation.mjs";
 import {createClient} from "@supabase/supabase-js";
 import {createProviderManagerAPI,mountProviderManager} from "../../ai-provider-manager-client.mjs";
 const $=id=>document.getElementById(id);
 const login=$("login"),logout=$("logout"),manager=$("manager"),root=$("provider-root"),status=$("auth-status");
 const say=msg=>{status.textContent=msg};
 let sb=null,session=null,epoch=0;
-const hide=()=>{manager.hidden=true;root.replaceChildren()};
+const generation=$("generation"),generationRoot=$("generation-root");
+const hide=()=>{manager.hidden=true;root.replaceChildren();generation.hidden=true;generationRoot.replaceChildren()};
 async function connect(current){
   const n=++epoch;session=current;hide();login.hidden=!!current;logout.hidden=!current;
   if(!current){say("Log masuk menggunakan akaun DELIMa pentadbir.");return}
@@ -17,6 +19,9 @@ async function connect(current){
     const api=createProviderManagerAPI({apiURL:location.origin+"/api/ai/admin/providers",getAccessToken:async()=>{const {data,error}=await sb.auth.getSession();return error?null:data.session?.access_token??null}});
     manager.hidden=false;say("Akaun disahkan. API key tidak akan dipaparkan semula.");
     await mountProviderManager(root,{api});
+    if(n!==epoch)return;
+    generation.hidden=false;
+    mountGeneration(generationRoot,{getAccessToken:async()=>{const {data,error}=await sb.auth.getSession();return error?null:data.session?.access_token??null},isCurrent:()=>n===epoch});
   }catch(error){if(n===epoch){hide();const code=/^(?:ORIGIN_DENIED|ADMIN_REQUIRED|VAULT_UNAVAILABLE|PILOT_[A-Z_]{1,40})$/.test(error?.message??"")?error.message:"PILOT_CONNECTION";say("Akses ditolak atau sesi DELIMa tidak aktif. Log keluar dan log masuk menggunakan akaun pentadbir yang diluluskan. Kod semakan: "+code+".");}}
 }
 try{

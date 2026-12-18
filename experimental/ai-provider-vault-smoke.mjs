@@ -24,3 +24,18 @@ export function createVaultSmoke({loadCatalog,approvedEndpoints,fetcher=(...args
     }
   };
 }
+
+// Actual source-grounded generation. The only caller is the authenticated pilot resolver.
+export function createPilotGeneration({loadCatalog,approvedEndpoints,fetcher=(...args)=>globalThis.fetch(...args)}){
+  return async ({scope,endpoint,model,apiKey})=>{
+    let calls=0;
+    const provider=createCustomAIModel({enabled:true,endpoint,model,apiKey,approvedEndpoints,fetcher:async(...args)=>{
+      if(++calls!==1)throw Error("SMOKE_CALL_LIMIT");
+      return fetcher(...args);
+    }});
+    const agent=createEducationAgent({loadCatalog,providers:{custom:provider},primary:"custom"});
+    const draft=await createGroundedEngine().generate(scope,agent);
+    if(calls!==1)throw Error("SMOKE_CALL_LIMIT");
+    return draft;
+  };
+}

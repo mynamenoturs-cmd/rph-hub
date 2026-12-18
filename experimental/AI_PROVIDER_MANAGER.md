@@ -38,3 +38,23 @@ External API costs depend on the provider; the app's test allowance is not a pro
 
 ## JeRouter V2 pilot endpoint
 The exact chat endpoint `https://je.jerouter.web.id/v1/chat/completions` is approved by the project owner for the isolated pilot. A guarded test-branch workflow triggered only by an explicit commit beginning `test(pilot): approve exact JeRouter endpoint` appends it to the current Worker allowlist, preserves other approved endpoints and existing secret bindings, and verifies anonymous access is still denied. It does not send any request to JeRouter. Other new domains still need explicit approval. The administrator must sign in and manually configure the actual model ID and key before testing.
+
+### Pilot: AI Generation Center (verified source workflow)
+
+After selecting and saving an enabled, tested primary provider, the allowlisted DELIMa
+administrator can choose a date and their own timetable slot, enter the RPT week, and
+preview source evidence. This first pilot supports explicit stable single-SK/SP,
+single-textbook-page sessions with clean indexed sources. RPT dates must match Group B;
+the RPT session ordinal must match the weekly timetable; the DSKP code/focus and textbook
+page and literal task must be proven from original indexed source pages. Incomplete,
+OCR-only, inferred, stale, unlinked or ambiguous source mappings are blocked.
+The actual source gate checks must all pass independently of the stored map confidence
+(minimum 95; the existing portal source-match threshold is 85). A teacher must inspect the
+source excerpts and specifically authorize sending them to the configured primary endpoint.
+No historical RPH examples, personal pupil records, class identifiers, actual teaching date,
+or source file names are included in the model context. No automatic fallback/retry.
+Generation has an isolated 3/day limit and 60-second cooldown; preflight uses no AI quota.
+Source and provider revision are rechecked at generation, and source text stays locked.
+The draft must pass both gates, is displayed for human review, and is **not** written to
+the production database, Drive or Google Classroom. No new database schema or changes to
+production are necessary for this pilot.

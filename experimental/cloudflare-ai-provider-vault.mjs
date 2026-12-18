@@ -3,7 +3,7 @@ import {DurableObject} from "cloudflare:workers";
 import {createProviderVault,DEFAULT_ENDPOINTS} from "./ai-provider-vault.mjs";
 import {normalizeCustomEndpoint} from "./ai-custom-provider.mjs";
 import {createVaultAuthenticator,createProviderManagerHandler} from "./ai-provider-manager-http.mjs";
-import {createVaultSmoke} from "./ai-provider-vault-smoke.mjs";
+import {createVaultSmoke,createPilotGeneration} from "./ai-provider-vault-smoke.mjs";
 import {loadEducationCatalog} from "./cloudflare-education-catalog.mjs";
 import {createPilotPortalHandler} from "./ai-provider-pilot-portal-http.mjs";
 const available=env=>env.RPH_PROVIDER_VAULT_ENABLED==="1";
@@ -18,10 +18,12 @@ export class RphProviderVault extends DurableObject {
       transaction:fn=>ctx.storage.transaction(tx=>fn(tx)),
       masterKey:env.RPH_PROVIDER_VAULT_MASTER_KEY,
       approvedEndpoints,
-      runTest:createVaultSmoke({loadCatalog:loadEducationCatalog,approvedEndpoints})
+      runTest:createVaultSmoke({loadCatalog:loadEducationCatalog,approvedEndpoints}),
+      runGeneration:createPilotGeneration({loadCatalog:loadEducationCatalog,approvedEndpoints})
     });
   }
   // RPC is reachable only via the binding, not via a public HTTP path.
+  generate(actor,input){return this.#vault.generate(actor,input)}
   list(actor){return this.#vault.list(actor)}
   save(actor,input){return this.#vault.save(actor,input)}
   test(actor,input){return this.#vault.test(actor,input)}

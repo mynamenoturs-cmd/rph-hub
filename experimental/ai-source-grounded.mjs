@@ -121,6 +121,6 @@ export function createGroundedEngine(){
     fail(prose.every(v=>wordCount(v)<=cap.field)&&prose.reduce((n,v)=>n+wordCount(v),0)<=cap.words,"DRAFT_TOO_VERBOSE");
     return {status:"DRAFT_REVIEW_REQUIRED",referencePolicy:LIBRARY_REFERENCE_POLICY,teachingPreferences:copy(s.teachingPreferences),scope:{classId:s.classId,subjectId:s.subjectId,date:s.date,year:s.year,academicYear:s.academicYear,week:s.week,session:s.session,duration:s.duration,language:s.language},curriculum:copy(s.curriculum),sourceEvidence:s.sources.map(({id,kind,revision,page})=>({id,kind,revision,...(kind==="textbook"?{page}:{})})),phases:out.phases.map(p=>({...copy(p),coreTasks:p.coreTaskIds.map(id=>copy(s.coreTasks.find(t=>t.id===id)))})),suggestions:out.suggestions.map(a=>({...copy(a),origin:"AI_SUGGESTION",optional:true,timing:"WITHIN_LINKED_PHASE_NOT_ADDITIVE"})),differentiation:copy(out.differentiation),pbd:copy(out.pbd),reflection:null};
   }
-  return {async generate(input,model){const s=prepare(input);fail(typeof model==="function","MODEL_REQUIRED");const output=await model(requestFor(s));const checked=validate(s,output);checkPedagogy(s,output);return checked},validateTeacherEdits(input,output){return validate(prepare(input),output)}};
+  return {verifyScope(input){return prepare(input)},async generate(input,model){const s=prepare(input);fail(typeof model==="function","MODEL_REQUIRED");const output=await model(requestFor(s));const checked=validate(s,output);checkPedagogy(s,output);return checked},validateTeacherEdits(input,output){return validate(prepare(input),output)}};
 }
 

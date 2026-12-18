@@ -1,4 +1,5 @@
 // Serve a standalone, authenticated admin pilot. Never expose school records or secret bindings.
+import {createPilotGenerationHandler} from "./ai-pilot-generation-http.mjs";
 import {createVaultAuthenticator,createProviderManagerHandler} from "./ai-provider-manager-http.mjs";
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 export function isPublicSupabaseKey(key){
@@ -17,6 +18,7 @@ export function createPilotPortalHandler({env,vault,fetcher=(...args)=>globalThi
   const authenticate=createVaultAuthenticator({env,fetcher,clock});
   const register=createVaultAuthenticator({env,fetcher,registerFreshSession:true,clock});
   const manager=createProviderManagerHandler({authenticate,vault,origin});
+  const generation=createPilotGenerationHandler({env,vault,authenticate,origin,fetcher});
   const secureHeaders=response=>{
     const headers=new Headers(response.headers);
     headers.set("cache-control","no-store");
@@ -35,6 +37,7 @@ export function createPilotPortalHandler({env,vault,fetcher=(...args)=>globalThi
     if(url.origin!==origin)return json({error:"ORIGIN_DENIED"},403);
     if(env.RPH_PROVIDER_VAULT_ENABLED!=="1")return json({error:"VAULT_UNAVAILABLE"},503);
     if(url.pathname==="/api/ai/admin/providers")return manager(request);
+    if(url.pathname==="/api/pilot/generation")return generation(request);
     if(url.pathname==="/api/pilot/config"&&request.method==="GET"){
       // These are the public Supabase client settings only, not the vault secrets.
       return secureHeaders(json({supabaseUrl:env.SUPABASE_URL,supabaseAnonKey:env.SUPABASE_ANON_KEY,redirectTo:origin+"/"}));

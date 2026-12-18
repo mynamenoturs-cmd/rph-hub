@@ -11,7 +11,8 @@ jobs:
       github.run_attempt == 1 &&
       (startsWith(github.event.head_commit.message, 'test(pilot): approve exact JeRouter endpoint') ||
       startsWith(github.event.head_commit.message, 'fix(pilot): repair pilot session') ||
-      startsWith(github.event.head_commit.message, 'fix(pilot): explain provider test failures'))
+      startsWith(github.event.head_commit.message, 'fix(pilot): explain provider test failures') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): connect verified generation'))
     concurrency:
       group: rph-ai-vault-pilot-bootstrap
       cancel-in-progress: false
@@ -27,7 +28,7 @@ jobs:
       - name: Security checks and authenticated pilot asset build
         run: |
           set -euo pipefail
-          node --test tests/ai-provider-vault.test.mjs
+          node --test tests/ai-provider-vault.test.mjs tests/ai-pilot-generation.test.mjs
           node tests/ai-provider-config.test.mjs
           node tests/ai-source-grounded.test.mjs
           python - <<'PY'
@@ -105,7 +106,7 @@ jobs:
           )"
           # Deploy guarded pilot maintenance only. Do not rotate secrets,
           # upload new credentials, change routes, or touch Pages. Retain existing variables.
-          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* ]]; then
+          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* ]]; then
             npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
           fi
           read_settings "$tmp/after.json"
@@ -119,6 +120,11 @@ jobs:
           cmp -s "$tmp/before-bindings.json" "$tmp/after-bindings.json"
           curl --silent --show-error --fail --retry 3 --retry-delay 2 --retry-all-errors --max-time 30 -o "$tmp/index.html" "$origin/"
           grep -q 'Log masuk pentadbir' "$tmp/index.html"
+          if [[ "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* ]]; then
+            grep -q 'AI Generation Center' "$tmp/index.html"
+            [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"slots","date":"2026-08-17"}' -o "$tmp/generation-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
+            jq -e '.error=="ADMIN_REQUIRED"' "$tmp/generation-denied.json" >/dev/null
+          fi
           curl --silent --show-error --fail --max-time 30 -D "$tmp/headers.txt" -o /dev/null "$origin/"
           grep -qi "^referrer-policy: strict-origin" "$tmp/headers.txt"
           [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: null" -o "$tmp/null-origin.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]

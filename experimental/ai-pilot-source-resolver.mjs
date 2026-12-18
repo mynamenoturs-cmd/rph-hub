@@ -1,0 +1,137 @@
+// Read-only pilot resolver. Uses the current user's bearer token and RLS, never a service key.
+// This first route supports explicit, single-page RPT sessions with a single SK/SP pair.
+// Ambiguous, unlinked, partial OCR, calendar-review, or inferred sessions fail closed.
+import {createGroundedEngine} from "./ai-source-grounded.mjs";
+const fail=(ok,code)=>{if(!ok)throw Error(code)};
+const uuid=x=>typeof x==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x);
+const norm=x=>String(x??"").replace(/\s+/g," ").trim();
+const esc=x=>x.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+const codePattern=x=>new RegExp("(?<![\\d.])"+esc(x)+"(?![\\d.])");
+const dateKey=x=>{
+  if(typeof x!=="string"||!/^20\d{2}-\d{2}-\d{2}$/.test(x))return null;
+  const d=new Date(x+"T00:00:00Z");return Number.isFinite(+d)&&d.toISOString().slice(0,10)===x?x:null;
+};
+const rptDate=x=>{const m=/^(\d{1,2})[./-](\d{1,2})[./-](20\d{2})$/.exec(x);return m?dateKey(m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0")):null};
+const minutes=t=>{const m=/^(\d{2}):(\d{2})(?::00)?$/.exec(t??"");return m&&+m[1]<24&&+m[2]<60?+m[1]*60+ +m[2]:NaN};
+const one=(rows,code)=>{fail(rows.length===1,code);return rows[0]};
+const bySlot=(a,b)=>Number(a.day_of_week)-Number(b.day_of_week)||minutes(a.start_time)-minutes(b.start_time);
+const digest=async v=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(v))))).map(b=>b.toString(16).padStart(2,"0")).join("");
+export const generationErrors=new Set(["INVALID_SELECTION","TIMETABLE_MISSING","TIMETABLE_AMBIGUOUS","LESSON_MAP_MISSING","LESSON_MAP_AMBIGUOUS","MAP_REVIEW_REQUIRED","SOURCE_LINK_MISSING","SOURCE_NOT_INDEXED","RPT_SESSION_UNPROVEN","RPT_DATE_UNPROVEN","DSKP_UNPROVEN","TEXTBOOK_UNPROVEN","SOURCE_TASK_UNPROVEN","SOURCE_SCOPE_UNSUPPORTED","SOURCE_READ_FAILED","SOURCE_RESULT_TOO_LARGE","TEACHING_PREFERENCES_INVALID"]);
+export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>globalThis.fetch(...a)}){
+  fail(actor?.authorized&&actor.role==="admin"&&uuid(actor.id),"ADMIN_REQUIRED");
+  const token=request.headers.get("authorization");
+  const base=env.SUPABASE_URL;
+  fail(/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base)&&/^Bearer [A-Za-z0-9._-]{20,16000}$/.test(token??""),"SOURCE_READ_FAILED");
+  async function read(table,params,max=50){
+    const u=new URL(base+"/rest/v1/"+table);
+    for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);
+    u.searchParams.set("limit",String(max+1));
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+    try{
+      const r=await fetcher(u.toString(),{headers:{authorization:token,apikey:env.SUPABASE_ANON_KEY,accept:"application/json"},redirect:"manual",signal:controller.signal});
+      fail(r.ok,"SOURCE_READ_FAILED");
+      const raw=await r.text();fail(raw.length<=600000,"SOURCE_RESULT_TOO_LARGE");
+      const rows=JSON.parse(raw);fail(Array.isArray(rows)&&rows.length<=max,"SOURCE_RESULT_TOO_LARGE");
+      return rows;
+    }catch(e){throw Error(generationErrors.has(e.message)?e.message:"SOURCE_READ_FAILED")}finally{clearTimeout(timer)}
+  }
+  const own={teacher_id:"eq."+actor.id};
+  async function slots(date){
+    fail(dateKey(date),"INVALID_SELECTION");
+    const academicYear=+date.slice(0,4),day=new Date(date+"T00:00:00Z").getUTCDay()||7;
+    const rows=await read("timetable_entries",{...own,academic_year:"eq."+academicYear,select:"id,class_id,subject_id,day_of_week,start_time,end_time",order:"day_of_week,start_time"},250);
+    if(!rows.length)return [];
+    const subjectIds=[...new Set(rows.map(t=>t.subject_id))];
+    fail(subjectIds.every(uuid),"SOURCE_READ_FAILED");
+    const [classes,subjects]=await Promise.all([
+      read("classes",{...own,academic_year:"eq."+academicYear,select:"id,year,name"},100),
+      // Subject labels are reference metadata; a shared/admin-created subject may
+      // have a different owner. Fetch only IDs already linked by this user's timetable.
+      read("subjects",{id:"in.("+subjectIds.join(",")+")",select:"id,name"},250)
+    ]);
+    return rows.filter(t=>Number(t.day_of_week)===day).flatMap(t=>{
+      const c=classes.find(x=>x.id===t.class_id),s=subjects.find(x=>x.id===t.subject_id);
+      const weekly=rows.filter(x=>x.class_id===t.class_id&&x.subject_id===t.subject_id).sort(bySlot);
+      const duration=minutes(t.end_time)-minutes(t.start_time);
+      if(!c||!s||!Number.isInteger(+c.year)||!Number.isInteger(duration)||duration<5||duration>180||weekly.some((x,i)=>!Number.isFinite(minutes(x.start_time))||(i>0&&bySlot(weekly[i-1],x)===0)))return [];
+      return [{id:t.id,classId:c.id,classLabel:c.name,year:+c.year,subjectId:s.id,subjectLabel:s.name,duration,session:weekly.findIndex(x=>x.id===t.id)+1,weeklyCount:weekly.length,start:t.start_time,end:t.end_time}];
+    });
+  }
+  async function prepare({date,slotId,week,language,teachingPreferences}){
+    fail(dateKey(date)&&uuid(slotId)&&Number.isInteger(week)&&week>=1&&week<=53&&["ms","en"].includes(language),"INVALID_SELECTION");
+    const slot=one((await slots(date)).filter(t=>t.id===slotId),"TIMETABLE_MISSING");
+    const academicYear=+date.slice(0,4),year=slot.year,session=slot.session;
+    const maps=await read("lesson_maps",{...own,subject_id:"eq."+slot.subjectId,year:"eq."+year,academic_year:"eq."+academicYear,week_no:"eq."+week,session_no:"eq."+session,select:"id,title,sk,sp,objective,success_criteria,source_document_ids,source_evidence,source_activities,textbook_page_start,textbook_page_end,confidence_score,week_exact,sp_crosscheck,verification_status,updated_at"},4);
+    fail(maps.length>0,"LESSON_MAP_MISSING");
+    const m=one(maps,"LESSON_MAP_AMBIGUOUS"),e=m.source_evidence??{},meta=e.meta??{};
+    fail(m.verification_status==="verified"&&Number(m.confidence_score)>=95&&Number(m.confidence_score)<=100&&m.week_exact===true&&m.sp_crosscheck===true&&meta.session_exact===true&&meta.rpt_session_authoritative===true&&meta.week_source_complete===true&&meta.page_route_verified===true&&Number(meta.textbook_mapping_confidence)===100&&meta.session_inferred!==true&&!meta.revalidation_status&&meta.week_expected_sessions===slot.weeklyCount&&meta.week_source_complete_count===slot.weeklyCount,"MAP_REVIEW_REQUIRED");
+    const stable=meta.stable_session_id;
+    const sk=norm(m.sk),sp=norm(m.sp),title=norm(m.title);
+    const page=Number(m.textbook_page_start),pdf=Number(meta.textbook_pdf_page);
+    fail(/^[A-Za-z0-9-]{3,64}$/.test(stable??"")&&/\b\d+\.\d+$/.test(sk)&&/^\d+\.\d+$/.test(sk)&&/^\d+\.\d+\.\d+$/.test(sp)&&sp.startsWith(sk+".")&&meta.main_sp===sp&&Array.isArray(meta.rpt_sp_codes)&&meta.rpt_sp_codes.length===1&&meta.rpt_sp_codes[0]===sp&&Array.isArray(meta.dskp_codes_matched)&&meta.dskp_codes_matched.includes(sp)&&Array.isArray(meta.dskp_codes_missing)&&meta.dskp_codes_missing.length===0&&Number.isInteger(page)&&page>0&&Number(m.textbook_page_end??page)===page&&Number.isInteger(pdf)&&pdf>0&&Number(meta.textbook_printed_page)===page&&Array.isArray(meta.declared_bt_pages)&&meta.declared_bt_pages.length===1&&Number(meta.declared_bt_pages[0])===page&&title.length>=3&&title.length<=200,"SOURCE_SCOPE_UNSUPPORTED");
+    const ids=m.source_document_ids;
+    fail(Array.isArray(ids)&&ids.length>=3&&ids.length<=12&&ids.every(uuid),"SOURCE_LINK_MISSING");
+    const docs=await read("source_documents",{...own,id:"in.("+ids.join(",")+")",subject_id:"eq."+slot.subjectId,year:"eq."+year,academic_year:"eq."+academicYear,select:"id,source_type,extraction_status,updated_at"},12);
+    const doc=kind=>one(docs.filter(d=>d.source_type===kind),"SOURCE_LINK_MISSING");
+    const rpt=doc("rpt"),dskp=doc("dskp"),book=doc("textbook");
+    fail([rpt,dskp,book].every(d=>d.extraction_status==="indexed"&&typeof d.updated_at==="string"),"SOURCE_NOT_INDEXED");
+    // Parent documents were fetched through the authenticated owner's filters. Page reads
+    // are restricted to those exact IDs and to the relevant row/page, never a whole library.
+    const pageQuery=(d,filters,max)=>read("source_pages",{document_id:"eq."+d.id,select:"page_no,content",...filters},max);
+    const [rptRows,dskpRows,bookRows]=await Promise.all([
+      pageQuery(rpt,{content:"like.*"+stable+"*"},2),
+      pageQuery(dskp,{content:"like.*"+sp+"*"},40),
+      pageQuery(book,{page_no:"eq."+pdf},2)
+    ]);
+    const rt=one(rptRows,"RPT_SESSION_UNPROVEN").content;
+    const stableMarker=new RegExp("^"+esc(stable)+"(?=Sesi\\s|Lesson\\s|Session\\s|\\s|$)","m");
+    const rowStart=rt.search(stableMarker);
+    fail(rowStart>=0,"RPT_SESSION_UNPROVEN");
+    const preceding=rt.slice(0,rowStart);
+    const headers=[...preceding.matchAll(/^\s*(?:MINGGU|WEEK)\s+(\d{1,2})\s*$/gmi)];
+    const header=headers.at(-1);
+    fail(header&&+header[1]===week,"RPT_SESSION_UNPROVEN");
+    const group=preceding.slice(header.index).match(/(?:Kump(?:ulan)?|Group)\s*B\s*:\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\s*[-–]\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})/i);
+    const start=group&&rptDate(group[1]),end=group&&rptDate(group[2]);
+    fail(start&&end&&start<=date&&date<=end&&start.startsWith(String(academicYear))&&end.startsWith(String(academicYear))&&(Date.parse(end)-Date.parse(start))<=6*86400000,"RPT_DATE_UNPROVEN");
+    const after=rt.slice(rowStart+stable.length);
+    const rowEnd=after.search(/^(?:[A-Za-z0-9-]*M\d{1,2}-S\d{1,2}|[A-Za-z0-9-]*W\d{1,2}-S\d{1,2}|MINGGU\s+\d{1,2}|WEEK\s+\d{1,2})/mi);
+    const row=norm(stable+after.slice(0,rowEnd<0?1600:rowEnd));
+    fail(row.length<=2500&&!/pengesahan guru diperlukan|semakan guru diperlukan|teacher review required/i.test(row)&&new RegExp("^(?:Sesi|Session|Lesson)\\s*"+session+"(?!\\d)","i").test(after.trim())&&row.includes(title)&&codePattern(sk).test(row)&&codePattern(sp).test(row)&&new RegExp("(?:BT\\d*\\s*(?:m/s|ms|p\\.)?|Student.s Book\\s*p\\.)\\s*"+page+"(?!\\d)","i").test(row),"RPT_SESSION_UNPROVEN");
+    // Exact DSKP heading pair, not a mention in a performance-level table.
+    const dskpMatches=dskpRows.flatMap(p=>{
+      const t=norm(p.content),spMatch=codePattern(sp).exec(t);
+      if(!spMatch)return [];
+      const before=t.slice(0,spMatch.index),skMatches=[...before.matchAll(new RegExp(codePattern(sk).source,"g"))];const skMatch=skMatches.at(-1);
+      if(!skMatch||spMatch.index-skMatch.index>500)return [];
+      const after=t.slice(spMatch.index+sp.length);
+      const next=after.search(/(?<![\d.])\d+\.\d+\.\d+(?![\d.])/);
+      const block=t.slice(skMatch.index,spMatch.index+sp.length+(next<0?Math.min(after.length,450):next)).trim();
+      if(block.length<40||block.length>1000||!/[\p{L}]{3}/u.test(after))return [];
+      // Explicitly require the focus subcode when recorded.
+      if(meta.rpt_sp_focus&&!block.includes(norm(meta.rpt_sp_focus)))return [];
+      return [{page:p.page_no,block}];
+    });
+    const ds=one(dskpMatches,"DSKP_UNPROVEN");
+    const bookText=norm(one(bookRows,"TEXTBOOK_UNPROVEN").content);
+    fail(bookText.length>=30&&bookText.length<=4000&&bookText.includes(title)&&norm(e.textbook?.text).length>=30&&bookText.includes(norm(e.textbook.text)),"TEXTBOOK_UNPROVEN");
+    // Core task is a literal, complete sentence appearing in both RPT and textbook.
+    const action=norm(meta.rpt_activity).split(/(?<=[.!?])\s+/)[0];
+    fail(action.length>=24&&action.length<=350&&/[.!?]$/.test(action)&&row.includes(action)&&bookText.includes(action),"SOURCE_TASK_UNPROVEN");
+    const objective=norm(m.objective),criteria=norm(m.success_criteria);
+    fail(objective.length>=20&&criteria.length>=15&&objective.length<=450&&criteria.length<=450,"MAP_REVIEW_REQUIRED");
+    // No document identifiers, paths, names of accounts/classes, dates, or whole RPT/DSKP
+    // documents reach the external provider. Only verified curriculum excerpts, reviewed by teacher.
+    const common={verified:true,subjectId:"curriculum-subject",year,academicYear,week,session};
+    const scope={...common,classId:slot.classId,date,language,duration:slot.duration,teaching:true,scheduleMatched:true,mapVerified:true,exactSession:true,gate:{score:100,checks:[{ok:true,name:"Jadual & tarikh RPT"},{ok:true,name:"Sesi RPT tepat"},{ok:true,name:"SK/SP DSKP"},{ok:true,name:"Halaman & tugasan buku teks"},{ok:true,name:"Sumber berindeks lengkap"}]},curriculum:{title,sk,sp,objective,criteria,rptRef:"rpt",dskpRef:"dskp",textbookRefs:["bt"]},sources:[
+      {...common,id:"rpt",kind:"rpt",revision:"verified-rpt",excerpt:row},
+      {...common,id:"dskp",kind:"dskp",revision:"verified-dskp",excerpt:ds.block},
+      {...common,id:"bt",kind:"textbook",revision:"verified-textbook",page,excerpt:bookText}
+    ],coreTasks:[{id:"task-1",sourceId:"bt",text:action}],teachingPreferences};
+    // Verify every locked field with the same engine used after provider inference.
+    await createGroundedEngine().verifyScope(scope);
+    const fingerprint=await digest({scope,slotId,mapId:m.id,mapRevision:m.updated_at,docRevisions:[rpt,dskp,book].map(d=>[d.id,d.updated_at]),rptPage:rptRows[0].page_no,dsPage:ds.page,pdf});
+    return {scope,fingerprint,preview:{subject:slot.subjectLabel,year,week,session,date,duration:slot.duration,checks:scope.gate.checks,curriculum:scope.curriculum,sources:scope.sources.map(({kind,page,excerpt})=>({kind,page,excerpt})),coreTask:action}};
+  }
+  return {slots,prepare};
+}

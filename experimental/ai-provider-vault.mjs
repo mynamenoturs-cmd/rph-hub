@@ -29,7 +29,7 @@ const safeTestCodes=new Set([
 ]);
 const cleanTestError=e=>safeTestCodes.has(e?.message)?e.message:"QUALITY_OR_VALIDATION_FAILED";
 const cleanStage=e=>["NOT_ATTEMPTED","REQUEST_STARTED","RESPONSE_RECEIVED"].includes(e?.requestStage)?e.requestStage:undefined;
-export function createProviderVault({transaction,masterKey,approvedEndpoints=DEFAULT_ENDPOINTS,runTest,clock=Date.now,cryptoImpl=globalThis.crypto,namespace="rph-hub-pilot"}={}){
+export function createProviderVault({transaction,masterKey,approvedEndpoints=DEFAULT_ENDPOINTS,runTest,runGeneration,clock=Date.now,cryptoImpl=globalThis.crypto,namespace="rph-hub-pilot"}={}){
   fail(typeof transaction==="function"&&typeof runTest==="function"&&cryptoImpl?.subtle&&typeof masterKey==="string"&&/^[a-fA-F0-9]{64}$/.test(masterKey)&&validId(namespace),"VAULT_CONFIG_INVALID");
   fail(Array.isArray(approvedEndpoints)&&approvedEndpoints.length>0&&approvedEndpoints.every(e=>normalizeCustomEndpoint(e)===e),"VAULT_CONFIG_INVALID");
   const key=cryptoImpl.subtle.importKey("raw",hexToBytes(masterKey),"AES-GCM",false,["encrypt","decrypt"]);
@@ -53,6 +53,33 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
     catch{throw Error("VAULT_DECRYPT_FAILED")}
   }
   return {
+    // Internal binding only. Real generation requires a fresh server-resolved packet and
+    // one explicit confirmation; no automatic retry, fallback or production write.
+    async generate(actor,{scope,revision:expected,confirm}={}){
+      admin(actor);fail(confirm===true&&typeof runGeneration==="function","GENERATION_CONFIRM_REQUIRED");
+      const reserved=await transaction(async tx=>{
+        const s=await get(tx);revision(s,expected);
+        fail(s.primary&&eligible(find(s,s.primary)),"PRIMARY_PROVIDER_REQUIRED");
+        const p=find(s,s.primary),now=clock(),day=date(now);
+        const quota=await tx.get("pilot-generation-quota-v1")??{day:"",used:0,lastAttempt:0};
+        if(quota.day!==day){quota.day=day;quota.used=0}
+        fail(quota.used<3,"GENERATION_DAILY_LIMIT");
+        fail(!quota.lastAttempt||now-quota.lastAttempt>=60000,"GENERATION_COOLDOWN");
+        quota.used++;quota.lastAttempt=now;await tx.put("pilot-generation-quota-v1",quota);
+        return {p:structuredClone(p),revision:s.revision,used:quota.used};
+      });
+      let draft;
+      try{
+        const apiKey=await open(reserved.p);
+        draft=await runGeneration({scope,endpoint:reserved.p.endpoint,model:reserved.p.model,apiKey});
+        fail(draft?.status==="DRAFT_REVIEW_REQUIRED"&&!JSON.stringify(draft).includes(apiKey),"QUALITY_OR_VALIDATION_FAILED");
+      }catch(e){throw Error(cleanTestError(e))}
+      return transaction(async tx=>{
+        const s=await get(tx);
+        fail(s.revision===reserved.revision&&s.primary===reserved.p.id&&eligible(find(s,s.primary)),"REVISION_CONFLICT");
+        return {draft,used:reserved.used,limit:3,provider:{label:reserved.p.label,model:reserved.p.model}};
+      });
+    },
     async list(actor){admin(actor);return transaction(async tx=>view(await get(tx)))},
     async save(actor,input){
       admin(actor);

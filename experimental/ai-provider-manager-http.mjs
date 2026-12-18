@@ -67,7 +67,7 @@ export function createVaultAuthenticator({env,fetcher=(...args)=>globalThis.fetc
   };
 }
 const errors={ADMIN_REQUIRED:403,REVISION_CONFLICT:409,INVALID_PROVIDER:400,PROVIDER_NOT_FOUND:404,PROVIDER_LIMIT:409,AI_ENDPOINT_NOT_APPROVED:422,NEW_KEY_REQUIRED:422,TEST_REQUIRED:422,TEST_CONFIRM_REQUIRED:400,TEST_DAILY_LIMIT:429,TEST_COOLDOWN:429,VAULT_DECRYPT_FAILED:503,INVALID_BODY:400,BODY_TOO_LARGE:413};
-async function readBody(req){
+export async function readBody(req){
   if(!/^application\/json(?:;|$)/i.test(req.headers.get("content-type")??""))throw Error("INVALID_BODY");
   const reader=req.body?.getReader();if(!reader)throw Error("INVALID_BODY");
   let n=0;const chunks=[];while(true){const {value,done}=await reader.read();if(done)break;n+=value.byteLength;if(n>12000){await reader.cancel();throw Error("BODY_TOO_LARGE")}chunks.push(value)}

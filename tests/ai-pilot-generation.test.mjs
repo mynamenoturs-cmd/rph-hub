@@ -1,0 +1,96 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createPilotSourceResolver} from "../experimental/ai-pilot-source-resolver.mjs";
+import {createPilotGenerationHandler} from "../experimental/ai-pilot-generation-http.mjs";
+import {createProviderVault,DEFAULT_ENDPOINTS} from "../experimental/ai-provider-vault.mjs";
+import {createPilotGeneration} from "../experimental/ai-provider-vault-smoke.mjs";
+const id=n=>"00000000-0000-0000-0000-"+String(n).padStart(12,"0");
+const actor={id:id(1),authorized:true,role:"admin"};
+const origin="https://pilot.example.org", env={SUPABASE_URL:"https://example.supabase.co",SUPABASE_ANON_KEY:"public-test-key"};
+const token="Bearer synthetic.test.token.abc1234567890";
+const req=body=>new Request(origin+"/api/pilot/generation",{method:"POST",headers:{origin,authorization:token,"content-type":"application/json"},body:JSON.stringify(body)});
+const selection={date:"2027-01-18",slotId:id(2),week:3,language:"ms",teachingPreferences:{mode:"balanced",length:"compact",activities:["pak21","diff"]}};
+const action="Bimbing murid membina ayat berdasarkan frasa yang diberikan.";
+const book="8 Latihan frasa. "+action+" Susun Frasa Membina ayat dengan frasa nama dan frasa kerja. Contoh: Kucing itu tidur.";
+const fixture=()=>{
+ const rows={
+  timetable_entries:[{id:id(2),class_id:id(3),subject_id:id(4),day_of_week:1,start_time:"08:00:00",end_time:"08:30:00"}],
+  classes:[{id:id(3),name:"Test class — not external",year:2}],
+  subjects:[{id:id(4),name:"Bahasa Melayu"}],
+  lesson_maps:[{id:id(5),title:"Susun Frasa",sk:"5.3",sp:"5.3.1",objective:"Murid dapat membina dua ayat berpola frasa nama dan frasa kerja.",success_criteria:"Membina dua ayat yang betul.",source_document_ids:[id(6),id(7),id(8)],source_activities:action,source_evidence:{meta:{session_exact:true,rpt_session_authoritative:true,week_source_complete:true,page_route_verified:true,textbook_mapping_confidence:100,session_inferred:false,week_expected_sessions:1,week_source_complete_count:1,dskp_codes_matched:["5.3.1"],dskp_codes_missing:[],stable_session_id:"BM2-M03-S1",main_sp:"5.3.1",rpt_sp_codes:["5.3.1"],rpt_sp_focus:"(i) pola ayat",textbook_pdf_page:12,textbook_printed_page:8,declared_bt_pages:[8],rpt_activity:action},textbook:{text:book}},textbook_page_start:8,textbook_page_end:8,confidence_score:100,week_exact:true,sp_crosscheck:true,verification_status:"verified",updated_at:"2027-01-01"}],
+  source_documents:["rpt","dskp","textbook"].map((source_type,i)=>({id:id(6+i),source_type,updated_at:"2027-01-01",extraction_status:"indexed"})),
+  source_pages:{
+    [id(6)]:[{page_no:1,content:"MINGGU 3\n\nKump A: 17.01.2027-21.01.2027 | Kump B: 18.01.2027-22.01.2027\n\nBM2-M03-S1Sesi 1Pembelajaran Utama\n\n5.3 Memahami dan membina ayat mengikut konteks → 5.3.1 Memahami pola ayat\n\nSusun FrasaBT2 m/s 8\n\n"+action+"\n\nDisahkan silang BT\n\nBM2-M04-S1Sesi 1\nTajuk lain"}],
+    [id(7)]:[{page_no:52,content:"5.3 Memahami dan membina ayat mengikut konteks 5.3.1 Memahami, mengenal pasti dan menggunakan ayat mengikut konteks; (i) pola ayat (ii) ayat penyata 5.3.2 Menggunakan ayat dasar"}],
+    [id(8)]:[{page_no:12,content:book}]
+  }};
+ const calls=[];
+ const fetcher=async(url,opts)=>{
+  const u=new URL(url),table=u.pathname.split("/").at(-1);
+  assert.equal(u.origin,env.SUPABASE_URL);
+  assert.equal(opts.headers.authorization,token);
+  assert.equal(opts.redirect,"manual");
+  assert.equal(opts.method,undefined);
+  calls.push(table);
+  if(table!=="source_pages"){if(table==="subjects")assert.equal(u.searchParams.get("id"),"in.("+id(4)+")");else assert.equal(u.searchParams.get("teacher_id"),"eq."+actor.id);return Response.json(rows[table]??[])}
+  const doc=u.searchParams.get("document_id").slice(3);assert.ok([id(6),id(7),id(8)].includes(doc));return Response.json(rows.source_pages[doc]);
+ };
+ const resolver=createPilotSourceResolver({env,request:req({}),actor,fetcher});
+ return {rows,calls,fetcher,resolver};
+};
+test("valid exact source packet, actual dates, timetable ordinal, aliases, source-only",async()=>{
+ const f=fixture(),p=await f.resolver.prepare(selection);
+ assert.equal(p.scope.gate.score,100);assert.equal(p.scope.session,1);assert.equal(p.scope.duration,30);
+ assert.equal(p.scope.curriculum.sp,"5.3.1");assert.equal(p.scope.coreTasks[0].text,action);
+ assert.equal(p.preview.sources.length,3);assert.equal(p.fingerprint.length,64);
+ assert.ok(!JSON.stringify(p.scope.sources).includes(id(6)));
+ assert.ok(!JSON.stringify(p.scope).includes("Test class"));
+ assert.equal(p.fingerprint,(await f.resolver.prepare(selection)).fingerprint);
+});
+test("wrong week date, unverified source, OCR, wrong page, truncated activity, wrong DSKP, and missing links fail closed",async()=>{
+ const cases=[
+  [f=>{}, {...selection,date:"2027-01-25"},/RPT_DATE_UNPROVEN/],
+  [f=>f.rows.lesson_maps[0].source_evidence.meta.revalidation_status="calendar_source_review_required", selection,/MAP_REVIEW_REQUIRED/],
+  [f=>f.rows.source_documents[1].extraction_status="indexed_ocr_partial",selection,/SOURCE_NOT_INDEXED/],
+  [f=>f.rows.source_pages[id(8)][0].content="Different page and unrelated lesson.",selection,/TEXTBOOK_UNPROVEN/],
+  [f=>f.rows.lesson_maps[0].source_evidence.meta.rpt_activity="Bimbing murid membina ayat",selection,/SOURCE_TASK_UNPROVEN/],
+  [f=>f.rows.source_pages[id(7)][0].content="6.3 Memahami ayat 6.3.1 Standard lain",selection,/DSKP_UNPROVEN/],
+  [f=>f.rows.lesson_maps[0].source_document_ids=[id(6),id(7)],selection,/SOURCE_LINK_MISSING/],
+  [f=>f.rows.lesson_maps[0].source_evidence.meta.session_inferred=true,selection,/MAP_REVIEW_REQUIRED/],
+  [f=>f.rows.timetable_entries.push({...f.rows.timetable_entries[0],id:id(9)}),selection,/TIMETABLE_MISSING/]
+ ];
+ for(const [change,selected,error] of cases){const f=fixture();change(f);await assert.rejects(f.resolver.prepare(selected),error)}
+});
+test("generation HTTP re-resolves and rejects raw context, no confirmation, and stale source; preview costs no inference",async()=>{
+ const f=fixture();let calls=0;const provider={id:"p",label:"Pilot",model:"synthetic",endpoint:DEFAULT_ENDPOINTS[0],enabled:true,revision:1,test:{status:"PASS",configRevision:1}};
+ const vault={list:async()=>({revision:1,primary:"p",providers:[provider],approvedEndpoints:DEFAULT_ENDPOINTS}),generate:async(a,input)=>{calls++;assert.equal(input.scope.curriculum.sp,"5.3.1");return {draft:{status:"DRAFT_REVIEW_REQUIRED"}}}};
+ const h=createPilotGenerationHandler({env,vault,authenticate:async()=>actor,origin,fetcher:f.fetcher});
+ assert.equal((await h(new Request(origin+"/api/pilot/generation",{method:"POST"}))).status,403);
+ assert.equal((await h(req({action:"generate",...selection,confirm:true,scope:{fake:true}}))).status,422);
+ const preview=await (await h(req({action:"prepare",...selection}))).json();assert.ok(preview.fingerprint);assert.equal(calls,0);
+ const gen={action:"generate",...selection,confirm:true,revision:preview.revision,fingerprint:preview.fingerprint};
+ assert.equal((await h(req({...gen,confirm:false}))).status,422);
+ f.rows.lesson_maps[0].updated_at="2027-01-02";
+ assert.equal((await (await h(req(gen))).json()).error,"SOURCE_CHANGED");assert.equal(calls,0);
+ f.rows.lesson_maps[0].updated_at="2027-01-01";
+ assert.equal((await h(req(gen))).status,200);assert.equal(calls,1);
+});
+test("vault real generator uses selected tested primary only, quota separate, no fallback, no key exposed",async()=>{
+ const f=fixture(),{scope}=await f.resolver.prepare(selection);
+ const store=new Map();let now=Date.parse("2027-01-18T01:00:00Z"),calls=0;
+ const modelDraft={phases:[{name:"Set induksi",minutes:5,coreTaskIds:[],teacher:"Tunjukkan contoh frasa nama.",pupils:"Murid membaca contoh frasa.",assessment:"Respons lisan"},{name:"Bina ayat",minutes:20,coreTaskIds:["task-1"],teacher:"Modelkan frasa nama dan frasa kerja menggunakan contoh kucing itu tidur.",pupils:"Murid berpasangan membina dan membanding ayat berdasarkan frasa nama.",assessment:"Semak dua ayat murid."},{name:"Penutup",minutes:5,coreTaskIds:[],teacher:"Pilih dua contoh ayat.",pupils:"Murid jelaskan pola ayat.",assessment:"Tiket keluar"}],suggestions:[],differentiation:{support:"Susun kad frasa dengan bimbingan guru.",core:"Bina dua ayat menggunakan frasa diberi.",challenge:"Jelaskan peranan setiap frasa dalam ayat."},pbd:{method:"Pemerhatian",evidence:"Dua ayat bertulis murid.",criterion:scope.curriculum.criteria}};
+ const generator=createPilotGeneration({loadCatalog:async()=>({activate:()=>({ok:true,value:"Use source tasks."})}),approvedEndpoints:DEFAULT_ENDPOINTS,fetcher:async(url,opts)=>{
+  calls++;assert.equal(url,DEFAULT_ENDPOINTS[0]);assert.equal(opts.headers.authorization,"Bearer test-secret");const body=JSON.parse(opts.body),context=JSON.parse(body.messages[1].content);
+  assert.equal(body.model,"test-model");assert.equal(context.classId,undefined);assert.equal(context.date,undefined);assert.equal(context.sources[0].id,"rpt");assert.ok(!JSON.stringify(body).includes(actor.id));return Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify(modelDraft)}}]})
+ }});
+ const vault=createProviderVault({transaction:async fn=>fn({get:async k=>structuredClone(store.get(k)),put:async(k,v)=>store.set(k,structuredClone(v))}),masterKey:"ab".repeat(32),clock:()=>now,runTest:async()=>({status:"PASS_BOTH_GATES"}),runGeneration:generator});
+ let v=await vault.save(actor,{label:"Test",model:"test-model",endpoint:DEFAULT_ENDPOINTS[0],apiKey:"test-secret",revision:0}),p=v.providers[0].id;
+ await assert.rejects(vault.generate(actor,{scope,confirm:true,revision:v.revision}),/PRIMARY_PROVIDER_REQUIRED/);
+ v=await vault.test(actor,{id:p,confirm:true,revision:v.revision});v=await vault.setEnabled(actor,{id:p,enabled:true,revision:v.revision});v=await vault.select(actor,{primary:p,revision:v.revision});
+ for(let i=0;i<3;i++){
+  const result=await vault.generate(actor,{scope,confirm:true,revision:v.revision});assert.equal(result.draft.status,"DRAFT_REVIEW_REQUIRED");assert.equal(result.used,i+1);assert.ok(!JSON.stringify(result).includes("test-secret"));
+  if(i===0)await assert.rejects(vault.generate(actor,{scope,confirm:true,revision:v.revision}),/GENERATION_COOLDOWN/);
+  now+=60000;
+ }
+ await assert.rejects(vault.generate(actor,{scope,confirm:true,revision:v.revision}),/GENERATION_DAILY_LIMIT/);assert.equal(calls,3);assert.equal((await vault.list(actor)).used,1);
+});
