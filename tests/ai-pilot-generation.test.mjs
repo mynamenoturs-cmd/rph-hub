@@ -91,7 +91,7 @@ test("vault real generator uses selected tested primary only, quota separate, no
  for(let i=0;i<20;i++){
   const result=await vault.generate(actor,{scope,confirm:true,revision:v.revision});assert.equal(result.draft.status,"DRAFT_REVIEW_REQUIRED");assert.equal(result.used,i+1);assert.ok(!JSON.stringify(result).includes("test-secret"));
   if(i===0)await assert.rejects(vault.generate(actor,{scope,confirm:true,revision:v.revision}),/GENERATION_COOLDOWN/);
-  now+=60000;
+  now+=3000;
  }
  await assert.rejects(vault.generate(actor,{scope,confirm:true,revision:v.revision}),/GENERATION_DAILY_LIMIT/);assert.equal(calls,20);assert.equal((await vault.list(actor)).used,1);
 });
@@ -208,8 +208,7 @@ test("pilot review approval isolated per actor; optional suggestion has separate
  assert.equal(await v.getCurriculumApproval({...actor,id:id(999)},{id:approved.approvalId}),null);
  const review=await call({action:"prepare",...selection,approvalId:approved.approvalId});assert.equal(review.preview.reviewedInPilot,true);
  const gen={action:"generate",...selection,approvalId:approved.approvalId,fingerprint:review.fingerprint,revision:review.revision,confirm:true};
- assert.equal((await call(gen)).error,"GENERATION_COOLDOWN");assert.equal(generations,0);
- now+=60000;const draft=await call(gen);assert.equal(draft.used,1);assert.equal(draft.quota.global.curriculum.used,1);assert.equal(generations,1);
+ const draft=await call(gen);assert.equal(draft.used,1);assert.equal(draft.quota.global.curriculum.used,1);assert.equal(generations,1);
  f.rows.lesson_maps[0].updated_at="2027-01-02";
  assert.equal((await call(gen)).error,"SOURCE_CHANGED");assert.equal(generations,1);
  now+=31*86400000;assert.equal(await v.getCurriculumApproval(actor,{id:approved.approvalId}),null);

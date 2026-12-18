@@ -139,3 +139,54 @@ test("missing map UI exposes explicit source mapping and carries selected purpos
   assert.ok(byText(root,"h3","Accuracy Gate · lulus"));assert.deepEqual(actions,["slots","match","prepare","mappingOptions","inspectMap","approveMap","prepare"]);
  }finally{globalThis.document=previousDocument;globalThis.fetch=previousFetch}
 });
+
+test("request manager retains verified source after provider failure and requires fresh consent for fallback",async()=>{
+ const previousDocument=globalThis.document,previousFetch=globalThis.fetch;
+ globalThis.document={createElement:t=>new StubElement(t),createTextNode:t=>Object.assign(new StubElement("#text"),{textContent:t})};
+ const root=new StubElement("div"),actions=[];
+ const provider={id:"a",label:"Utama",model:"test",endpoint:"https://fictional.example",role:"primary"},fallback={id:"b",label:"Sandaran",model:"test2",endpoint:"https://fictional2.example",role:"fallback"};
+ const quota={requestBusy:false,serverTime:new Date().toISOString(),draftCooldownUntil:null,cooldownUntil:null,providers:[{id:"a",available:{draft:1}},{id:"b",available:{draft:1}}]};
+ const preview={subject:"Bahasa Melayu",year:2,week:3,session:1,duration:30,rptRange:{start:"2027-01-18",end:"2027-01-22"},curriculum,coreTask:task.text,checks:[{name:"Sumber disahkan"}],sources:[{kind:"textbook",page:8,excerpt:task.text}]};
+ globalThis.fetch=async(url,opts)=>{
+  const b=JSON.parse(opts.body);actions.push(b.action);
+  if(b.action==="slots")return Response.json({slots:[{id:"slot",subjectLabel:"BM",classLabel:"2 Sapphire",duration:30,session:1}]});
+  if(b.action==="match")return Response.json({match:{week:3,start:"2027-01-18",end:"2027-01-22",session:1}});
+  if(b.action==="prepare")return Response.json({preview,provider,providers:[provider,fallback],quota,fingerprint:"a".repeat(64),revision:1});
+  if(b.action==="requestStatus")return Response.json({revision:1,provider,providers:[provider,fallback],quota});
+  if(b.action==="generate"){assert.equal(b.confirm,true);if(b.providerId==="a")return Response.json({error:"AI_RATE_LIMITED"},{status:429});assert.equal(b.providerId,"b");return Response.json({draft:d,provider:fallback,quota,used:2,limit:20})}
+  throw Error("unhandled");
+ };
+ try{
+  mountGeneration(root,{getAccessToken:async()=>"fake",isCurrent:()=>true});
+  all(root).find(e=>e.attrs.type==="date").value="2027-01-18";await byText(root,"button","Semak jadual").onclick();await byText(root,"button","Semak ketepatan sumber").onclick();
+  const consent=all(root).find(e=>e.tagName==="label"&&e.children.some(c=>c.textContent.startsWith("Saya telah menyemak"))).children[0],go=byText(root,"button","Jana draf RPH");
+  consent.checked=true;consent.onchange();await go.onclick();
+  assert.equal(go.disabled,false);assert.ok(byText(root,"h3","Accuracy Gate · lulus"));assert.ok(all(root).some(n=>n.textContent.includes("AI_RATE_LIMITED")));
+  const select=byText(root,"label","Provider untuk permintaan ini").children[0];select.value="b";select.onchange();assert.equal(consent.checked,false);assert.equal(go.disabled,true);
+  await go.onclick();assert.equal(actions.filter(a=>a==="generate").length,1);
+  consent.checked=true;consent.onchange();await go.onclick();
+  assert.ok(byText(root,"h3","Draf RPH — perlu semakan guru"));assert.deepEqual(actions,["slots","match","prepare","generate","requestStatus","generate"]);
+ }finally{globalThis.document=previousDocument;globalThis.fetch=previousFetch}
+});
+
+test("countdown automatically enables generation without another source check or AI request",async()=>{
+ const previousDocument=globalThis.document,previousFetch=globalThis.fetch,oldNow=Date.now,oldSet=globalThis.setTimeout,oldClear=globalThis.clearTimeout;
+ let now=Date.parse("2027-01-18T01:00:00Z"),timer,actions=[];
+ Date.now=()=>now;globalThis.setTimeout=fn=>{timer=fn;return 1};globalThis.clearTimeout=()=>{timer=null};
+ globalThis.document={createElement:t=>new StubElement(t),createTextNode:t=>Object.assign(new StubElement("#text"),{textContent:t})};
+ const root=new StubElement("div"),provider={id:"a",label:"Test",model:"test",endpoint:"https://fictional.example"},quota={requestBusy:false,serverTime:new Date(now).toISOString(),draftCooldownUntil:new Date(now+3000).toISOString(),providers:[{id:"a",available:{draft:2}}]};
+ globalThis.fetch=async(url,opts)=>{
+  const b=JSON.parse(opts.body);actions.push(b.action);
+  if(b.action==="slots")return Response.json({slots:[{id:"slot",subjectLabel:"BM",classLabel:"2 Sapphire",duration:30,session:1}]});
+  if(b.action==="match")return Response.json({match:{week:3,start:"2027-01-18",end:"2027-01-22",session:1}});
+  if(b.action==="prepare")return Response.json({preview:{subject:"Bahasa Melayu",year:2,week:3,session:1,duration:30,rptRange:{start:"2027-01-18",end:"2027-01-22"},curriculum,coreTask:task.text,checks:[{name:"Sumber disahkan"}],sources:[{kind:"textbook",page:8,excerpt:task.text}]},provider,quota,fingerprint:"a".repeat(64),revision:1});
+  throw Error("no automatic generation");
+ };
+ try{
+  mountGeneration(root,{getAccessToken:async()=>"fake",isCurrent:()=>true});
+  await byText(root,"button","Semak jadual").onclick();await byText(root,"button","Semak ketepatan sumber").onclick();
+  const consent=all(root).find(e=>e.tagName==="label"&&e.children.some(c=>c.textContent.startsWith("Saya telah menyemak"))).children[0],go=byText(root,"button","Jana draf RPH");
+  consent.checked=true;consent.onchange();assert.equal(go.disabled,true);assert.ok(all(root).some(n=>n.textContent==="Tunggu 3 saat."));
+  now+=3000;timer();assert.equal(go.disabled,false);assert.deepEqual(actions,["slots","match","prepare"]);
+ }finally{Date.now=oldNow;globalThis.setTimeout=oldSet;globalThis.clearTimeout=oldClear;globalThis.document=previousDocument;globalThis.fetch=previousFetch}
+});

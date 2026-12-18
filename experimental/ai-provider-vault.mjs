@@ -16,6 +16,9 @@ const hexToBytes=v=>Uint8Array.from(v.match(/../g),x=>parseInt(x,16));
 const stateKey="provider-vault-v1";
 const blank=()=>({revision:0,providers:[],primary:null,fallback:null,day:"",used:0,lastAttempt:0});
 export const TEST_LIMIT=5;
+export const INFERENCE_COOLDOWN_MS=3000;
+// Provider transport aborts at 90s; allow extra recovery time for Worker interruption.
+const INFERENCE_LEASE_MS=180000;
 export const DEFAULT_DAILY_LIMITS=Object.freeze({draft:20,curriculum:5});
 export const MAX_DAILY_LIMITS=Object.freeze({draft:50,curriculum:20});
 const quotaKey="pilot-generation-quota-v2",legacyQuotaKey="pilot-generation-quota-v1";
@@ -45,7 +48,7 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
   // old record has no purpose/provider attribution; charge it to the global draft pool.
   async function readQuota(tx,now){
     const day=date(now),old=await tx.get(quotaKey);
-    if(old)return old.day===day?old:{day,counts:emptyCounts(),providers:{},legacyDrafts:0,lastAttempt:old.lastAttempt??0};
+    if(old)return old.day===day?old:{day,counts:emptyCounts(),providers:{},legacyDrafts:0,lastAttempt:old.lastAttempt??0,lastPurpose:old.lastPurpose,request:old.request};
     const legacy=await tx.get(legacyQuotaKey),legacyDrafts=legacy?.day===day?legacy.used:0;
     return {day,counts:{draft:legacyDrafts,curriculum:0},providers:{},legacyDrafts,lastAttempt:legacy?.lastAttempt??0};
   }
@@ -53,7 +56,7 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
     const limits=s.dailyLimits??DEFAULT_DAILY_LIMITS;
     const stats=(counts,cap)=>Object.fromEntries(["draft","curriculum"].map(k=>[k,{used:counts[k],limit:cap[k],remaining:Math.max(0,cap[k]-counts[k])}]));
     const resetAt=new Date(Date.parse(q.day+"T00:00:00+08:00")+86400000).toISOString();
-    return {day:q.day,resetAt,serverTime:new Date(now).toISOString(),cooldownUntil:q.lastAttempt?new Date(q.lastAttempt+60000).toISOString():null,legacyDrafts:q.legacyDrafts,
+    return {day:q.day,resetAt,serverTime:new Date(now).toISOString(),cooldownUntil:q.lastAttempt?new Date(q.lastAttempt+INFERENCE_COOLDOWN_MS).toISOString():null,draftCooldownUntil:q.lastPurpose==="curriculum"?null:q.lastAttempt?new Date(q.lastAttempt+INFERENCE_COOLDOWN_MS).toISOString():null,requestBusy:!!(q.request&&q.request.expiresAt>now),busyUntil:q.request&&q.request.expiresAt>now?new Date(q.request.expiresAt).toISOString():null,legacyDrafts:q.legacyDrafts,
       global:stats(q.counts,limits),maxLimits:{...MAX_DAILY_LIMITS},
       providers:s.providers.map(p=>{const configured=p.dailyLimits??null,own=configured??limits,counts=q.providers[p.id]??emptyCounts(),usage=stats(counts,own);return {id:p.id,label:p.label,model:p.model,configured,usage,available:Object.fromEntries(["draft","curriculum"].map(k=>[k,Math.min(usage[k].remaining,Math.max(0,limits[k]-q.counts[k]))]))}})};
   }
@@ -73,33 +76,44 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
     try{return dec.decode(await cryptoImpl.subtle.decrypt({name:"AES-GCM",iv:hexToBytes(p.secret.iv),additionalData:aad(p),tagLength:128},await key,hexToBytes(p.secret.ciphertext)))}
     catch{throw Error("VAULT_DECRYPT_FAILED")}
   }
-  // Separate shared daily pools plus per-provider limits. One common cooldown; no
-  // automatic retry, fallback or accidental extra requests. Manual review consumes no quota.
-  async function inference(actor,{scope,revision:expected,confirm}={},purpose){
+  // Separate daily pools, one durable inference lease, explicit selected primary or fallback.
+  // No automatic retry, fallback or extra requests; manual review consumes no quota.
+  async function inference(actor,{scope,revision:expected,confirm,providerId}={},purpose){
     admin(actor);
     const runner=purpose==="curriculum"?runCurriculumSuggestion:runGeneration;
     fail(confirm===true&&typeof runner==="function","GENERATION_CONFIRM_REQUIRED");
     const reserved=await transaction(async tx=>{
       const s=await get(tx);revision(s,expected);
       fail(s.primary&&eligible(find(s,s.primary)),"PRIMARY_PROVIDER_REQUIRED");
-      const p=find(s,s.primary),now=clock(),quota=await readQuota(tx,now);
+      fail(providerId===undefined||validId(providerId)&&[s.primary,s.fallback].includes(providerId),"GENERATION_PROVIDER_NOT_SELECTED");
+      const p=find(s,providerId??s.primary),now=clock(),quota=await readQuota(tx,now);
+      fail(eligible(p),"GENERATION_PROVIDER_NOT_SELECTED");
       const limits=s.dailyLimits??DEFAULT_DAILY_LIMITS,own=p.dailyLimits??limits,counts=quota.providers[p.id]??emptyCounts();
       fail(quota.counts[purpose]<limits[purpose],purpose==="curriculum"?"CURRICULUM_DAILY_LIMIT":"GENERATION_DAILY_LIMIT");
       fail(counts[purpose]<own[purpose],purpose==="curriculum"?"CURRICULUM_PROVIDER_LIMIT":"GENERATION_PROVIDER_LIMIT");
-      fail(!quota.lastAttempt||now-quota.lastAttempt>=60000,"GENERATION_COOLDOWN");
-      quota.counts[purpose]++;counts[purpose]++;quota.providers[p.id]=counts;quota.lastAttempt=now;await tx.put(quotaKey,quota);
-      return {p:structuredClone(p),revision:s.revision,used:quota.counts[purpose],limit:limits[purpose]};
+      fail(!quota.request||quota.request.expiresAt<=now,"GENERATION_BUSY");
+      fail(!quota.lastAttempt||now-quota.lastAttempt>=INFERENCE_COOLDOWN_MS||(quota.lastPurpose==="curriculum"&&purpose==="draft"),"GENERATION_COOLDOWN");
+      const attempt=cryptoImpl.randomUUID();
+      quota.counts[purpose]++;counts[purpose]++;quota.providers[p.id]=counts;quota.lastAttempt=now;quota.lastPurpose=purpose;quota.request={attempt,expiresAt:now+INFERENCE_LEASE_MS};await tx.put(quotaKey,quota);
+      return {attempt,p:structuredClone(p),revision:s.revision,used:quota.counts[purpose],limit:limits[purpose]};
     });
-    let result;
+    let result,owned=false;
     try{
       const apiKey=await open(reserved.p);
       result=await runner({scope,endpoint:reserved.p.endpoint,model:reserved.p.model,apiKey});
       fail((purpose==="curriculum"?result?.status==="CURRICULUM_SUGGESTION_REVIEW_REQUIRED":result?.status==="DRAFT_REVIEW_REQUIRED")&&!JSON.stringify(result).includes(apiKey),"QUALITY_OR_VALIDATION_FAILED");
     }catch(e){throw Error(cleanTestError(e))}
+    finally{
+      // Release only our reservation, including failure and interrupted response paths.
+      // A later reservation after lease expiry must never be released by an old request.
+      owned=await transaction(async tx=>{const q=await readQuota(tx,clock());if(q.request?.attempt!==reserved.attempt)return false;const valid=q.request.expiresAt>clock();delete q.request;await tx.put(quotaKey,q);return valid});
+    }
     return transaction(async tx=>{
       const s=await get(tx);
-      fail(s.revision===reserved.revision&&s.primary===reserved.p.id&&eligible(find(s,s.primary)),"REVISION_CONFLICT");
-      return {...(purpose==="curriculum"?{suggestion:{objective:result.objective,criteria:result.criteria}}:{draft:result}),used:reserved.used,limit:reserved.limit,quota:quotaView(s,await readQuota(tx,clock()),clock()),provider:{label:reserved.p.label,model:reserved.p.model}};
+      fail(owned,"GENERATION_LEASE_EXPIRED");
+      fail(s.revision===reserved.revision&&[s.primary,s.fallback].includes(reserved.p.id)&&eligible(find(s,reserved.p.id)),"REVISION_CONFLICT");
+      const now=clock();
+      return {...(purpose==="curriculum"?{suggestion:{objective:result.objective,criteria:result.criteria}}:{draft:result}),used:reserved.used,limit:reserved.limit,quota:quotaView(s,await readQuota(tx,now),now),provider:{id:reserved.p.id,label:reserved.p.label,model:reserved.p.model}};
     });
   }
   const reviewKey=actor=>"pilot-curriculum-review-v1:"+actor.id;

@@ -283,9 +283,8 @@ test("quota migration preserves attempts, independent pools and Malaysia midnigh
  s=await v.test(admin,{id,confirm:true,revision:s.revision});s=await v.setEnabled(admin,{id,enabled:true,revision:s.revision});s=await v.select(admin,{primary:id,revision:s.revision});
  const args={scope:{},revision:s.revision,confirm:true};
  let r=await v.suggestCurriculum(admin,args);assert.equal(r.used,1);assert.equal(r.limit,5);assert.equal(r.quota.global.draft.used,3);
- await assert.rejects(v.generate(admin,args),/GENERATION_COOLDOWN/);f.advance();
  r=await v.generate(admin,args);assert.equal(r.used,4);assert.equal(r.limit,20);assert.equal(r.quota.providers[0].usage.draft.used,1);
- f.advance(59*60000);s=await v.list(admin);assert.equal(s.quota.global.draft.used,0);assert.equal(s.quota.global.curriculum.used,0);assert.equal(s.quota.legacyDrafts,0);assert.equal(s.quota.resetAt,"2027-01-02T16:00:00.000Z");
+ f.advance(60*60000);s=await v.list(admin);assert.equal(s.quota.global.draft.used,0);assert.equal(s.quota.global.curriculum.used,0);assert.equal(s.quota.legacyDrafts,0);assert.equal(s.quota.resetAt,"2027-01-02T16:00:00.000Z");
  r=await v.generate(admin,args);assert.equal(r.used,1);
 });
 test("quota policies bounded, provider-specific, atomic and not reset by changing provider",async()=>{
@@ -317,4 +316,40 @@ test("quota write API validates admin, origin and exact inputs",async()=>{
  assert.equal((await post({...input,reset:true})).status,400);
  assert.equal((await post({...input,draftLimit:null})).status,400);
  const r=await post(input);assert.equal(r.status,200);assert.equal((await r.json()).quota.global.draft.limit,20);
+});
+
+test("smart request manager blocks concurrent inference, releases on completion/failure and applies 3 second start spacing",async()=>{
+ let begin,end;const started=new Promise(r=>begin=r),wait=new Promise(r=>end=r);let hits=0;
+ const f=fixture(undefined,DEFAULT_ENDPOINTS,{runGeneration:async()=>{hits++;if(hits===1){begin();await wait}if(hits===2)throw Error("AI_RATE_LIMITED");return {status:"DRAFT_REVIEW_REQUIRED"}},runCurriculumSuggestion:async()=>({status:"CURRICULUM_SUGGESTION_REVIEW_REQUIRED",objective:"objective",criteria:"criteria"})}),v=f.vault;
+ let s=await add(v),id=s.providers[0].id;s=await v.test(admin,{id,confirm:true,revision:s.revision});s=await v.setEnabled(admin,{id,enabled:true,revision:s.revision});s=await v.select(admin,{primary:id,revision:s.revision});
+ const args={scope:{},revision:s.revision,confirm:true};
+ const first=v.generate(admin,args);await started;f.advance(3000);
+ assert.equal((await v.list(admin)).quota.requestBusy,true);
+ await assert.rejects(v.suggestCurriculum(admin,args),/GENERATION_BUSY/);assert.equal((await v.list(admin)).quota.global.curriculum.used,0);
+ end();await first;assert.equal((await v.list(admin)).quota.requestBusy,false);
+ await assert.rejects(v.generate(admin,args),/AI_RATE_LIMITED/);assert.equal((await v.list(admin)).quota.requestBusy,false);
+ await assert.rejects(v.generate(admin,args),/GENERATION_COOLDOWN/);f.advance(2999);await assert.rejects(v.generate(admin,args),/GENERATION_COOLDOWN/);f.advance(1);
+ await v.suggestCurriculum(admin,args);const immediate=await v.generate(admin,args);assert.equal(immediate.used,3);assert.equal(immediate.quota.global.curriculum.used,1);assert.equal(hits,3);
+});
+test("explicit tested fallback is per request, quota is charged to actual provider, no automatic failover",async()=>{
+ const endpoints=[];const f=fixture(undefined,DEFAULT_ENDPOINTS,{runGeneration:async({endpoint})=>{endpoints.push(endpoint);if(endpoint===DEFAULT_ENDPOINTS[0])throw Error("AI_RATE_LIMITED");return {status:"DRAFT_REVIEW_REQUIRED"}}}),v=f.vault;
+ let s=await add(v),a=s.providers[0].id;s=await add(v,s.revision,{endpoint:DEFAULT_ENDPOINTS[1],label:"Sandaran"});const b=s.providers[1].id;
+ for(const id of [a,b]){s=await v.test(admin,{id,confirm:true,revision:s.revision});f.advance();s=await v.setEnabled(admin,{id,enabled:true,revision:s.revision})}
+ s=await v.select(admin,{primary:a,fallback:b,revision:s.revision});const args={scope:{},confirm:true,revision:s.revision};
+ await assert.rejects(v.generate(admin,{...args,providerId:"not-selected"}),/GENERATION_PROVIDER_NOT_SELECTED/);assert.equal(endpoints.length,0);
+ await assert.rejects(v.generate(admin,args),/AI_RATE_LIMITED/);assert.deepEqual(endpoints,[DEFAULT_ENDPOINTS[0]]);
+ f.advance(3000);const r=await v.generate(admin,{...args,providerId:b});
+ assert.equal(r.provider.id,b);assert.equal(r.quota.global.draft.used,2);assert.equal(r.quota.providers[0].usage.draft.used,1);assert.equal(r.quota.providers[1].usage.draft.used,1);assert.equal((await v.list(admin)).primary,a);
+});
+test("lease survives Malaysia midnight; stale completion cannot clear a successor lease",async()=>{
+ let unblockStart,unblockEnd,secondStart,secondEnd;
+ const started=new Promise(r=>unblockStart=r),wait=new Promise(r=>unblockEnd=r),start2=new Promise(r=>secondStart=r),wait2=new Promise(r=>secondEnd=r);let hits=0;
+ const f=fixture(undefined,DEFAULT_ENDPOINTS,{runGeneration:async()=>{if(++hits===1){unblockStart();await wait}else{secondStart();await wait2}return {status:"DRAFT_REVIEW_REQUIRED"}}}),v=f.vault;
+ let s=await add(v),id=s.providers[0].id;s=await v.test(admin,{id,confirm:true,revision:s.revision});s=await v.setEnabled(admin,{id,enabled:true,revision:s.revision});s=await v.select(admin,{primary:id,revision:s.revision});
+ f.advance(59*60000+59000);const args={scope:{},revision:s.revision,confirm:true};
+ const first=v.generate(admin,args);const failed=assert.rejects(first,/GENERATION_LEASE_EXPIRED/);await started;
+ f.advance(2000);assert.equal((await v.list(admin)).quota.requestBusy,true);assert.equal((await v.list(admin)).quota.global.draft.used,0);
+ await assert.rejects(v.generate(admin,args),/GENERATION_BUSY/);
+ f.advance(180000);const second=v.generate(admin,args);await start2;unblockEnd();await failed;assert.equal((await v.list(admin)).quota.requestBusy,true);
+ secondEnd();await second;assert.equal((await v.list(admin)).quota.requestBusy,false);
 });

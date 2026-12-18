@@ -26,7 +26,7 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
   let providerUsage=[];
   const refreshSummary=q=>{
     if(!q||!quotaSummary)return;
-    quotaSummary.textContent=quotaText(q)+" Reset: "+new Date(q.resetAt).toLocaleString("ms-MY",{timeZone:"Asia/Kuala_Lumpur",dateStyle:"medium",timeStyle:"short"})+" (MYT)."+(Date.parse(q.cooldownUntil)>Date.parse(q.serverTime)?" Jeda sehingga "+new Date(q.cooldownUntil).toLocaleTimeString("ms-MY",{timeZone:"Asia/Kuala_Lumpur",hour:"2-digit",minute:"2-digit",second:"2-digit"})+".":"")+(q.legacyDrafts?" "+q.legacyDrafts+" percubaan daripada kuota lama dikira dalam RPH.":"");
+    quotaSummary.textContent=quotaText(q)+" Reset: "+new Date(q.resetAt).toLocaleString("ms-MY",{timeZone:"Asia/Kuala_Lumpur",dateStyle:"medium",timeStyle:"short"})+" (MYT)."+(Date.parse(q.cooldownUntil)>Date.parse(q.serverTime)?" Jeda sehingga "+new Date(q.cooldownUntil).toLocaleTimeString("ms-MY",{timeZone:"Asia/Kuala_Lumpur",hour:"2-digit",minute:"2-digit",second:"2-digit"})+".":"")+(q.requestBusy?" AI sedang memproses.":"")+(q.legacyDrafts?" "+q.legacyDrafts+" percubaan daripada kuota lama dikira dalam RPH.":"");
     for(const {id,node} of providerUsage){const p=q.providers.find(p=>p.id===id);if(p)node.textContent="Baki efektif: "+p.available.draft+" RPH · "+p.available.curriculum+" cadangan. Digunakan: "+p.usage.draft.used+"/"+p.usage.draft.limit+" RPH, "+p.usage.curriculum.used+"/"+p.usage.curriculum.limit+" cadangan."}
   };
   async function refreshUsage(){
@@ -51,7 +51,7 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
       add(box,"h3","AI Usage & Quota Manager");quotaSummary=add(box,"p");quotaSummary.setAttribute("aria-live","polite");
       btn(box,"Muat semula kuota",refreshUsage).className="secondary";
       const settings=add(box,"details");add(settings,"summary","Laraskan had harian");
-      add(settings,"p","Had keseluruhan pilot dan had setiap provider. 0 menghentikan kategori tersebut. Percubaan gagal juga dikira; jeda 60 saat dikongsi. Ini bukan had bil provider.").className="muted";
+      add(settings,"p","Had keseluruhan pilot dan had setiap provider. 0 menghentikan kategori tersebut. Percubaan gagal juga dikira; satu permintaan AI pada satu masa; jeda 3 saat (cadangan → RPH boleh terus selepas respons). Ini bukan had bil provider.").className="muted";
       const number=(parent,caption,value,max)=>{const l=add(parent,"label",caption),i=add(l,"input");i.type="number";i.min="0";i.max=String(max);i.step="1";i.required=true;i.value=String(value);return i};
       function quotaForm(parent,id,limits,configured){
         const form=add(parent,"form");form.className="quota-form";

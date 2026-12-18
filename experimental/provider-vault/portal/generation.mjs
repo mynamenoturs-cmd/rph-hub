@@ -41,7 +41,10 @@ const errorLabels={
   CURRICULUM_DAILY_LIMIT:"Had harian cadangan objektif telah dicapai. Isi manual atau semak AI Usage & Quota Manager.",
   GENERATION_PROVIDER_LIMIT:"Had penjanaan RPH provider utama telah dicapai.",
   CURRICULUM_PROVIDER_LIMIT:"Had cadangan objektif provider utama telah dicapai. Isi secara manual.",
-  GENERATION_COOLDOWN:"Tunggu sekurang-kurangnya 60 saat sebelum penjanaan seterusnya.",
+  GENERATION_COOLDOWN:"Jeda pendek sebelum penjanaan seterusnya.",
+  GENERATION_BUSY:"AI sedang memproses permintaan lain. Tunggu sehingga selesai.",
+  GENERATION_LEASE_EXPIRED:"Permintaan telah tamat tempoh. Semak baki kuota sebelum cuba lagi.",
+  GENERATION_PROVIDER_NOT_SELECTED:"Provider tidak lagi tersedia. Semak tetapan dan sumber semula.",
   ADMIN_REQUIRED:"Sesi pentadbir tamat. Sila log masuk semula.",
   AI_RATE_LIMITED:"Kuota provider dicapai.",AI_PROVIDER_AUTH_FAILED:"Sambungan provider ditolak. Semak tetapan provider.",
   GENERATION_FAILED:"Penjanaan tidak berjaya. Tiada RPH disimpan."
@@ -66,12 +69,13 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
   prefs.append(el("p","PdP terbeza sentiasa disertakan.",{class:"muted"}));
   const prepare=el("button","Semak ketepatan sumber",{type:"button"}),status=el("p","Pilih tarikh pengajaran dahulu.",{"aria-live":"polite"}),preview=el("div"),draft=el("div");
  /***** no data persists in local storage *****/
-  let verified=null,busy=false;
+  let verified=null,busy=false,requestTimer=null,panelVersion=0,requestUpdate=null;
   const active=()=>isCurrent()&&root.isConnected;
   const validWeek=()=>Number.isInteger(+week.value)&&+week.value>=1&&+week.value<=53;
-  const setBusy=b=>{busy=b;for(const input of [date,slot,week,language,style,length,pak,game,hands,loadSlots,prepare])input.disabled=b;prepare.disabled=b||!slot.value||!validWeek()};
+  const setBusy=b=>{busy=b;for(const input of [date,slot,week,language,style,length,pak,game,hands,loadSlots,prepare])input.disabled=b;prepare.disabled=b||!slot.value||!validWeek();requestUpdate?.()};
   const say=msg=>{if(active())status.textContent=msg};
-  const clear=()=>{verified=null;preview.replaceChildren();draft.replaceChildren()};
+  const stopRequestTimer=()=>{if(requestTimer!==null)clearTimeout(requestTimer);requestTimer=null;requestUpdate=null;panelVersion++};
+  const clear=()=>{stopRequestTimer();verified=null;preview.replaceChildren();draft.replaceChildren()};
   const selection=()=>({date:date.value,slotId:slot.value,week:Number(week.value),language:language.value,teachingPreferences:{mode:style.value,length:length.value,activities:[...(pak.checked?["pak21"]:[]),...(game.checked?["game"]:[]),...(hands.checked?["hands"]:[]),"diff"]}});
   async function call(body){
     const token=await getAccessToken();
@@ -231,8 +235,42 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
       try{await navigator.clipboard.writeText(text);say("Draf disalin.")}
       catch{const t=el("textarea",null,{readonly:"",rows:"8","aria-label":"Salin draf"});t.value=text;actions.append(t);t.focus();t.select();say("Pilih dan salin teks draf secara manual.")}
     };
+    if(result.provider)draft.append(el("p","Dijana melalui "+result.provider.label+" · "+result.provider.model,{class:"muted"}));
     draft.append(content,editor,el("p","Percubaan penjanaan hari ini: "+result.used+" / "+result.limit+". Suntingan manual tidak menggunakan kuota AI. Draf pilot sahaja; tidak disimpan atau dihantar ke Classroom.",{class:"notice"}));
   };
+  // Server is the authority. The timer only updates the UI; no automatic inference.
+  function requestControls(out,purpose,consent,button,container){
+    stopRequestTimer();const version=panelVersion;
+    const choices=out.providers?.length?out.providers:(out.provider?[out.provider]:[]);
+    let selected=choices.find(p=>p.role==="primary")??choices[0],snapshot=out.quota,received=Date.now(),invalid=false,finished=false,polling=false;
+    const selector=choices.length>1?makeSelect(choices.map(p=>[p.id,p.label+" · "+p.model+(p.role==="fallback"?" (Sandaran)":" (Utama)")])):null;
+    if(selector)selector.value=selected?.id??"";
+    const summary=el("p","",{class:"muted"}),wait=el("p","",{"aria-live":"polite",class:"muted"});
+    if(selector)container.append(field("Provider untuk permintaan ini",selector));
+    container.append(summary,wait);
+    const live=()=>active()&&version===panelVersion;
+    const remaining=()=>snapshot?.providers?.find(p=>p.id===selected?.id)?.available[purpose];
+    const leftMs=()=>Math.max(0,(Date.parse(purpose==="draft"?snapshot?.draftCooldownUntil:snapshot?.cooldownUntil)||0)-(Date.parse(snapshot?.serverTime)||received)-(Date.now()-received));
+    const update=()=>{
+      if(!live())return;
+      const seconds=Math.ceil(leftMs()/1000),working=!!snapshot?.requestBusy;
+      summary.textContent=selected?"Provider: "+selected.label+" · "+selected.model+(selected.endpoint?" · "+selected.endpoint:"")+(remaining()===undefined?"":" · Baki: "+remaining()):"Tiada provider yang aktif.";
+      wait.textContent=invalid?"Tetapan berubah. Semak ketepatan sumber semula.":finished?"Permintaan selesai.":working?"AI sedang memproses permintaan lain. Status disemak secara automatik.":seconds?"Tunggu "+seconds+" saat.":remaining()===0?"Kuota provider ini habis. Pilih sandaran jika tersedia.":"";
+      button.disabled=busy||invalid||finished||!selected||!consent.checked||working||seconds>0||remaining()===0;
+      if(selector)selector.disabled=busy||invalid||finished;
+      if(requestTimer!==null)clearTimeout(requestTimer);requestTimer=null;
+      if(!busy&&!invalid&&!finished&&(working||seconds>0)&&!polling)requestTimer=setTimeout(()=>{requestTimer=null;if(!live())return;if(working)void refresh();else update()},working?3000:Math.min(1000,leftMs()+20));
+    };
+    async function refresh(){
+      if(!live()||polling)return;polling=true;
+      try{const r=await call({action:"requestStatus"});if(!live())return;if(r.revision!==out.revision){invalid=true;return}snapshot=r.quota;received=Date.now();out.quota=snapshot}
+      catch{if(live()){invalid=true;wait.textContent="Status AI tidak dapat disemak. Semak ketepatan sumber semula."}}
+      finally{polling=false;if(live())update()}
+    }
+    if(selector)selector.onchange=()=>{selected=choices.find(p=>p.id===selector.value);consent.checked=false;update()};
+    consent.onchange=update;requestUpdate=update;
+    return {update,refresh,pick:()=>selected,body:()=>selected?.id?{providerId:selected.id}:{},setQuota:q=>{if(q){out.quota=q;snapshot=q;received=Date.now()}},finish:()=>{finished=true;update()}};
+  }
   function renderCurriculumReview(out,input){
     preview.replaceChildren();const p=out.preview,info=p.reviewInfo;
     const box=el("div",null,{class:"lesson-block"}),fields=el("fieldset",null,{class:"draft-editor"}),message=el("p","Lengkapkan dua medan. Jangan masukkan nama murid atau data peribadi.",{class:"muted","aria-live":"polite"});
@@ -247,20 +285,21 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
     if(out.previous)box.append(el("p","Objektif dan kriteria daripada pengesahan pilot terdahulu diisi semula.",{class:"muted"}));
     fields.append(field("Objektif pembelajaran",objective),field("Kriteria kejayaan",criteria));
     const aiConsent=el("input",null,{type:"checkbox"}),aiLabel=el("label",null,{class:"check-label"}),suggest=el("button","Cadangkan objektif dan kriteria (AI)",{type:"button",disabled:""});
-    aiLabel.append(aiConsent,document.createTextNode("Benarkan petikan kurikulum dihantar ke provider utama untuk cadangan. Menggunakan satu percubaan kuota cadangan objektif (berasingan daripada RPH)."));
-    if(out.provider){if(available(out,"curriculum")===0)fields.append(el("p","Kuota cadangan telah habis. Isi objektif dan kriteria secara manual.",{class:"notice"}));fields.append(el("p","Provider: "+out.provider.label+" · "+out.provider.model+(available(out,"curriculum")===undefined?"":" · Baki cadangan: "+available(out,"curriculum")),{class:"muted"}),aiLabel,suggest)}
+    aiLabel.append(aiConsent,document.createTextNode("Benarkan petikan kurikulum dihantar ke provider yang dipilih untuk cadangan. Menggunakan satu percubaan kuota cadangan objektif (berasingan daripada RPH)."));
+    const controls=requestControls(out,"curriculum",aiConsent,suggest,fields);
+    if(out.provider)fields.append(aiLabel,suggest);
     const schoolConfirm=el("input",null,{type:"checkbox"}),schoolLabel=el("label",null,{class:"check-label"});
     schoolLabel.append(schoolConfirm,document.createTextNode(info.manualMapping?"Saya sahkan sesi RPT yang dipilih dan tujuan PdP sesuai untuk slot jadual ini.":"Saya sahkan tarikh dan sesi jadual ini sepadan dengan sesi RPT terpilih."));
     const teacherConfirm=el("input",null,{type:"checkbox"}),teacherLabel=el("label",null,{class:"check-label"});
     teacherLabel.append(teacherConfirm,document.createTextNode("Saya telah menyemak RPT, DSKP, buku teks, objektif dan kriteria kejayaan. Saya sahkan kesesuaian untuk sesi ini sahaja."));
     const approve=el("button","Sahkan sesi pilot & teruskan",{type:"button",disabled:""});
-    const enable=()=>{approve.disabled=busy||!schoolConfirm.checked||!teacherConfirm.checked||objective.value.trim().length<20||criteria.value.trim().length<15;suggest.disabled=busy||!aiConsent.checked||!out.provider};
+    const enable=()=>{approve.disabled=busy||!schoolConfirm.checked||!teacherConfirm.checked||objective.value.trim().length<20||criteria.value.trim().length<15;controls.update()};
     aiConsent.onchange=enable;schoolConfirm.onchange=enable;teacherConfirm.onchange=enable;
     for(const n of [objective,criteria])n.oninput=()=>{teacherConfirm.checked=false;enable()};
     suggest.onclick=async()=>{
-      if(busy||!aiConsent.checked||!out.provider)return;fields.disabled=true;setBusy(true);message.textContent="Meminta satu cadangan AI berdasarkan petikan yang disemak…";
-      try{const r=await call({action:"suggestMap",...input,fingerprint:out.fingerprint,revision:out.revision,confirm:true});if(active()){if(r.quota)out.quota=r.quota;objective.value=r.suggestion.objective;criteria.value=r.suggestion.criteria;teacherConfirm.checked=false;aiConsent.checked=false;message.textContent="Cadangan AI tersedia. Sunting dan semak sebelum mengesahkan. Tunggu 60 saat sebelum penjanaan AI seterusnya. Kuota: "+r.used+" / "+r.limit;}}
-      catch(e){if(active())message.textContent=(errorLabels[e.message]??"Cadangan tidak berjaya; guru boleh isi secara manual.")+" ("+e.message+")"}
+      if(busy||suggest.disabled||!aiConsent.checked||!controls.pick())return;fields.disabled=true;setBusy(true);message.textContent="Meminta satu cadangan AI berdasarkan petikan yang disemak…";
+      try{const r=await call({action:"suggestMap",...input,...controls.body(),fingerprint:out.fingerprint,revision:out.revision,confirm:true});if(active()){controls.setQuota(r.quota);objective.value=r.suggestion.objective;criteria.value=r.suggestion.criteria;teacherConfirm.checked=false;aiConsent.checked=false;message.textContent="Cadangan AI tersedia. Sunting dan semak sebelum mengesahkan. Selepas pengesahan, RPH boleh dijana terus. Kuota: "+r.used+" / "+r.limit;}}
+      catch(e){if(active()){message.textContent=(errorLabels[e.message]??"Cadangan tidak berjaya; guru boleh isi secara manual.")+" ("+e.message+")";await controls.refresh()}}
       finally{if(active()){fields.disabled=false;setBusy(false);enable()}}
     };
     approve.onclick=async()=>{
@@ -275,7 +314,6 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
     };
     fields.append(schoolLabel,teacherLabel,approve);box.append(message,fields,el("p","Pengesahan ini disimpan dalam stor pilot sehingga 30 hari, bukan Lesson Map production. Penjanaan tetap memerlukan semakan sumber semula.",{class:"muted"}));preview.append(box);enable();
   }
-  const available=(out,purpose)=>out.quota?.providers?.find(p=>p.id===out.provider?.id)?.available[purpose];
   function renderPreview(out,input){
     preview.replaceChildren();const p=out.preview;
     const card=el("div",null,{class:"lesson-block"});card.append(el("h3","Accuracy Gate · lulus"),el("p",p.subject+" Tahun "+p.year+" · Minggu "+p.week+" · Sesi "+p.session),el("p",p.curriculum.title+" · "+p.duration+" minit"),el("p","Julat RPT Kumpulan B: "+p.rptRange.start+" hingga "+p.rptRange.end,{class:"muted"}),el("p","SK "+p.curriculum.sk+" · SP "+p.curriculum.sp),el("p","Tugasan: "+p.coreTask));
@@ -284,17 +322,16 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
     const checks=el("ul");for(const c of p.checks)checks.append(el("li",c.name));card.append(checks,el("p","Objektif: "+p.curriculum.objective),el("p","Kriteria: "+p.curriculum.criteria));
     for(const source of p.sources){const details=el("details");details.append(el("summary",source.kind==="textbook"?"Buku Teks m/s "+source.page:source.kind.toUpperCase()),el("p",source.excerpt));card.append(details)}
     const confirm=el("input",null,{type:"checkbox"}),label=el("label",null,{class:"check-label"}),go=el("button","Jana draf RPH",{type:"button",disabled:""});
-    label.append(confirm,document.createTextNode("Saya telah menyemak semua petikan RPT, DSKP dan Buku Teks. Benarkan petikan kurikulum ini dihantar ke provider utama (mungkin menggunakan kuota)."));
-    card.append(el("p","Provider: "+out.provider.label+" · "+out.provider.model+(available(out,"draft")===undefined?"":" · Baki RPH: "+available(out,"draft"))),el("p",out.provider.endpoint,{class:"muted"}),label,go);
-    if(available(out,"draft")===0)card.append(el("p","Kuota RPH habis. Semak AI Usage & Quota Manager, kemudian semak ketepatan sumber semula.",{class:"notice"}));
-    confirm.onchange=()=>{go.disabled=!confirm.checked||busy||available(out,"draft")===0};
+    label.append(confirm,document.createTextNode("Saya telah menyemak semua petikan RPT, DSKP dan Buku Teks. Benarkan petikan kurikulum ini dihantar ke provider yang dipilih (mungkin menggunakan kuota)."));
+    const controls=requestControls(out,"draft",confirm,go,card);
+    card.append(label,go);
     go.onclick=async()=>{
-      if(busy||!confirm.checked||verified!==out)return;setBusy(true);go.disabled=true;confirm.disabled=true;say("Menjana satu draf melalui provider utama…");
-      try{const result=await call({action:"generate",...input,confirm:true,fingerprint:out.fingerprint,revision:out.revision});if(!active())return;renderDraft(result,input,out.fingerprint);say("Draf tersedia untuk semakan guru.");}
-      catch(e){fail(e)}
-      finally{if(active()){verified=null;setBusy(false);go.disabled=true;confirm.disabled=true}}
+      if(busy||go.disabled||!confirm.checked||verified!==out)return;setBusy(true);go.disabled=true;confirm.disabled=true;say("Menjana satu draf melalui provider dipilih…");
+      try{const result=await call({action:"generate",...input,...controls.body(),confirm:true,fingerprint:out.fingerprint,revision:out.revision});if(!active())return;controls.setQuota(result.quota);renderDraft(result,input,out.fingerprint);verified=null;controls.finish();say("Draf tersedia untuk semakan guru.");}
+      catch(e){if(active()){say((errorLabels[e.message]??"Penjanaan tidak berjaya. Semak baki kuota sebelum mencuba semula.")+" ("+e.message+")");if(["SOURCE_CHANGED","REVISION_CONFLICT","CURRICULUM_APPROVAL_REQUIRED","GENERATION_PROVIDER_NOT_SELECTED"].includes(e.message)){verified=null;controls.finish()}else await controls.refresh()}}
+      finally{if(active()){setBusy(false);confirm.disabled=!verified;controls.update()}}
     };
-    preview.append(card);
+    preview.append(card);controls.update();
   }
   prepare.onclick=async()=>{
     if(busy||!slot.value||!validWeek())return;clear();setBusy(true);say("Menyemak sesi RPT, SK/SP DSKP dan halaman Buku Teks…");
