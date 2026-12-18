@@ -1,13 +1,16 @@
 // Lightweight UI state smoke test; no browser, provider, credentials or network.
 import test from "node:test";
 import assert from "node:assert/strict";
+import {mountProviderManager} from "../experimental/ai-provider-manager-client.mjs";
 import {mountGeneration} from "../experimental/provider-vault/portal/generation.mjs";
 class StubElement{
-  constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.value="";this.textContent="";this.checked=false;this.disabled=false;this.isConnected=true;this.hidden=false;this.listeners={}}
+  constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.value="";this.textContent="";this.checked=false;this.disabled=false;this.isConnected=true;this.hidden=false;this.listeners={};this.style={};this.ownerDocument={createElement:t=>new StubElement(t)}}
   setAttribute(k,v){this.attrs[k]=v;if(k==="checked")this.checked=true;if(k==="disabled")this.disabled=true;if(k==="value")this.value=v}
-  append(...nodes){this.children.push(...nodes);if(this.tagName==="select"&&this.children.length===nodes.length)this.value=this.children[0]?.value??""}
+  append(...nodes){for(const n of nodes)n.parentElement=this;this.children.push(...nodes);if(this.tagName==="select"&&this.children.length===nodes.length)this.value=this.children[0]?.value??""}
   replaceChildren(...nodes){this.children=[];if(this.tagName==="select")this.value="";this.append(...nodes)}
   addEventListener(k,v){this.listeners[k]=v}
+  querySelectorAll(tag){return all(this).filter(e=>e.tagName===tag)}
+  checkValidity(){return this.value!==""&&Number(this.value)>=Number(this.min)&&Number(this.value)<=Number(this.max)}
   focus(){}
   select(){}
 }
@@ -85,4 +88,20 @@ test("review center presents evidence, confirms goals, then obtains source-appro
   await byText(root,"button","Sahkan sesi pilot & teruskan").onclick();
   assert.ok(byText(root,"h3","Accuracy Gate · lulus"));assert.deepEqual(actions,["slots","match","prepare","inspectMap","suggestMap","approveMap","prepare"]);
  }finally{globalThis.document=previousDocument;globalThis.fetch=previousFetch}
+});
+
+test("authenticated quota manager shows separate usage, refresh and saves limits",async()=>{
+ const root=new StubElement("div"),calls=[];
+ const stat=(used,limit)=>({used,limit,remaining:Math.max(0,limit-used)});
+ let state={revision:6,providers:[],primary:null,fallback:null,approvedEndpoints:[],limit:5,used:1,quota:{global:{draft:stat(3,20),curriculum:stat(0,5)},maxLimits:{draft:50,curriculum:20},providers:[],resetAt:"2027-01-01T16:00:00Z",legacyDrafts:3}};
+ const api=async(action,body)=>{calls.push({action,body});if(action==="quota"){assert.deepEqual(body,{id:null,draftLimit:25,suggestionLimit:7,revision:6});state.revision++;state.quota.global={draft:stat(4,25),curriculum:stat(1,7)}}return structuredClone(state)};
+ const refresh=await mountProviderManager(root,{api});
+ assert.ok(byText(root,"h3","AI Usage & Quota Manager"));
+ assert.ok(all(root).some(n=>n.textContent.includes("RPH: 3 / 20")));
+ state.quota.global.draft=stat(4,20);await refresh();
+ assert.ok(all(root).some(n=>n.textContent.includes("RPH: 4 / 20")));
+ const form=all(root).find(n=>n.className==="quota-form"),inputs=all(form).filter(n=>n.type==="number");
+ inputs[0].value="25";inputs[1].value="7";await form.onsubmit({preventDefault(){}});
+ assert.ok(all(root).some(n=>n.textContent.includes("RPH: 4 / 25")));
+ assert.deepEqual(calls.map(c=>c.action),["list","list","quota"]);
 });

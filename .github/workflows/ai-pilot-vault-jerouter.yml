@@ -16,7 +16,8 @@ jobs:
       startsWith(github.event.head_commit.message, 'feat(pilot): smart matching and editor') ||
       startsWith(github.event.head_commit.message, 'fix(pilot): explain source readiness') ||
       startsWith(github.event.head_commit.message, 'feat(pilot): curriculum review center') ||
-      startsWith(github.event.head_commit.message, 'fix(pilot): verify curriculum deployment'))
+      startsWith(github.event.head_commit.message, 'fix(pilot): verify curriculum deployment') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): quota manager'))
     concurrency:
       group: rph-ai-vault-pilot-bootstrap
       cancel-in-progress: false
@@ -118,7 +119,7 @@ jobs:
           fi
           # Deploy guarded pilot maintenance only. Do not rotate secrets,
           # upload new credentials, change routes, or touch Pages. Retain existing variables.
-          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* ]]; then
+          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "feat(pilot): quota manager"* ]]; then
             npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
           fi
           echo "Checking post-maintenance configuration"
@@ -139,12 +140,13 @@ jobs:
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"slots","date":"2026-08-17"}' -o "$tmp/generation-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/generation-denied.json" >/dev/null
           fi
-          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* ]]; then
+          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* ]]; then
             echo "Checking live asset markers"
             for attempt in 1 2 3 4 5 6; do
               if curl --silent --show-error --fail --max-time 30 -H 'Cache-Control: no-cache' -o "$tmp/pilot.js" "$origin/pilot.js?verify=$GITHUB_SHA-$attempt" &&
                  grep -Fq 'Sunting draf' "$tmp/pilot.js" && grep -Fq 'Padanan RPT' "$tmp/pilot.js" &&
-                 { [[ "$maintenance" != "feat(pilot): curriculum review center"* && "$maintenance" != "fix(pilot): verify curriculum deployment"* ]] || grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"; }; then
+                 { [[ "$maintenance" != "feat(pilot): curriculum review center"* && "$maintenance" != "fix(pilot): verify curriculum deployment"* && "$maintenance" != "feat(pilot): quota manager"* ]] || grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "feat(pilot): quota manager"* ]] || grep -Fq 'AI Usage & Quota Manager' "$tmp/pilot.js"; }; then
                 echo "Live asset verified"
                 break
               fi
@@ -157,7 +159,7 @@ jobs:
               jq -e '.error=="ADMIN_REQUIRED"' "$tmp/editor-denied.json" >/dev/null
             done
           fi
-          if [[ "$maintenance" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* ]]; then
+          if [[ "$maintenance" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* ]]; then
             echo "Checking curriculum review anonymous rejection"
             grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"
             for action in inspectMap suggestMap approveMap; do
@@ -165,6 +167,11 @@ jobs:
               [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d "{\"action\":\"$action\"}" -o "$tmp/review-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
               jq -e '.error=="ADMIN_REQUIRED"' "$tmp/review-denied.json" >/dev/null
             done
+          fi
+          if [[ "$maintenance" == "feat(pilot): quota manager"* ]]; then
+            echo "Checking anonymous quota update denial"
+            [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"quota","draftLimit":20,"suggestionLimit":5,"revision":0}' -o "$tmp/quota-denied.json" -w '%{http_code}' "$origin/api/ai/admin/providers")" == 403 ]]
+            jq -e '.error=="ADMIN_REQUIRED"' "$tmp/quota-denied.json" >/dev/null
           fi
           echo "Checking response headers and session protection"
           curl --silent --show-error --fail --max-time 30 -D "$tmp/headers.txt" -o /dev/null "$origin/"

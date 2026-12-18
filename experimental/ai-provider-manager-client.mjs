@@ -21,19 +21,55 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
   const status=add(root,"p","Menyemak akses pentadbir…");status.setAttribute("role","status");
   let state;
   try{state=await api("list")}catch{status.textContent="AI Provider Manager belum tersedia atau akses ditolak.";return}
-  const content=add(root,"div");let working=false;
+  const quotaPanel=add(root,"div"),content=add(root,"div");let working=false,quotaSummary=null;
+  const quotaText=(q)=>"RPH: "+q.global.draft.used+" / "+q.global.draft.limit+" (baki "+q.global.draft.remaining+") · Cadangan: "+q.global.curriculum.used+" / "+q.global.curriculum.limit+" (baki "+q.global.curriculum.remaining+").";
+  let providerUsage=[];
+  const refreshSummary=q=>{
+    if(!q||!quotaSummary)return;
+    quotaSummary.textContent=quotaText(q)+" Reset: "+new Date(q.resetAt).toLocaleString("ms-MY",{timeZone:"Asia/Kuala_Lumpur",dateStyle:"medium",timeStyle:"short"})+" (MYT)."+(Date.parse(q.cooldownUntil)>Date.parse(q.serverTime)?" Jeda sehingga "+new Date(q.cooldownUntil).toLocaleTimeString("ms-MY",{timeZone:"Asia/Kuala_Lumpur",hour:"2-digit",minute:"2-digit",second:"2-digit"})+".":"")+(q.legacyDrafts?" "+q.legacyDrafts+" percubaan daripada kuota lama dikira dalam RPH.":"");
+    for(const {id,node} of providerUsage){const p=q.providers.find(p=>p.id===id);if(p)node.textContent="Baki efektif: "+p.available.draft+" RPH · "+p.available.curriculum+" cadangan. Digunakan: "+p.usage.draft.used+"/"+p.usage.draft.limit+" RPH, "+p.usage.curriculum.used+"/"+p.usage.curriculum.limit+" cadangan."}
+  };
+  async function refreshUsage(){
+    if(working||!root.isConnected||!state.quota)return;
+    try{const next=await api("list");if(!working&&root.isConnected&&next.revision===state.revision){state=next;refreshSummary(state.quota)}else if(root.isConnected&&quotaSummary)quotaSummary.textContent="Tetapan berubah. Muat semula portal untuk paparan semasa."}
+    catch{if(root.isConnected&&quotaSummary)quotaSummary.textContent="Baki belum dapat disemak. Tekan Muat semula kuota."}
+  }
   function render(){
-    content.replaceChildren();
+    content.replaceChildren();quotaPanel.replaceChildren();providerUsage=[];quotaSummary=null;
     add(content,"p",demo?"Simulasi sahaja — tiada API key sebenar diperlukan.":"API key disimpan terenkripsi pada server; tidak boleh dilihat semula.");
     add(content,"p","Percubaan ujian hari ini: "+state.used+" / "+state.limit);
     const operate=async(action,args={})=>{
-      if(working)return;working=true;content.querySelectorAll("button").forEach(b=>b.disabled=true);
+      if(working)return;working=true;root.querySelectorAll("button").forEach(b=>b.disabled=true);
       status.textContent="Sedang memproses…";
       try{state=await api(action,{...args,revision:state.revision});status.textContent=action==="test"?(state.providers.find(p=>p.id===args.id)?.test?.status==="PASS"?"Ujian lulus. Provider boleh diaktifkan.":"Ujian tidak lulus. Semak punca pada kad provider."):"Tetapan disimpan."}
-      catch(e){status.textContent="Tidak berjaya: "+(/^[A-Z_]{1,60}$/.test(e?.message??"")?e.message:"VAULT_FAILED");try{state=await api("list")}catch{content.replaceChildren();status.textContent="Akses ditolak. Sila login semula.";working=false;return}}
+      catch(e){status.textContent="Tidak berjaya: "+(/^[A-Z_]{1,60}$/.test(e?.message??"")?e.message:"VAULT_FAILED");try{state=await api("list")}catch{content.replaceChildren();quotaPanel.replaceChildren();status.textContent="Akses ditolak. Sila login semula.";working=false;return}}
       working=false;render();
     };
     const btn=(parent,label,fn)=>{const b=add(parent,"button",label);b.type="button";b.onclick=fn;return b};
+    if(state.quota&&!demo){
+      const q=state.quota,box=add(quotaPanel,"section");box.className="lesson-block quota-panel";
+      add(box,"h3","AI Usage & Quota Manager");quotaSummary=add(box,"p");quotaSummary.setAttribute("aria-live","polite");
+      btn(box,"Muat semula kuota",refreshUsage).className="secondary";
+      const settings=add(box,"details");add(settings,"summary","Laraskan had harian");
+      add(settings,"p","Had keseluruhan pilot dan had setiap provider. 0 menghentikan kategori tersebut. Percubaan gagal juga dikira; jeda 60 saat dikongsi. Ini bukan had bil provider.").className="muted";
+      const number=(parent,caption,value,max)=>{const l=add(parent,"label",caption),i=add(l,"input");i.type="number";i.min="0";i.max=String(max);i.step="1";i.required=true;i.value=String(value);return i};
+      function quotaForm(parent,id,limits,configured){
+        const form=add(parent,"form");form.className="quota-form";
+        const fields=add(form,"div");fields.className="quota-fields";
+        const a=number(fields,"Had RPH",limits.draft,q.maxLimits.draft),b=number(fields,"Had cadangan",limits.curriculum,q.maxLimits.curriculum);
+        const save=add(form,"button","Simpan had");save.type="submit";
+        form.onsubmit=e=>{e.preventDefault();if(a.value===""||b.value===""||!a.checkValidity()||!b.checkValidity())return;return operate("quota",{id,draftLimit:Number(a.value),suggestionLimit:Number(b.value)})};
+        if(id&&configured)btn(form,"Ikut had keseluruhan",()=>operate("quota",{id,inherit:true})).className="secondary";
+      }
+      add(settings,"h4","Keseluruhan pilot");quotaForm(settings,null,{draft:q.global.draft.limit,curriculum:q.global.curriculum.limit},null);
+      for(const p of q.providers){
+        const card=add(settings,"div");card.className="quota-provider";
+        add(card,"h4",p.label+" · "+p.model);const usage=add(card,"p");usage.className="muted";providerUsage.push({id:p.id,node:usage});
+        add(card,"p",p.configured?"Had khusus provider":"Mengikut had keseluruhan").className="muted";
+        quotaForm(card,p.id,{draft:p.usage.draft.limit,curriculum:p.usage.curriculum.limit},p.configured);
+      }
+      refreshSummary(q);
+    }
     const form=add(content,"form");
     const field=(label,type="text")=>{const l=add(form,"label",label);const input=add(l,"input");input.type=type;input.autocomplete="off";input.style.cssText="display:block;width:100%;padding:10px;border:1px solid #d3d9e5;border-radius:8px";return input};
     const label=field("Nama provider"),model=field("Model ID");
@@ -134,4 +170,5 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
     btn(content,"Simpan pilihan provider",()=>operate("select",{primary:primary.value||null,fallback:fallback.value||null}));
   }
   status.textContent=demo?"Mod demo — akses tidak disahkan.":"Akses pentadbir disahkan.";render();
+  return refreshUsage;
 }

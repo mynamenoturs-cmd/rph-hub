@@ -88,12 +88,12 @@ test("vault real generator uses selected tested primary only, quota separate, no
  let v=await vault.save(actor,{label:"Test",model:"test-model",endpoint:DEFAULT_ENDPOINTS[0],apiKey:"test-secret",revision:0}),p=v.providers[0].id;
  await assert.rejects(vault.generate(actor,{scope,confirm:true,revision:v.revision}),/PRIMARY_PROVIDER_REQUIRED/);
  v=await vault.test(actor,{id:p,confirm:true,revision:v.revision});v=await vault.setEnabled(actor,{id:p,enabled:true,revision:v.revision});v=await vault.select(actor,{primary:p,revision:v.revision});
- for(let i=0;i<3;i++){
+ for(let i=0;i<20;i++){
   const result=await vault.generate(actor,{scope,confirm:true,revision:v.revision});assert.equal(result.draft.status,"DRAFT_REVIEW_REQUIRED");assert.equal(result.used,i+1);assert.ok(!JSON.stringify(result).includes("test-secret"));
   if(i===0)await assert.rejects(vault.generate(actor,{scope,confirm:true,revision:v.revision}),/GENERATION_COOLDOWN/);
   now+=60000;
  }
- await assert.rejects(vault.generate(actor,{scope,confirm:true,revision:v.revision}),/GENERATION_DAILY_LIMIT/);assert.equal(calls,3);assert.equal((await vault.list(actor)).used,1);
+ await assert.rejects(vault.generate(actor,{scope,confirm:true,revision:v.revision}),/GENERATION_DAILY_LIMIT/);assert.equal(calls,20);assert.equal((await vault.list(actor)).used,1);
 });
 
 test("auto week from explicit Kumpulan B ranges; no ISO guessing and ambiguous ranges rejected",async()=>{
@@ -188,7 +188,7 @@ test("review lane rejects ambiguous later sessions, missing proof, wrong scope, 
  f.rows.source_pages[id(6)][0].content=f.rows.source_pages[id(6)][0].content.replace("BM2-M03-S1Sesi 1","BM2-M03-S2Sesi 2");
  await assert.rejects(f.resolver.inspectReview(later),/CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS/);
 });
-test("pilot review approval isolated per actor; optional suggestion shares quota, generation uses approved source only",async()=>{
+test("pilot review approval isolated per actor; optional suggestion has separate quota, generation uses approved source only",async()=>{
  const f=reviewFixture(),store=new Map();let now=Date.parse("2027-01-18T01:00:00Z"),suggestions=0,generations=0;
  const suggestion=createCurriculumSuggestion({approvedEndpoints:DEFAULT_ENDPOINTS,fetcher:async(url,opts)=>{
    suggestions++;assert.equal(url,DEFAULT_ENDPOINTS[0]);const req=JSON.parse(opts.body),context=JSON.parse(req.messages[1].content);assert.equal(context.classId,undefined);assert.equal(context.date,undefined);assert.equal(context.curriculum.sp,"5.3.1");assert.ok(!req.messages[0].content.includes("Copy pbd.criterion"));return Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify(reviewedGoals)}}]});
@@ -209,7 +209,7 @@ test("pilot review approval isolated per actor; optional suggestion shares quota
  const review=await call({action:"prepare",...selection,approvalId:approved.approvalId});assert.equal(review.preview.reviewedInPilot,true);
  const gen={action:"generate",...selection,approvalId:approved.approvalId,fingerprint:review.fingerprint,revision:review.revision,confirm:true};
  assert.equal((await call(gen)).error,"GENERATION_COOLDOWN");assert.equal(generations,0);
- now+=60000;const draft=await call(gen);assert.equal(draft.used,2);assert.equal(generations,1);
+ now+=60000;const draft=await call(gen);assert.equal(draft.used,1);assert.equal(draft.quota.global.curriculum.used,1);assert.equal(generations,1);
  f.rows.lesson_maps[0].updated_at="2027-01-02";
  assert.equal((await call(gen)).error,"SOURCE_CHANGED");assert.equal(generations,1);
  now+=31*86400000;assert.equal(await v.getCurriculumApproval(actor,{id:approved.approvalId}),null);

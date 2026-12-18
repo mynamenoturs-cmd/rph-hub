@@ -8,7 +8,7 @@ const teacher={id:"teacher-1",authorized:true,role:"teacher"};
 const secret="secret-test-key-NEVER-PUBLIC";
 const origin="https://pilot.example.org";
 const input={label:"Provider",endpoint:DEFAULT_ENDPOINTS[0],model:"demo-model",apiKey:secret};
-function fixture(runTest=async()=>({status:"PASS_BOTH_GATES"}),approvedEndpoints=DEFAULT_ENDPOINTS){
+function fixture(runTest=async()=>({status:"PASS_BOTH_GATES"}),approvedEndpoints=DEFAULT_ENDPOINTS,options={}){
   let data=new Map(),tail=Promise.resolve(),now=Date.parse("2027-01-01T15:00:00Z"),calls=0;
   const transaction=fn=>{
     const op=tail.then(async()=>{
@@ -17,13 +17,13 @@ function fixture(runTest=async()=>({status:"PASS_BOTH_GATES"}),approvedEndpoints
       data=temp;return r;
     });tail=op.catch(()=>{});return op;
   };
-  const vault=createProviderVault({transaction,masterKey:"ab".repeat(32),clock:()=>now,approvedEndpoints,runTest:async p=>{calls++;return runTest(p)}});
-  return {vault,get data(){return JSON.stringify([...data])},get calls(){return calls},advance(ms=60000){now+=ms}};
+  const vault=createProviderVault({transaction,masterKey:"ab".repeat(32),clock:()=>now,approvedEndpoints,runTest:async p=>{calls++;return runTest(p)},...options});
+  return {vault,get data(){return JSON.stringify([...data])},get calls(){return calls},advance(ms=60000){now+=ms},seed(k,v){data.set(k,structuredClone(v))}};
 }
 async function add(v,revision=0,overrides={}){return v.save(admin,{...input,...overrides,revision})}
 test("admin only on every method",async()=>{
  const {vault:v}=fixture();
- for(const name of ["list","save","test","setEnabled","remove","select"])await assert.rejects(v[name](teacher,{}),/ADMIN_REQUIRED/);
+ for(const name of ["list","save","test","setEnabled","remove","select","setQuota"])await assert.rejects(v[name](teacher,{}),/ADMIN_REQUIRED/);
 });
 test("encrypted at rest, response has no key, default disabled",async()=>{
  const f=fixture();const s=await add(f.vault);
@@ -272,4 +272,49 @@ test("missing skills are reported before any provider request",async()=>{
  const run=createVaultSmoke({loadCatalog:async()=>({activate:()=>({ok:false}),diagnostics:[]}),approvedEndpoints:DEFAULT_ENDPOINTS,fetcher:async()=>{network++;throw Error("must not call")}});
  await assert.rejects(run(input),e=>e.message==="REQUIRED_SKILL_MISSING"&&e.requestStage==="NOT_ATTEMPTED");
  assert.equal(network,0);
+});
+
+test("quota migration preserves attempts, independent pools and Malaysia midnight reset",async()=>{
+ const f=fixture(undefined,DEFAULT_ENDPOINTS,{runGeneration:async()=>({status:"DRAFT_REVIEW_REQUIRED"}),runCurriculumSuggestion:async()=>({status:"CURRICULUM_SUGGESTION_REVIEW_REQUIRED",objective:"objective",criteria:"criteria"})}),v=f.vault;
+ f.seed("pilot-generation-quota-v1",{day:"2027-01-01",used:3,lastAttempt:Date.parse("2027-01-01T14:58:00Z")});
+ let s=await add(v),id=s.providers[0].id;
+ assert.equal(s.quota.global.draft.remaining,17);assert.equal(s.quota.global.curriculum.remaining,5);assert.equal(s.quota.legacyDrafts,3);
+ assert.equal(s.quota.resetAt,"2027-01-01T16:00:00.000Z");
+ s=await v.test(admin,{id,confirm:true,revision:s.revision});s=await v.setEnabled(admin,{id,enabled:true,revision:s.revision});s=await v.select(admin,{primary:id,revision:s.revision});
+ const args={scope:{},revision:s.revision,confirm:true};
+ let r=await v.suggestCurriculum(admin,args);assert.equal(r.used,1);assert.equal(r.limit,5);assert.equal(r.quota.global.draft.used,3);
+ await assert.rejects(v.generate(admin,args),/GENERATION_COOLDOWN/);f.advance();
+ r=await v.generate(admin,args);assert.equal(r.used,4);assert.equal(r.limit,20);assert.equal(r.quota.providers[0].usage.draft.used,1);
+ f.advance(59*60000);s=await v.list(admin);assert.equal(s.quota.global.draft.used,0);assert.equal(s.quota.global.curriculum.used,0);assert.equal(s.quota.legacyDrafts,0);assert.equal(s.quota.resetAt,"2027-01-02T16:00:00.000Z");
+ r=await v.generate(admin,args);assert.equal(r.used,1);
+});
+test("quota policies bounded, provider-specific, atomic and not reset by changing provider",async()=>{
+ let hits=0;const f=fixture(undefined,DEFAULT_ENDPOINTS,{runGeneration:async()=>{hits++;throw Error("AI_RATE_LIMITED")},runCurriculumSuggestion:async()=>({status:"CURRICULUM_SUGGESTION_REVIEW_REQUIRED",objective:"objective",criteria:"criteria"})}),v=f.vault;
+ let s=await add(v),a=s.providers[0].id;s=await add(v,s.revision,{label:"B"});const b=s.providers[1].id;
+ for(const id of [a,b]){s=await v.test(admin,{id,confirm:true,revision:s.revision});f.advance();s=await v.setEnabled(admin,{id,enabled:true,revision:s.revision})}
+ s=await v.select(admin,{primary:a,revision:s.revision});
+ for(const limits of [{draftLimit:-1,suggestionLimit:1},{draftLimit:51,suggestionLimit:1},{draftLimit:1,suggestionLimit:21},{draftLimit:1.5,suggestionLimit:2},{draftLimit:"2",suggestionLimit:2},{inherit:true}])await assert.rejects(v.setQuota(admin,{...limits,revision:s.revision}),/INVALID_QUOTA/);
+ const old=s.revision;s=await v.setQuota(admin,{draftLimit:2,suggestionLimit:1,revision:s.revision});
+ await assert.rejects(v.setQuota(admin,{draftLimit:3,suggestionLimit:1,revision:old}),/REVISION_CONFLICT/);
+ s=await v.setQuota(admin,{id:a,draftLimit:1,suggestionLimit:0,revision:s.revision});
+ const infer=()=>({scope:{},confirm:true,revision:s.revision});
+ await assert.rejects(v.suggestCurriculum(admin,infer()),/CURRICULUM_PROVIDER_LIMIT/);
+ const outcomes=await Promise.allSettled([v.generate(admin,infer()),v.generate(admin,infer())]);assert.equal(hits,1);assert.deepEqual(outcomes.map(x=>x.reason.message).sort(),["AI_RATE_LIMITED","GENERATION_PROVIDER_LIMIT"]);
+ f.advance();s=await v.select(admin,{primary:b,revision:s.revision});
+ await assert.rejects(v.generate(admin,infer()),/AI_RATE_LIMITED/);assert.equal(hits,2);
+ f.advance();await assert.rejects(v.generate(admin,infer()),/GENERATION_DAILY_LIMIT/);
+ let r=await v.suggestCurriculum(admin,infer());assert.equal(r.used,1);assert.equal(r.quota.global.draft.remaining,0);
+ f.advance();await assert.rejects(v.suggestCurriculum(admin,infer()),/CURRICULUM_DAILY_LIMIT/);
+ s=await v.setQuota(admin,{id:a,inherit:true,revision:s.revision});assert.equal(s.quota.providers[0].configured,null);
+ assert.equal(s.quota.global.draft.used,2);assert.equal(s.quota.providers[0].usage.draft.used,1);assert.equal(s.quota.providers[1].usage.draft.used,1);
+ s=await v.remove(admin,{id:b,revision:s.revision});assert.equal(s.quota.global.draft.used,2);
+});
+test("quota write API validates admin, origin and exact inputs",async()=>{
+ const {vault:v}=fixture();const h=createProviderManagerHandler({authenticate:async r=>r.headers.get("authorization")==="Bearer admin"?admin:teacher,vault:v,origin});
+ const post=(body,overrides={})=>h(new Request(origin+"/api/ai/admin/providers",{method:"POST",headers:{origin,authorization:"Bearer admin","content-type":"application/json",...overrides},body:JSON.stringify({action:"quota",...body})}));
+ const input={draftLimit:20,suggestionLimit:5,revision:0};
+ assert.equal((await post(input,{authorization:"Bearer teacher"})).status,403);assert.equal((await post(input,{origin:"https://other.example"})).status,403);
+ assert.equal((await post({...input,reset:true})).status,400);
+ assert.equal((await post({...input,draftLimit:null})).status,400);
+ const r=await post(input);assert.equal(r.status,200);assert.equal((await r.json()).quota.global.draft.limit,20);
 });

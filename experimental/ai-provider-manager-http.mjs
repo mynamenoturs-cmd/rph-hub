@@ -66,7 +66,7 @@ export function createVaultAuthenticator({env,fetcher=(...args)=>globalThis.fetc
     return {id,role:"admin",authorized:true};
   };
 }
-const errors={ADMIN_REQUIRED:403,REVISION_CONFLICT:409,INVALID_PROVIDER:400,PROVIDER_NOT_FOUND:404,PROVIDER_LIMIT:409,AI_ENDPOINT_NOT_APPROVED:422,NEW_KEY_REQUIRED:422,TEST_REQUIRED:422,TEST_CONFIRM_REQUIRED:400,TEST_DAILY_LIMIT:429,TEST_COOLDOWN:429,VAULT_DECRYPT_FAILED:503,INVALID_BODY:400,BODY_TOO_LARGE:413};
+const errors={ADMIN_REQUIRED:403,REVISION_CONFLICT:409,INVALID_PROVIDER:400,INVALID_QUOTA:400,PROVIDER_NOT_FOUND:404,PROVIDER_LIMIT:409,AI_ENDPOINT_NOT_APPROVED:422,NEW_KEY_REQUIRED:422,TEST_REQUIRED:422,TEST_CONFIRM_REQUIRED:400,TEST_DAILY_LIMIT:429,TEST_COOLDOWN:429,VAULT_DECRYPT_FAILED:503,INVALID_BODY:400,BODY_TOO_LARGE:413};
 export async function readBody(req){
   if(!/^application\/json(?:;|$)/i.test(req.headers.get("content-type")??""))throw Error("INVALID_BODY");
   const reader=req.body?.getReader();if(!reader)throw Error("INVALID_BODY");
@@ -92,9 +92,9 @@ export function createProviderManagerHandler({authenticate,vault,origin}){
     try{
       if(req.method==="GET")return json(await vault.list(actor));
       const {action,...body}=await readBody(req);
-      const fields={save:["id","label","endpoint","model","apiKey","revision"],test:["id","confirm","revision"],enable:["id","enabled","revision"],remove:["id","revision"],select:["primary","fallback","revision"]};
+      const fields={quota:["id","draftLimit","suggestionLimit","inherit","revision"],save:["id","label","endpoint","model","apiKey","revision"],test:["id","confirm","revision"],enable:["id","enabled","revision"],remove:["id","revision"],select:["primary","fallback","revision"]};
       if(!Object.hasOwn(fields,action)||!Object.keys(body).every(k=>fields[action].includes(k)))throw Error("INVALID_BODY");
-      const method={save:"save",test:"test",enable:"setEnabled",remove:"remove",select:"select"}[action];
+      const method={quota:"setQuota",save:"save",test:"test",enable:"setEnabled",remove:"remove",select:"select"}[action];
       return json(await vault[method](actor,body));
     }catch(e){return Object.hasOwn(errors,e?.message)?json({error:e.message},errors[e.message]):json({error:"VAULT_FAILED"},500)}
   };

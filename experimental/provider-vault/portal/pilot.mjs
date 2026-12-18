@@ -18,10 +18,10 @@ async function connect(current){
     if(!checked.ok){const response=await checked.json().catch(()=>({}));const code=response.diagnostic??response.error;throw Error(typeof code==="string"&&/^(?:ORIGIN_DENIED|ADMIN_REQUIRED|VAULT_UNAVAILABLE|PILOT_[A-Z_]{1,40})$/.test(code)?code:"PILOT_CONNECTION");}
     const api=createProviderManagerAPI({apiURL:location.origin+"/api/ai/admin/providers",getAccessToken:async()=>{const {data,error}=await sb.auth.getSession();return error?null:data.session?.access_token??null}});
     manager.hidden=false;say("Akaun disahkan. API key tidak akan dipaparkan semula.");
-    await mountProviderManager(root,{api});
+    const refreshUsage=await mountProviderManager(root,{api});
     if(n!==epoch)return;
     generation.hidden=false;
-    mountGeneration(generationRoot,{getAccessToken:async()=>{const {data,error}=await sb.auth.getSession();return error?null:data.session?.access_token??null},isCurrent:()=>n===epoch});
+    mountGeneration(generationRoot,{getAccessToken:async()=>{const {data,error}=await sb.auth.getSession();return error?null:data.session?.access_token??null},isCurrent:()=>n===epoch,refreshUsage});
   }catch(error){if(n===epoch){hide();const code=/^(?:ORIGIN_DENIED|ADMIN_REQUIRED|VAULT_UNAVAILABLE|PILOT_[A-Z_]{1,40})$/.test(error?.message??"")?error.message:"PILOT_CONNECTION";say("Akses ditolak atau sesi DELIMa tidak aktif. Log keluar dan log masuk menggunakan akaun pentadbir yang diluluskan. Kod semakan: "+code+".");}}
 }
 try{

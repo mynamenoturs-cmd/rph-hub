@@ -16,6 +16,11 @@ const hexToBytes=v=>Uint8Array.from(v.match(/../g),x=>parseInt(x,16));
 const stateKey="provider-vault-v1";
 const blank=()=>({revision:0,providers:[],primary:null,fallback:null,day:"",used:0,lastAttempt:0});
 export const TEST_LIMIT=5;
+export const DEFAULT_DAILY_LIMITS=Object.freeze({draft:20,curriculum:5});
+export const MAX_DAILY_LIMITS=Object.freeze({draft:50,curriculum:20});
+const quotaKey="pilot-generation-quota-v2",legacyQuotaKey="pilot-generation-quota-v1";
+const emptyCounts=()=>({draft:0,curriculum:0});
+const validLimit=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
 const publicProvider=p=>({id:p.id,label:p.label,endpoint:p.endpoint,model:p.model,revision:p.revision,hasKey:true,enabled:p.enabled,test:p.test});
 // Only locally generated fixed codes may cross the vault boundary; never raw provider output.
 const safeTestCodes=new Set([
@@ -36,7 +41,23 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
   const get=async tx=>(await tx.get(stateKey))??blank();
   const save=async(tx,s)=>{s.revision++;await tx.put(stateKey,s)};
   const date=now=>new Date(now+8*3600000).toISOString().slice(0,10);
-  const view=s=>({revision:s.revision,providers:s.providers.map(publicProvider),primary:s.primary,fallback:s.fallback,approvedEndpoints:[...approvedEndpoints],limit:TEST_LIMIT,used:s.day===date(clock())?s.used:0});
+  // Read legacy shared usage exactly once, without resetting today's attempts. The
+  // old record has no purpose/provider attribution; charge it to the global draft pool.
+  async function readQuota(tx,now){
+    const day=date(now),old=await tx.get(quotaKey);
+    if(old)return old.day===day?old:{day,counts:emptyCounts(),providers:{},legacyDrafts:0,lastAttempt:old.lastAttempt??0};
+    const legacy=await tx.get(legacyQuotaKey),legacyDrafts=legacy?.day===day?legacy.used:0;
+    return {day,counts:{draft:legacyDrafts,curriculum:0},providers:{},legacyDrafts,lastAttempt:legacy?.lastAttempt??0};
+  }
+  function quotaView(s,q,now){
+    const limits=s.dailyLimits??DEFAULT_DAILY_LIMITS;
+    const stats=(counts,cap)=>Object.fromEntries(["draft","curriculum"].map(k=>[k,{used:counts[k],limit:cap[k],remaining:Math.max(0,cap[k]-counts[k])}]));
+    const resetAt=new Date(Date.parse(q.day+"T00:00:00+08:00")+86400000).toISOString();
+    return {day:q.day,resetAt,serverTime:new Date(now).toISOString(),cooldownUntil:q.lastAttempt?new Date(q.lastAttempt+60000).toISOString():null,legacyDrafts:q.legacyDrafts,
+      global:stats(q.counts,limits),maxLimits:{...MAX_DAILY_LIMITS},
+      providers:s.providers.map(p=>{const configured=p.dailyLimits??null,own=configured??limits,counts=q.providers[p.id]??emptyCounts(),usage=stats(counts,own);return {id:p.id,label:p.label,model:p.model,configured,usage,available:Object.fromEntries(["draft","curriculum"].map(k=>[k,Math.min(usage[k].remaining,Math.max(0,limits[k]-q.counts[k]))]))}})};
+  }
+  async function view(tx,s){const now=clock();return {revision:s.revision,providers:s.providers.map(publicProvider),primary:s.primary,fallback:s.fallback,approvedEndpoints:[...approvedEndpoints],limit:TEST_LIMIT,used:s.day===date(now)?s.used:0,quota:quotaView(s,await readQuota(tx,now),now)}}
   const admin=a=>fail(a?.authorized===true&&a.role==="admin"&&validId(a.id),"ADMIN_REQUIRED");
   const revision=(s,n)=>fail(Number.isInteger(n)&&s.revision===n,"REVISION_CONFLICT");
   const find=(s,id)=>{fail(validId(id),"INVALID_PROVIDER");const p=s.providers.find(p=>p.id===id);fail(p,"PROVIDER_NOT_FOUND");return p};
@@ -52,8 +73,8 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
     try{return dec.decode(await cryptoImpl.subtle.decrypt({name:"AES-GCM",iv:hexToBytes(p.secret.iv),additionalData:aad(p),tagLength:128},await key,hexToBytes(p.secret.ciphertext)))}
     catch{throw Error("VAULT_DECRYPT_FAILED")}
   }
-  // A single shared inference budget for suggestions and full drafts. No automatic
-  // retry, fallback or accidental extra requests; manual review consumes no quota.
+  // Separate shared daily pools plus per-provider limits. One common cooldown; no
+  // automatic retry, fallback or accidental extra requests. Manual review consumes no quota.
   async function inference(actor,{scope,revision:expected,confirm}={},purpose){
     admin(actor);
     const runner=purpose==="curriculum"?runCurriculumSuggestion:runGeneration;
@@ -61,13 +82,13 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
     const reserved=await transaction(async tx=>{
       const s=await get(tx);revision(s,expected);
       fail(s.primary&&eligible(find(s,s.primary)),"PRIMARY_PROVIDER_REQUIRED");
-      const p=find(s,s.primary),now=clock(),day=date(now);
-      const quota=await tx.get("pilot-generation-quota-v1")??{day:"",used:0,lastAttempt:0};
-      if(quota.day!==day){quota.day=day;quota.used=0}
-      fail(quota.used<3,"GENERATION_DAILY_LIMIT");
+      const p=find(s,s.primary),now=clock(),quota=await readQuota(tx,now);
+      const limits=s.dailyLimits??DEFAULT_DAILY_LIMITS,own=p.dailyLimits??limits,counts=quota.providers[p.id]??emptyCounts();
+      fail(quota.counts[purpose]<limits[purpose],purpose==="curriculum"?"CURRICULUM_DAILY_LIMIT":"GENERATION_DAILY_LIMIT");
+      fail(counts[purpose]<own[purpose],purpose==="curriculum"?"CURRICULUM_PROVIDER_LIMIT":"GENERATION_PROVIDER_LIMIT");
       fail(!quota.lastAttempt||now-quota.lastAttempt>=60000,"GENERATION_COOLDOWN");
-      quota.used++;quota.lastAttempt=now;await tx.put("pilot-generation-quota-v1",quota);
-      return {p:structuredClone(p),revision:s.revision,used:quota.used};
+      quota.counts[purpose]++;counts[purpose]++;quota.providers[p.id]=counts;quota.lastAttempt=now;await tx.put(quotaKey,quota);
+      return {p:structuredClone(p),revision:s.revision,used:quota.counts[purpose],limit:limits[purpose]};
     });
     let result;
     try{
@@ -78,7 +99,7 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
     return transaction(async tx=>{
       const s=await get(tx);
       fail(s.revision===reserved.revision&&s.primary===reserved.p.id&&eligible(find(s,s.primary)),"REVISION_CONFLICT");
-      return {...(purpose==="curriculum"?{suggestion:{objective:result.objective,criteria:result.criteria}}:{draft:result}),used:reserved.used,limit:3,provider:{label:reserved.p.label,model:reserved.p.model}};
+      return {...(purpose==="curriculum"?{suggestion:{objective:result.objective,criteria:result.criteria}}:{draft:result}),used:reserved.used,limit:reserved.limit,quota:quotaView(s,await readQuota(tx,clock()),clock()),provider:{label:reserved.p.label,model:reserved.p.model}};
     });
   }
   const reviewKey=actor=>"pilot-curriculum-review-v1:"+actor.id;
@@ -102,7 +123,19 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
       fail((id===undefined||validId(id))&&(fingerprint===undefined||/^[a-f0-9]{64}$/.test(fingerprint))&&(id||fingerprint),"CURRICULUM_APPROVAL_REQUIRED");
       return transaction(async tx=>(await activeReviews(tx,actor)).find(r=>(!id||r.id===id)&&(!fingerprint||r.fingerprint===fingerprint))??null);
     },
-    async list(actor){admin(actor);return transaction(async tx=>view(await get(tx)))},
+    async list(actor){admin(actor);return transaction(async tx=>view(tx,await get(tx)))},
+    async setQuota(actor,{id=null,draftLimit,suggestionLimit,inherit=false,revision:expected}={}){
+      admin(actor);
+      fail(typeof inherit==="boolean"&&(inherit?(id!==null&&draftLimit===undefined&&suggestionLimit===undefined):
+        validLimit(draftLimit,MAX_DAILY_LIMITS.draft)&&validLimit(suggestionLimit,MAX_DAILY_LIMITS.curriculum)),"INVALID_QUOTA");
+      return transaction(async tx=>{
+        const s=await get(tx);revision(s,expected);
+        const limits={draft:draftLimit,curriculum:suggestionLimit};
+        if(id===null)s.dailyLimits=limits;
+        else{const p=find(s,id);if(inherit)delete p.dailyLimits;else p.dailyLimits=limits}
+        await save(tx,s);return view(tx,s);
+      });
+    },
     async save(actor,input){
       admin(actor);
       const {id,label,model,endpoint,apiKey,revision:expected}=input??{};
@@ -118,9 +151,10 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
         fail(apiKey!==undefined||(old&&old.endpoint===normalized),"NEW_KEY_REQUIRED");
         const secret=apiKey??await open(old);
         const p={id:old?.id??cryptoImpl.randomUUID(),label:label.trim(),model,endpoint:normalized,revision:(old?.revision??0)+1,enabled:false,test:null};
+        if(old?.dailyLimits)p.dailyLimits=old.dailyLimits;
         p.secret=await seal(p,secret);
         if(old){s.providers[s.providers.indexOf(old)]=p;unselect(s,p.id)}else s.providers.push(p);
-        await save(tx,s);return view(s);
+        await save(tx,s);return view(tx,s);
       });
     },
     async setEnabled(actor,{id,enabled,revision:expected}={}){
@@ -129,17 +163,17 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
         const s=await get(tx);revision(s,expected);const p=find(s,id);
         if(enabled)fail(p.test?.status==="PASS"&&p.test.configRevision===p.revision&&approvedEndpoints.includes(p.endpoint),"TEST_REQUIRED");
         p.enabled=enabled;if(!enabled)unselect(s,id);
-        await save(tx,s);return view(s);
+        await save(tx,s);return view(tx,s);
       });
     },
     async remove(actor,{id,revision:expected}={}){
-      admin(actor);return transaction(async tx=>{const s=await get(tx);revision(s,expected);const p=find(s,id);s.providers.splice(s.providers.indexOf(p),1);unselect(s,id);await save(tx,s);return view(s)});
+      admin(actor);return transaction(async tx=>{const s=await get(tx);revision(s,expected);const p=find(s,id);s.providers.splice(s.providers.indexOf(p),1);unselect(s,id);await save(tx,s);return view(tx,s)});
     },
     async select(actor,{primary=null,fallback=null,revision:expected}={}){
       admin(actor);return transaction(async tx=>{
         const s=await get(tx);revision(s,expected);
         fail((primary===null&&fallback===null)||(primary!==null&&eligible(find(s,primary))&&(fallback===null||fallback!==primary&&eligible(find(s,fallback)))),"TEST_REQUIRED");
-        s.primary=primary;s.fallback=fallback;await save(tx,s);return view(s);
+        s.primary=primary;s.fallback=fallback;await save(tx,s);return view(tx,s);
       });
     },
     async test(actor,{id,confirm,revision:expected}={}){
@@ -170,7 +204,7 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
           p.test={...result,configRevision:p.revision,at:new Date(clock()).toISOString()};
           await save(tx,s);
         }
-        return view(s);
+        return view(tx,s);
       });
     }
   };

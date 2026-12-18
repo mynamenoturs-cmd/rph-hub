@@ -53,7 +53,7 @@ The actual source gate checks must all pass independently of the stored map conf
 source excerpts and specifically authorize sending them to the configured primary endpoint.
 No historical RPH examples, personal pupil records, class identifiers, actual teaching date,
 or source file names are included in the model context. No automatic fallback/retry.
-Generation has an isolated 3/day limit and 60-second cooldown; preflight uses no AI quota.
+Generation has an isolated configurable daily pool (default 20 RPH), separate suggestions pool (default 5), and a shared 60-second inference cooldown; preflight uses no AI quota.
 Source and provider revision are rechecked at generation, and source text stays locked.
 The draft must pass both gates, is displayed for human review, and is **not** written to
 the production database, Drive or Google Classroom. No new database schema or changes to
@@ -90,8 +90,7 @@ explicit session on the first date is reviewable; no later session is inferred.
 
 Before human approval, the candidate is not a grounded RPH scope (gate score 0).
 A teacher can enter objective and success criterion manually or explicitly request an
-optional, one-call AI suggestion from the selected tested primary provider. Both the
-suggestion and full RPH share the existing 3/day and 60-second cooldown. Suggestions
+optional, one-call AI suggestion from the selected tested primary provider. Suggestions and full RPH use separate configurable daily pools and share a 60-second cooldown. Suggestions
 never establish source accuracy. The teacher must confirm the source, goals and precise
 date/session. A bounded owner-specific approval (up to 30 records, 30 days) is stored
 in the isolated pilot Durable Object, tied to the candidate fingerprint. All generation
@@ -99,3 +98,16 @@ and draft edits re-prove the original sources and match the approval. The standa
 Accuracy Gate and Pedagogical Quality Gate still run on the final RPH. No production
 Lesson Map, timetable, master data, Drive or Classroom record is modified. A source
 revision invalidates the pilot approval. Teacher verification remains mandatory.
+
+
+### AI Usage & Quota Manager (isolated pilot)
+The allowlisted administrator can set global daily limits (0–50 full RPH and
+0–20 objective/criterion suggestions) and individual provider caps; inherited caps
+follow the global settings. Effective remaining quota is the lower of global and
+provider remaining allowances. All admins share the isolated vault's usage.
+Reservations are atomic before requests, failed attempts count, switching/editing
+providers and changing caps do not reset global usage, and midnight Malaysia time
+resets both daily pools. Existing shared daily reservations are conservatively
+counted as RPH attempts; the old record did not identify their purpose/provider.
+Manual review and preflight are free of inference quota. Provider smoke tests
+retain their separate 5/day limit. Quotas count requests, not billing or tokens.
