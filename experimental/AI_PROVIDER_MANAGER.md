@@ -11,7 +11,10 @@ Branch: `test/ai-erph-workflow-pilot`. Do not merge or deploy to production yet.
 - Each explicit test consumes at most one upstream call, five per Malaysia calendar day, at least 60 seconds apart; a failure also counts. Only a synthetic fixture is used. Both Accuracy and Pedagogical Quality Gates required. No automatic fallback during tests. Retests/edits unselect and disable the configuration until a new pass.
 - Provider selection is stored, not wired to actual RPH generation yet. It must later flow into the existing authenticated, server-verified source resolver and per-job budget policy; do not bypass either gate or teacher review.
 
-## One-time deployment (not performed automatically)
+## Locked bootstrap workflow
+Create the isolated Worker only with an explicitly approved **test-branch** commit whose message begins `test(pilot): bootstrap locked provider vault`. The workflow checks the exact isolated name, disabled switches and SQLite migration before deployment. It refuses to overwrite an existing Worker, verifies the disabled subdomain and application lock, and initializes the encryption secret once without printing it. It does not deploy Pages, enable the vault, activate billing or call any provider. A separate `CLOUDFLARE_WORKERS_TOKEN` Action secret is optional; otherwise it uses the existing `CLOUDFLARE_API_TOKEN`. The master secret is not rotated, even on a subsequent explicit bootstrap commit. If the master secret is lost, stored provider keys become unreadable; providers must be re-registered.
+
+## One-time activation (after locked bootstrap)
 1. Cloudflare account API token: Account > Workers Scripts > Edit; scope to the account hosting the isolated Worker. Existing Pages Edit token alone does not grant Worker deployment. No production route.
 2. Install Agents SDK and Wrangler dependencies in an isolated checkout. The SDK version is the same as the integration CI.
    `npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0 wrangler@4`
