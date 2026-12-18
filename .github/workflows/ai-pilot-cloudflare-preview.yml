@@ -79,7 +79,7 @@ jobs:
   inference:
     if: >-
       github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
-      (vars.RPH_AI_SMOKE == '1' || (github.run_attempt == 1 && github.event.head_commit.message == 'feat(pilot): pedagogical quality gate for complete compact RPH and one model smoke'))
+      (vars.RPH_AI_SMOKE == '1' || (github.run_attempt == 1 && github.event.head_commit.message == 'fix(pilot): test full teaching skills with one bounded pedagogical smoke'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -93,6 +93,8 @@ jobs:
         run: |
           node tests/ai-workers-model.test.mjs
           node tests/ai-source-grounded.test.mjs
+      - name: Install isolated Agents SDK for real teaching skills
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0
       - name: One explicitly enabled synthetic Workers AI call
         env:
           RPH_AI_SMOKE: '1'

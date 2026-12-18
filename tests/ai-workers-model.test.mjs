@@ -14,6 +14,7 @@ async function testProvider(createWorkersAIModel,createGroundedEngine){
   const draft=await engine.generate(scope,createWorkersAIModel({ai,enabled:true}));
   check("Official model configured",last.model==="@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   check("Structured JSON schema requested",last.request.response_format.type==="json_schema"&&last.request.response_format.json_schema.additionalProperties===false);
+  check("Structured phase schema requests specific complete teacher and pupil actions",last.request.response_format.json_schema.properties.phases.items.properties.teacher.description.includes("exact task detail")&&last.request.response_format.json_schema.properties.phases.items.properties.pupils.description.includes("partner/group")&&last.request.response_format.json_schema.properties.phases.minItems===3);
   check("PBD criterion constrained to the verified source",JSON.stringify(last.request.response_format.json_schema.properties.pbd.properties.criterion.enum)===JSON.stringify([scope.curriculum.criteria]));
   check("Criterion copy instruction explicit",last.request.messages[0].content.includes("pbd.criterion must be copied verbatim"));
   const wrongCriterion=copy(good);wrongCriterion.pbd.criterion="At least three correct.";
