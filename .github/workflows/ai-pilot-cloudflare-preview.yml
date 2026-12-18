@@ -77,7 +77,9 @@ jobs:
           echo 'Verified preview deployment; canonical production deployment unchanged.'
           echo 'Cloudflare synthetic preview verified. Production unchanged.' >> "$GITHUB_STEP_SUMMARY"
   inference:
-    if: github.ref == 'refs/heads/test/ai-erph-workflow-pilot' && (vars.RPH_AI_SMOKE == '1' || (github.run_attempt == 1 && github.event.head_commit.message == 'ci(pilot): retry preview and run one authorized synthetic Workers AI smoke'))
+    if: >-
+      github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
+      (vars.RPH_AI_SMOKE == '1' || (github.run_attempt == 1 && github.event.head_commit.message == 'ci(pilot): rerun preview and authorized one-call AI smoke'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
