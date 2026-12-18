@@ -15,7 +15,8 @@ jobs:
       startsWith(github.event.head_commit.message, 'feat(pilot): connect verified generation') ||
       startsWith(github.event.head_commit.message, 'feat(pilot): smart matching and editor') ||
       startsWith(github.event.head_commit.message, 'fix(pilot): explain source readiness') ||
-      startsWith(github.event.head_commit.message, 'feat(pilot): curriculum review center'))
+      startsWith(github.event.head_commit.message, 'feat(pilot): curriculum review center') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): verify curriculum deployment'))
     concurrency:
       group: rph-ai-vault-pilot-bootstrap
       cancel-in-progress: false
@@ -95,8 +96,11 @@ jobs:
             [[ "$(get "$api/subdomain" "$tmp/account-subdomain.json")" == 200 ]]
             [[ "https://$worker.$(jq -er '.result.subdomain | select(test("^[a-z0-9-]+$"))' "$tmp/account-subdomain.json").workers.dev" == "$origin" ]]
           }
+          echo "Checking existing pilot configuration"
           read_settings "$tmp/before.json"
+          echo "Checking existing secret names"
           verify_secret_names
+          echo "Checking isolated subdomain"
           verify_subdomain
           # Refuse to overwrite an unknown binding type or any noncanonical existing endpoint.
           prior="$(jq -er '[.result.bindings[]?|select(.name=="RPH_PROVIDER_APPROVED_ENDPOINTS")] | if length==0 then "" elif length==1 and .[0].type=="plain_text" then .[0].text else error("Unknown endpoint binding type") end' "$tmp/before.json")"
@@ -107,11 +111,17 @@ jobs:
           console.log([...new Set(endpoints)].join(","));
           JS
           )"
+          maintenance="$(git log -1 --format=%s)"
+          if [[ "$maintenance" == "fix(pilot): verify curriculum deployment"* ]]; then
+            [[ "$prior" == "$combined" ]] || { echo "Expected endpoint missing from pilot; refusing verification-only change"; exit 1; }
+            echo "Verification only: no deployment or configuration changes"
+          fi
           # Deploy guarded pilot maintenance only. Do not rotate secrets,
           # upload new credentials, change routes, or touch Pages. Retain existing variables.
           if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* ]]; then
             npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
           fi
+          echo "Checking post-maintenance configuration"
           read_settings "$tmp/after.json"
           verify_secret_names
           verify_subdomain
@@ -120,7 +130,8 @@ jobs:
           for when in before after; do
             jq -S '[.result.bindings[]|select(.name!="RPH_PROVIDER_APPROVED_ENDPOINTS")|{name,type,namespace_id,class_name,text}]|sort_by(.name)' "$tmp/$when.json" > "$tmp/$when-bindings.json"
           done
-          cmp -s "$tmp/before-bindings.json" "$tmp/after-bindings.json"
+          cmp -s "$tmp/before-bindings.json" "$tmp/after-bindings.json" || { echo "Pilot binding metadata changed"; exit 1; }
+          echo "Binding metadata matches; checking public portal"
           curl --silent --show-error --fail --retry 3 --retry-delay 2 --retry-all-errors --max-time 30 -o "$tmp/index.html" "$origin/"
           grep -q 'Log masuk pentadbir' "$tmp/index.html"
           if [[ "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* ]]; then
@@ -128,22 +139,34 @@ jobs:
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"slots","date":"2026-08-17"}' -o "$tmp/generation-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/generation-denied.json" >/dev/null
           fi
-          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* ]]; then
-            curl --silent --show-error --fail --max-time 30 -o "$tmp/pilot.js" "$origin/pilot.js"
-            grep -Fq 'Sunting draf' "$tmp/pilot.js"
-            grep -Fq 'Padanan RPT' "$tmp/pilot.js"
+          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* ]]; then
+            echo "Checking live asset markers"
+            for attempt in 1 2 3 4 5 6; do
+              if curl --silent --show-error --fail --max-time 30 -H 'Cache-Control: no-cache' -o "$tmp/pilot.js" "$origin/pilot.js?verify=$GITHUB_SHA-$attempt" &&
+                 grep -Fq 'Sunting draf' "$tmp/pilot.js" && grep -Fq 'Padanan RPT' "$tmp/pilot.js" &&
+                 { [[ "$maintenance" != "feat(pilot): curriculum review center"* && "$maintenance" != "fix(pilot): verify curriculum deployment"* ]] || grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"; }; then
+                echo "Live asset verified"
+                break
+              fi
+              [[ "$attempt" != 6 ]] || { echo "Expected live asset markers not found"; exit 1; }
+              sleep 4
+            done
             for action in match review; do
+              echo "Checking anonymous $action"
               [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d "{\"action\":\"$action\"}" -o "$tmp/editor-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
               jq -e '.error=="ADMIN_REQUIRED"' "$tmp/editor-denied.json" >/dev/null
             done
           fi
-          if [[ "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* ]]; then
+          if [[ "$maintenance" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* ]]; then
+            echo "Checking curriculum review anonymous rejection"
             grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"
             for action in inspectMap suggestMap approveMap; do
+              echo "Checking anonymous $action"
               [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d "{\"action\":\"$action\"}" -o "$tmp/review-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
               jq -e '.error=="ADMIN_REQUIRED"' "$tmp/review-denied.json" >/dev/null
             done
           fi
+          echo "Checking response headers and session protection"
           curl --silent --show-error --fail --max-time 30 -D "$tmp/headers.txt" -o /dev/null "$origin/"
           grep -qi "^referrer-policy: strict-origin" "$tmp/headers.txt"
           [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: null" -o "$tmp/null-origin.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]
