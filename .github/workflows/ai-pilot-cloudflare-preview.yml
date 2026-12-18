@@ -79,7 +79,8 @@ jobs:
   inference:
     if: >-
       github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
-      (vars.RPH_AI_SMOKE == '1' || (github.run_attempt == 1 && github.event.head_commit.message == 'fix(pilot): test full teaching skills with one bounded pedagogical smoke'))
+      github.run_attempt == 1 &&
+      startsWith(github.event.head_commit.message, 'test(pilot): run workers AI once')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

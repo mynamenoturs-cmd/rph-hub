@@ -22,7 +22,7 @@ jobs:
       - name: Run all synthetic AI pilot suites
         run: |
           set -euo pipefail
-          for f in tests/ai-erph-workflow-pilot.test.mjs tests/ai-source-grounded.test.mjs tests/ai-weekly-rph.test.mjs tests/rph-library-quality-gate.test.mjs tests/ai-workers-model.test.mjs tests/rph-education-agent.test.mjs tests/ai-custom-durable.test.mjs tests/ai-control-center.test.mjs tests/ai-generation-center.test.mjs tests/ai-weekly-docx.test.mjs; do
+          for f in tests/ai-erph-workflow-pilot.test.mjs tests/ai-source-grounded.test.mjs tests/ai-weekly-rph.test.mjs tests/rph-library-quality-gate.test.mjs tests/ai-workers-model.test.mjs tests/rph-education-agent.test.mjs tests/ai-custom-durable.test.mjs tests/ai-provider-config.test.mjs tests/ai-control-center.test.mjs tests/ai-generation-center.test.mjs tests/ai-weekly-docx.test.mjs; do
             node "$f"
           done
       - name: Build isolated static preview
