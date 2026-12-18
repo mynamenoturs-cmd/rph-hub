@@ -58,3 +58,20 @@ Source and provider revision are rechecked at generation, and source text stays 
 The draft must pass both gates, is displayed for human review, and is **not** written to
 the production database, Drive or Google Classroom. No new database schema or changes to
 production are necessary for this pilot.
+
+### Pilot: Smart Curriculum Matching and Smart RPH Editor
+
+Selecting a timetable slot searches only the account's indexed RPT for that exact
+subject, year and academic year. Explicit Group B date ranges identify the week;
+ISO/calendar-week guessing is prohibited. Missing or ambiguous results allow manual
+week selection, but the existing server Accuracy Gate independently checks the exact
+linked RPT and lesson scope before generation. No AI call or quota is used for matching.
+
+After generation, the teacher may edit phase durations, teacher/pupil actions, formative
+assessment, differentiation, PBD method/evidence and existing optional suggestions.
+The verified curriculum, textbook references, task IDs and success criterion remain locked.
+The server re-resolves the source fingerprint and runs the **same Accuracy and Pedagogical
+Quality Gates**, without accessing the provider or consuming inference quota. Rejected
+edits do not replace the prior draft. The validated draft can be copied as plain text.
+This remains an in-session pilot; no cloud draft persistence, Word/Drive export, classroom
+submission, or AI regeneration of individual sections is enabled by this change.

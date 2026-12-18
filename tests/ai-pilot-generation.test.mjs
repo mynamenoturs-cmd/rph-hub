@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createPilotSourceResolver} from "../experimental/ai-pilot-source-resolver.mjs";
+import {createPilotSourceResolver,matchRptCalendar} from "../experimental/ai-pilot-source-resolver.mjs";
 import {createPilotGenerationHandler} from "../experimental/ai-pilot-generation-http.mjs";
 import {createProviderVault,DEFAULT_ENDPOINTS} from "../experimental/ai-provider-vault.mjs";
 import {createPilotGeneration} from "../experimental/ai-provider-vault-smoke.mjs";
@@ -12,6 +12,7 @@ const req=body=>new Request(origin+"/api/pilot/generation",{method:"POST",header
 const selection={date:"2027-01-18",slotId:id(2),week:3,language:"ms",teachingPreferences:{mode:"balanced",length:"compact",activities:["pak21","diff"]}};
 const action="Bimbing murid membina ayat berdasarkan frasa yang diberikan.";
 const book="8 Latihan frasa. "+action+" Susun Frasa Membina ayat dengan frasa nama dan frasa kerja. Contoh: Kucing itu tidur.";
+const validDraft=criterion=>({phases:[{name:"Set induksi",minutes:5,coreTaskIds:[],teacher:"Tunjukkan contoh frasa nama.",pupils:"Murid membaca contoh frasa.",assessment:"Respons lisan"},{name:"Bina ayat",minutes:20,coreTaskIds:["task-1"],teacher:"Modelkan frasa nama dan frasa kerja menggunakan contoh kucing itu tidur.",pupils:"Murid berpasangan membina dan membanding ayat berdasarkan frasa nama.",assessment:"Semak dua ayat murid."},{name:"Penutup",minutes:5,coreTaskIds:[],teacher:"Pilih dua contoh ayat.",pupils:"Murid jelaskan pola ayat.",assessment:"Tiket keluar"}],suggestions:[],differentiation:{support:"Susun kad frasa dengan bimbingan guru.",core:"Bina dua ayat menggunakan frasa diberi.",challenge:"Jelaskan peranan setiap frasa dalam ayat."},pbd:{method:"Pemerhatian",evidence:"Dua ayat bertulis murid.",criterion}});
 const fixture=()=>{
  const rows={
   timetable_entries:[{id:id(2),class_id:id(3),subject_id:id(4),day_of_week:1,start_time:"08:00:00",end_time:"08:30:00"}],
@@ -32,8 +33,8 @@ const fixture=()=>{
   assert.equal(opts.redirect,"manual");
   assert.equal(opts.method,undefined);
   calls.push(table);
-  if(table!=="source_pages"){if(table==="subjects")assert.equal(u.searchParams.get("id"),"in.("+id(4)+")");else assert.equal(u.searchParams.get("teacher_id"),"eq."+actor.id);return Response.json(rows[table]??[])}
-  const doc=u.searchParams.get("document_id").slice(3);assert.ok([id(6),id(7),id(8)].includes(doc));return Response.json(rows.source_pages[doc]);
+  if(table!=="source_pages"){if(table==="subjects")assert.equal(u.searchParams.get("id"),"in.("+id(4)+")");else assert.equal(u.searchParams.get("teacher_id"),"eq."+actor.id);return Response.json(table==="source_documents"&&u.searchParams.has("source_type")?rows[table].filter(d=>d.source_type==="rpt"&&d.extraction_status==="indexed"):rows[table]??[])}
+  const doc=u.searchParams.get("document_id").slice(3);assert.ok([id(6),id(7),id(8)].includes(doc));if(u.searchParams.has("or")){assert.equal(doc,id(6));assert.match(u.searchParams.get("or"),/18\.01\.2027/)}return Response.json(rows.source_pages[doc]);
  };
  const resolver=createPilotSourceResolver({env,request:req({}),actor,fetcher});
  return {rows,calls,fetcher,resolver};
@@ -78,7 +79,7 @@ test("generation HTTP re-resolves and rejects raw context, no confirmation, and 
 test("vault real generator uses selected tested primary only, quota separate, no fallback, no key exposed",async()=>{
  const f=fixture(),{scope}=await f.resolver.prepare(selection);
  const store=new Map();let now=Date.parse("2027-01-18T01:00:00Z"),calls=0;
- const modelDraft={phases:[{name:"Set induksi",minutes:5,coreTaskIds:[],teacher:"Tunjukkan contoh frasa nama.",pupils:"Murid membaca contoh frasa.",assessment:"Respons lisan"},{name:"Bina ayat",minutes:20,coreTaskIds:["task-1"],teacher:"Modelkan frasa nama dan frasa kerja menggunakan contoh kucing itu tidur.",pupils:"Murid berpasangan membina dan membanding ayat berdasarkan frasa nama.",assessment:"Semak dua ayat murid."},{name:"Penutup",minutes:5,coreTaskIds:[],teacher:"Pilih dua contoh ayat.",pupils:"Murid jelaskan pola ayat.",assessment:"Tiket keluar"}],suggestions:[],differentiation:{support:"Susun kad frasa dengan bimbingan guru.",core:"Bina dua ayat menggunakan frasa diberi.",challenge:"Jelaskan peranan setiap frasa dalam ayat."},pbd:{method:"Pemerhatian",evidence:"Dua ayat bertulis murid.",criterion:scope.curriculum.criteria}};
+ const modelDraft=validDraft(scope.curriculum.criteria);
  const generator=createPilotGeneration({loadCatalog:async()=>({activate:()=>({ok:true,value:"Use source tasks."})}),approvedEndpoints:DEFAULT_ENDPOINTS,fetcher:async(url,opts)=>{
   calls++;assert.equal(url,DEFAULT_ENDPOINTS[0]);assert.equal(opts.headers.authorization,"Bearer test-secret");const body=JSON.parse(opts.body),context=JSON.parse(body.messages[1].content);
   assert.equal(body.model,"test-model");assert.equal(context.classId,undefined);assert.equal(context.date,undefined);assert.equal(context.sources[0].id,"rpt");assert.ok(!JSON.stringify(body).includes(actor.id));return Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify(modelDraft)}}]})
@@ -93,4 +94,40 @@ test("vault real generator uses selected tested primary only, quota separate, no
   now+=60000;
  }
  await assert.rejects(vault.generate(actor,{scope,confirm:true,revision:v.revision}),/GENERATION_DAILY_LIMIT/);assert.equal(calls,3);assert.equal((await vault.list(actor)).used,1);
+});
+
+test("auto week from explicit Kumpulan B ranges; no ISO guessing and ambiguous ranges rejected",async()=>{
+ const f=fixture();
+ const result=await f.resolver.matchWeek({date:selection.date,slotId:selection.slotId});
+ assert.deepEqual(result,{week:3,start:"2027-01-18",end:"2027-01-22",session:1});
+ assert.deepEqual(matchRptCalendar("MINGGU 12\nKump A: 25.04.2027-29.04.2027 | Kump B: 26.04.2027-02.05.2027\nBM2-M12-S1Sesi 1", "2027-05-01"),[{week:12,start:"2027-04-26",end:"2027-05-02"}]);
+ assert.deepEqual(matchRptCalendar("MINGGU 3\nKump A: 17.01.2027-21.01.2027","2027-01-18"),[]);
+ assert.deepEqual(matchRptCalendar("MINGGU 3\nKump B: 18.01.2026-22.01.2026","2027-01-18"),[]);
+ assert.deepEqual(matchRptCalendar("MINGGU 3\nKump B: 18.01.2027-29.01.2027","2027-01-18"),[]);
+ f.rows.source_pages[id(6)][0].content+="\nMINGGU 4\nKump B: 18.01.2027-22.01.2027\nBM2-M04-S1Sesi 1";
+ await assert.rejects(f.resolver.matchWeek({date:selection.date,slotId:selection.slotId}),/RPT_WEEK_AMBIGUOUS/);
+ f.rows.source_pages[id(6)][0].content="MINGGU 3\nKump A: 18.01.2027-22.01.2027";
+ await assert.rejects(f.resolver.matchWeek({date:selection.date,slotId:selection.slotId}),/RPT_WEEK_NOT_FOUND/);
+});
+
+test("manual editor rechecks both gates and locked curriculum, never calls provider or consumes quota",async()=>{
+ const f=fixture(),prepared=await f.resolver.prepare(selection),edits=validDraft(prepared.scope.curriculum.criteria);
+ const h=createPilotGenerationHandler({env,vault:{list:async()=>{throw Error("provider config accessed")},generate:async()=>{throw Error("provider called")}},authenticate:async()=>actor,origin,fetcher:f.fetcher});
+ const match=await (await h(req({action:"match",date:selection.date,slotId:selection.slotId}))).json();
+ assert.equal(match.match.week,3);
+ const review={action:"review",...selection,fingerprint:prepared.fingerprint,edits};
+ let out=await (await h(req(review))).json();
+ assert.equal(out.reviewStatus,"PASS_BOTH_GATES");assert.equal(out.draft.curriculum.sp,"5.3.1");assert.equal(out.draft.phases[1].coreTasks[0].text,action);
+ assert.equal((await (await h(req({...review,edits:{...edits,curriculum:{sp:"9.9.9"}}}))).json()).error,"AI_SCHEMA_INVALID");
+ assert.equal((await (await h(req({...review,edits:{...edits,pbd:{...edits.pbd,criterion:"Changed criterion"}}}))).json()).error,"PBD_CRITERION_MISMATCH");
+ const wrong=structuredClone(edits);wrong.phases[1].minutes=10;
+ assert.equal((await (await h(req({...review,edits:wrong}))).json()).error,"DURATION_MISMATCH");
+ const generic=structuredClone(edits);generic.phases[1].teacher="Bimbing murid";
+ assert.equal((await (await h(req({...review,edits:generic}))).json()).error,"PEDAGOGY_GENERIC_MAIN_ACTIVITY");
+ const noCore=structuredClone(edits);noCore.phases[1].coreTaskIds=[];
+ assert.equal((await (await h(req({...review,edits:noCore}))).json()).error,"CORE_TASK_COVERAGE_FAILED");
+ const noPak=structuredClone(edits);noPak.phases[1].pupils="Murid secara individu membina tiga ayat menggunakan frasa nama.";
+ assert.equal((await (await h(req({...review,edits:noPak}))).json()).error,"PEDAGOGY_PAK21_NOT_EMBEDDED");
+ f.rows.lesson_maps[0].updated_at="2027-01-02";
+ assert.equal((await (await h(req(review))).json()).error,"SOURCE_CHANGED");
 });

@@ -12,11 +12,43 @@ const dateKey=x=>{
   const d=new Date(x+"T00:00:00Z");return Number.isFinite(+d)&&d.toISOString().slice(0,10)===x?x:null;
 };
 const rptDate=x=>{const m=/^(\d{1,2})[./-](\d{1,2})[./-](20\d{2})$/.exec(x);return m?dateKey(m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0")):null};
+// Week numbers come only from an explicit RPT Group B date range, never ISO weeks.
+const weekHeaders=text=>[...text.matchAll(/^\s*(?:MINGGU|WEEK)\s+(\d{1,2})\s*$/gmi)];
+const groupB=/\b(?:Kump(?:ulan)?|Group)\s*B\s*:\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\s*[-–]\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})/gi;
+function verifiedRange(block,date){
+  const hits=[...block.matchAll(groupB)];
+  if(hits.length!==1)return null;
+  const start=rptDate(hits[0][1]),end=rptDate(hits[0][2]),y=date.slice(0,4);
+  if(!start||!end||!start.startsWith(y)||!end.startsWith(y)||!(start<=date&&date<=end)||(Date.parse(end)-Date.parse(start))>6*86400000)return null;
+  return {start,end};
+}
+export function matchRptCalendar(text,date){
+  if(typeof text!=="string"||!dateKey(date))return [];
+  const headers=weekHeaders(text),matches=[];
+  for(let i=0;i<headers.length;i++){
+    const h=headers[i],week=+h[1];if(week<1||week>53)continue;
+    const block=text.slice(h.index+h[0].length,headers[i+1]?.index??text.length);
+    // Date range must be in the header before an explicit session row.
+    const firstSession=block.search(/^(?:[A-Za-z0-9-]*[MW]\d{1,2}-S\d{1,2})(?=Sesi\s|Lesson\s|Session\s|\s|$)/mi);
+    const range=verifiedRange(firstSession>=0?block.slice(0,firstSession):block.slice(0,900),date);
+    if(range)matches.push({week,...range});
+  }
+  return matches;
+}
+function dateSearchPatterns(date){
+  const base=Date.parse(date+"T00:00:00Z"),patterns=new Set();
+  // Range can begin up to six days earlier, including across month boundaries.
+  for(let i=0;i<=6;i++){
+    const [y,m,d]=new Date(base-i*86400000).toISOString().slice(0,10).split("-");
+    for(const sep of [".","/","-"])for(const dd of new Set([d,String(+d)]))for(const mm of new Set([m,String(+m)]))patterns.add("content.like.*"+dd+sep+mm+sep+y+"*");
+  }
+  return "("+[...patterns].join(",")+")";
+}
 const minutes=t=>{const m=/^(\d{2}):(\d{2})(?::00)?$/.exec(t??"");return m&&+m[1]<24&&+m[2]<60?+m[1]*60+ +m[2]:NaN};
 const one=(rows,code)=>{fail(rows.length===1,code);return rows[0]};
 const bySlot=(a,b)=>Number(a.day_of_week)-Number(b.day_of_week)||minutes(a.start_time)-minutes(b.start_time);
 const digest=async v=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(v))))).map(b=>b.toString(16).padStart(2,"0")).join("");
-export const generationErrors=new Set(["INVALID_SELECTION","TIMETABLE_MISSING","TIMETABLE_AMBIGUOUS","LESSON_MAP_MISSING","LESSON_MAP_AMBIGUOUS","MAP_REVIEW_REQUIRED","SOURCE_LINK_MISSING","SOURCE_NOT_INDEXED","RPT_SESSION_UNPROVEN","RPT_DATE_UNPROVEN","DSKP_UNPROVEN","TEXTBOOK_UNPROVEN","SOURCE_TASK_UNPROVEN","SOURCE_SCOPE_UNSUPPORTED","SOURCE_READ_FAILED","SOURCE_RESULT_TOO_LARGE","TEACHING_PREFERENCES_INVALID"]);
+export const generationErrors=new Set(["INVALID_SELECTION","RPT_WEEK_NOT_FOUND","RPT_WEEK_AMBIGUOUS","TIMETABLE_MISSING","TIMETABLE_AMBIGUOUS","LESSON_MAP_MISSING","LESSON_MAP_AMBIGUOUS","MAP_REVIEW_REQUIRED","SOURCE_LINK_MISSING","SOURCE_NOT_INDEXED","RPT_SESSION_UNPROVEN","RPT_DATE_UNPROVEN","DSKP_UNPROVEN","TEXTBOOK_UNPROVEN","SOURCE_TASK_UNPROVEN","SOURCE_SCOPE_UNSUPPORTED","SOURCE_READ_FAILED","SOURCE_RESULT_TOO_LARGE","TEACHING_PREFERENCES_INVALID"]);
 export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>globalThis.fetch(...a)}){
   fail(actor?.authorized&&actor.role==="admin"&&uuid(actor.id),"ADMIN_REQUIRED");
   const token=request.headers.get("authorization");
@@ -57,6 +89,22 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
       return [{id:t.id,classId:c.id,classLabel:c.name,year:+c.year,subjectId:s.id,subjectLabel:s.name,duration,session:weekly.findIndex(x=>x.id===t.id)+1,weeklyCount:weekly.length,start:t.start_time,end:t.end_time}];
     });
   }
+  async function matchWeek({date,slotId}){
+    fail(dateKey(date)&&uuid(slotId),"INVALID_SELECTION");
+    const slot=one((await slots(date)).filter(t=>t.id===slotId),"TIMETABLE_MISSING");
+    // Only the teacher's own, indexed RPTs of the exact subject, year and session.
+    const docs=await read("source_documents",{...own,subject_id:"eq."+slot.subjectId,year:"eq."+slot.year,academic_year:"eq."+date.slice(0,4),source_type:"eq.rpt",extraction_status:"eq.indexed",select:"id,source_type,extraction_status"},8);
+    fail(docs.length>0&&docs.every(d=>uuid(d.id)&&d.source_type==="rpt"&&d.extraction_status==="indexed"),"RPT_WEEK_NOT_FOUND");
+    const matches=[];
+    for(const d of docs){
+      const rows=await read("source_pages",{document_id:"eq."+d.id,select:"page_no,content",or:dateSearchPatterns(date)},20);
+      for(const p of rows)for(const m of matchRptCalendar(p.content,date))matches.push({...m,doc:d.id});
+    }
+    const distinct=new Map(matches.map(m=>[JSON.stringify(m),m]));
+    fail(distinct.size>0,"RPT_WEEK_NOT_FOUND");
+    const result=one([...distinct.values()],"RPT_WEEK_AMBIGUOUS");
+    return {week:result.week,start:result.start,end:result.end,session:slot.session};
+  }
   async function prepare({date,slotId,week,language,teachingPreferences}){
     fail(dateKey(date)&&uuid(slotId)&&Number.isInteger(week)&&week>=1&&week<=53&&["ms","en"].includes(language),"INVALID_SELECTION");
     const slot=one((await slots(date)).filter(t=>t.id===slotId),"TIMETABLE_MISSING");
@@ -88,12 +136,11 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
     const rowStart=rt.search(stableMarker);
     fail(rowStart>=0,"RPT_SESSION_UNPROVEN");
     const preceding=rt.slice(0,rowStart);
-    const headers=[...preceding.matchAll(/^\s*(?:MINGGU|WEEK)\s+(\d{1,2})\s*$/gmi)];
+    const headers=weekHeaders(preceding);
     const header=headers.at(-1);
     fail(header&&+header[1]===week,"RPT_SESSION_UNPROVEN");
-    const group=preceding.slice(header.index).match(/(?:Kump(?:ulan)?|Group)\s*B\s*:\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\s*[-–]\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})/i);
-    const start=group&&rptDate(group[1]),end=group&&rptDate(group[2]);
-    fail(start&&end&&start<=date&&date<=end&&start.startsWith(String(academicYear))&&end.startsWith(String(academicYear))&&(Date.parse(end)-Date.parse(start))<=6*86400000,"RPT_DATE_UNPROVEN");
+    const range=verifiedRange(preceding.slice(header.index),date);
+    fail(range,"RPT_DATE_UNPROVEN");
     const after=rt.slice(rowStart+stable.length);
     const rowEnd=after.search(/^(?:[A-Za-z0-9-]*M\d{1,2}-S\d{1,2}|[A-Za-z0-9-]*W\d{1,2}-S\d{1,2}|MINGGU\s+\d{1,2}|WEEK\s+\d{1,2})/mi);
     const row=norm(stable+after.slice(0,rowEnd<0?1600:rowEnd));
@@ -131,7 +178,7 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
     // Verify every locked field with the same engine used after provider inference.
     await createGroundedEngine().verifyScope(scope);
     const fingerprint=await digest({scope,slotId,mapId:m.id,mapRevision:m.updated_at,docRevisions:[rpt,dskp,book].map(d=>[d.id,d.updated_at]),rptPage:rptRows[0].page_no,dsPage:ds.page,pdf});
-    return {scope,fingerprint,preview:{subject:slot.subjectLabel,year,week,session,date,duration:slot.duration,checks:scope.gate.checks,curriculum:scope.curriculum,sources:scope.sources.map(({kind,page,excerpt})=>({kind,page,excerpt})),coreTask:action}};
+    return {scope,fingerprint,preview:{subject:slot.subjectLabel,year,week,session,date,rptRange:range,duration:slot.duration,checks:scope.gate.checks,curriculum:scope.curriculum,sources:scope.sources.map(({kind,page,excerpt})=>({kind,page,excerpt})),coreTask:action}};
   }
-  return {slots,prepare};
+  return {slots,matchWeek,prepare};
 }

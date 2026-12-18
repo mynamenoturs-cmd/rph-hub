@@ -2,6 +2,21 @@ const el=(tag,text,attrs={})=>{const node=document.createElement(tag);if(text!=n
 const option=(value,label)=>el("option",label,{value});
 const errorLabels={
   PRIMARY_PROVIDER_REQUIRED:"Aktifkan provider yang telah lulus ujian, pilih sebagai provider utama dan simpan pilihan.",
+  RPT_WEEK_NOT_FOUND:"Minggu tidak dapat dikenal pasti daripada julat Kumpulan B RPT. Semak sumber atau masukkan minggu sebenar secara manual; Accuracy Gate tetap wajib lulus.",
+  RPT_WEEK_AMBIGUOUS:"Lebih daripada satu julat RPT sepadan. Pilih minggu sebenar secara manual selepas menyemak RPT; tiada minggu diteka.",
+  INVALID_SELECTION:"Pilih tarikh, slot dan minggu RPT yang sah.",
+  DURATION_MISMATCH:"Jumlah minit semua fasa mesti sama dengan slot jadual.",
+  PHASE_INVALID:"Lengkapkan setiap fasa dengan minit yang sah dan tindakan yang jelas.",
+  CORE_TASK_COVERAGE_FAILED:"Tugasan buku teks mesti kekal dalam fasa utama.",
+  DRAFT_TOO_VERBOSE:"Suntingan terlalu panjang untuk pilihan panjang RPH. Ringkaskan ayat.",
+  PEDAGOGY_GENERIC_MAIN_ACTIVITY:"Nyatakan tindakan guru, tugas murid dan bentuk pentaksiran yang lebih khusus.",
+  PEDAGOGY_GENERIC_OPEN_CLOSE:"Lengkapkan set induksi dan penutup dengan tindakan ringkas yang jelas.",
+  PEDAGOGY_SOURCE_ANCHOR_REQUIRED:"Kaitkan aktiviti utama dengan tajuk atau tugasan sumber sebenar.",
+  PEDAGOGY_PAK21_NOT_EMBEDDED:"Kekalkan interaksi PAK21 yang jelas: murid berpasangan atau berkumpulan membincangkan, membanding atau membentangkan jawapan.",
+  PEDAGOGY_DIFFERENTIATION_TOO_GENERIC:"Bezakan bimbingan, asas dan pengayaan dengan tugasan yang khusus.",
+  PEDAGOGY_PBD_EVIDENCE_TOO_GENERIC:"Nyatakan bukti pembelajaran yang dapat diperhatikan.",
+  PEDAGOGY_PHASE_SEQUENCE:"Kekalkan susunan set induksi, aktiviti utama dan penutup.",
+  SUGGESTION_INVALID:"Cadangan pilihan mesti memenuhi tempoh fasa dan kekal berkaitan tugasan utama.",
   TIMETABLE_MISSING:"Tiada slot jadual milik akaun ini bagi tarikh dipilih. Semak jadual dan sesi akademik.",
   LESSON_MAP_MISSING:"Tiada Lesson Map bagi minggu dan sesi jadual ini. Sahkan sumber terlebih dahulu pada RPH Hub.",
   LESSON_MAP_AMBIGUOUS:"Lebih daripada satu Lesson Map sepadan. Betulkan padanan sumber.",
@@ -31,7 +46,8 @@ export function mountGeneration(root,{getAccessToken,isCurrent}){
   date.value=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
   const loadSlots=el("button","Semak jadual",{type:"button"});
   const slot=makeSelect([["","Pilih tarikh dan semak jadual"]]);
-  const week=el("input",null,{type:"number",min:"1",max:"53",placeholder:"Contoh: 29"});
+  const week=el("input",null,{type:"number",min:"1",max:"53",placeholder:"Auto daripada RPT"});
+  const matchStatus=el("p","Minggu akan diisi berdasarkan tarikh RPT.",{class:"muted","aria-live":"polite"});
   const language=makeSelect([["ms","Bahasa Melayu"],["en","English / DLP"]]);
   const style=makeSelect([["balanced","Balanced"],["strict","Berpandukan sumber"],["creative","Kreatif terkawal"]]);
   const length=makeSelect([["compact","Compact · padat dan jelas"],["standard","Standard · lebih terperinci"]]);
@@ -43,7 +59,8 @@ export function mountGeneration(root,{getAccessToken,isCurrent}){
  /***** no data persists in local storage *****/
   let verified=null,busy=false;
   const active=()=>isCurrent()&&root.isConnected;
-  const setBusy=b=>{busy=b;for(const input of [date,slot,week,language,style,length,pak,game,hands,loadSlots,prepare])input.disabled=b;prepare.disabled=b||!slot.value};
+  const validWeek=()=>Number.isInteger(+week.value)&&+week.value>=1&&+week.value<=53;
+  const setBusy=b=>{busy=b;for(const input of [date,slot,week,language,style,length,pak,game,hands,loadSlots,prepare])input.disabled=b;prepare.disabled=b||!slot.value||!validWeek()};
   const say=msg=>{if(active())status.textContent=msg};
   const clear=()=>{verified=null;preview.replaceChildren();draft.replaceChildren()};
   const selection=()=>({date:date.value,slotId:slot.value,week:Number(week.value),language:language.value,teachingPreferences:{mode:style.value,length:length.value,activities:[...(pak.checked?["pak21"]:[]),...(game.checked?["game"]:[]),...(hands.checked?["hands"]:[]),"diff"]}});
@@ -54,29 +71,116 @@ export function mountGeneration(root,{getAccessToken,isCurrent}){
     const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof out.error==="string"&&/^[A-Z_]{1,65}$/.test(out.error)?out.error:"GENERATION_FAILED");return out;
   }
   const fail=e=>say((errorLabels[e.message]??"Semakan atau penjanaan tidak lulus. Tiada draf disimpan.")+" ("+(/^[A-Z_]{1,65}$/.test(e.message)?e.message:"GENERATION_FAILED")+")");
-  const resetSlots=()=>{clear();slot.replaceChildren(option("","Semak jadual dahulu"));prepare.disabled=true;say("Semak jadual bagi tarikh baharu.")};
+  const resetSlots=()=>{clear();slot.replaceChildren(option("","Semak jadual dahulu"));week.value="";matchStatus.textContent="Minggu akan diisi berdasarkan tarikh RPT.";prepare.disabled=true;say("Semak jadual bagi tarikh baharu.")};
   date.onchange=resetSlots;
-  for(const input of [slot,week,language,style,length,pak,game,hands])input.onchange=()=>{clear();prepare.disabled=busy||!slot.value;say("Semak ketepatan sumber untuk pilihan ini.")};
+  for(const input of [week,language,style,length,pak,game,hands])input.onchange=()=>{
+    clear();prepare.disabled=busy||!slot.value||!validWeek();
+    if(input===week)matchStatus.textContent="Pilihan manual · padanan tarikh akan disemak semula.";
+    say("Semak ketepatan sumber untuk pilihan ini.");
+  };
+  async function matchSlot(){
+    if(busy)return;
+    clear();week.value="";matchStatus.textContent="";setBusy(true);
+    if(!slot.value){setBusy(false);return}
+    say("Mencari minggu berdasarkan tarikh dalam RPT Kumpulan B…");
+    try{
+      const out=await call({action:"match",date:date.value,slotId:slot.value});if(!active())return;
+      week.value=String(out.match.week);
+      matchStatus.textContent="Padanan RPT: "+out.match.start+" hingga "+out.match.end+" · Sesi "+out.match.session;
+      say("Minggu RPT diisi secara automatik. Tekan semak ketepatan sumber.");
+    }catch(e){if(active()){matchStatus.textContent="Padanan automatik tidak tersedia. Minggu manual masih tertakluk kepada Accuracy Gate.";fail(e)}}
+    finally{if(active())setBusy(false)}
+  }
+  slot.onchange=matchSlot;
   loadSlots.onclick=async()=>{
-    if(busy)return;clear();slot.replaceChildren(option("","Memuatkan…"));setBusy(true);say("Menyemak jadual milik akaun ini…");
+    if(busy)return;clear();week.value="";matchStatus.textContent="";slot.replaceChildren(option("","Memuatkan…"));setBusy(true);say("Menyemak jadual milik akaun ini…");
+    let onlySlot=null;
     try{
       const out=await call({action:"slots",date:date.value});if(!active())return;
       slot.replaceChildren(option("","Pilih slot pembelajaran"));
       for(const s of out.slots)slot.append(option(s.id,s.subjectLabel+" · "+s.classLabel+" · "+s.duration+" min · sesi "+s.session));
-      say(out.slots.length?"Pilih slot, kemudian masukkan minggu RPT sebenar.":"Tiada slot pengajaran untuk tarikh dan akaun ini. Semak jadual dalam RPH Hub.");
+      if(out.slots.length===1)onlySlot=out.slots[0].id;
+      say(out.slots.length?"Pilih slot untuk padanan minggu RPT automatik.":"Tiada slot pengajaran untuk tarikh dan akaun ini. Semak jadual dalam RPH Hub.");
     }catch(e){slot.replaceChildren(option("","Tiada slot"));fail(e)}finally{if(active())setBusy(false)}
+    if(onlySlot&&active()){slot.value=onlySlot;await matchSlot()}
   };
-  const renderDraft=result=>{
+  const serialise=d=>{
+    const lines=[d.curriculum.title,"Tarikh: "+d.scope.date+" | Minggu "+d.scope.week+" | Sesi "+d.scope.session+" | "+d.scope.duration+" minit","SK "+d.curriculum.sk+" · SP "+d.curriculum.sp,"Objektif: "+d.curriculum.objective,"Kriteria: "+d.curriculum.criteria,"Rujukan: RPT, DSKP, Buku Teks m/s "+d.sourceEvidence.filter(x=>x.kind==="textbook").map(x=>x.page).join(", "),""];
+    for(const p of d.phases){lines.push(p.name+" ("+p.minutes+" min)","Guru: "+p.teacher,"Murid: "+p.pupils,"Pentaksiran: "+p.assessment,"")}
+    lines.push("PdP Terbeza","Bimbingan: "+d.differentiation.support,"Asas: "+d.differentiation.core,"Pengayaan: "+d.differentiation.challenge,"PBD: "+d.pbd.method+" — "+d.pbd.evidence);
+    for(const a of d.suggestions)lines.push("Cadangan pilihan: "+a.title+" ("+a.minutes+" min dalam fasa berkaitan)",a.steps,"BBM: "+a.materials,"Pentaksiran: "+a.assessment);
+    return lines.join("\n");
+  };
+  function mountEditor(container,result,input,fingerprint,onValidated,onCancel){
+    const d=result.draft,fields=el("fieldset",null,{class:"draft-editor"}),message=el("p","Sunting aktiviti. SK/SP, objektif, kriteria dan tugasan sumber dikunci.",{"aria-live":"polite",class:"muted"});
+    const area=(label,value)=>{
+      const n=el("textarea",null,{rows:"2",maxlength:"1800"});n.value=value;return {node:field(label,n),value:()=>n.value.trim()};
+    };
+    const number=(label,value)=>{
+      const n=el("input",null,{type:"number",min:"1",max:String(d.scope.duration),step:"1"});n.value=String(value);return {node:field(label,n),value:()=>+n.value};
+    };
+    function group(title,description,items,open=false){
+      const details=el("details",null,{class:"lesson-block"});details.open=open;details.append(el("summary",title));
+      if(description)details.append(el("p",description,{class:"muted"}));
+      for(const item of items)details.append(item.node);
+      fields.append(details);
+    }
+    const phases=d.phases.map(p=>{
+      const minutes=number("Minit",p.minutes),teacher=area("Tindakan guru",p.teacher),pupils=area("Aktiviti murid",p.pupils),assessment=area("Pentaksiran",p.assessment);
+      group(p.name+" · "+p.minutes+" min",p.coreTasks?.length?"Tugasan sumber: "+p.coreTasks.map(t=>t.text).join("; "):null,[minutes,teacher,pupils,assessment],!!p.coreTaskIds.length);
+      return ()=>({name:p.name,minutes:minutes.value(),coreTaskIds:[...p.coreTaskIds],teacher:teacher.value(),pupils:pupils.value(),assessment:assessment.value()});
+    });
+    const support=area("Bimbingan",d.differentiation.support),core=area("Asas",d.differentiation.core),challenge=area("Pengayaan",d.differentiation.challenge);
+    group("PdP terbeza",null,[support,core,challenge]);
+    const method=area("Kaedah",d.pbd.method),evidence=area("Bukti pembelajaran",d.pbd.evidence);
+    group("PBD","Kriteria dikunci: "+d.curriculum.criteria,[method,evidence]);
+    const suggestions=d.suggestions.map(a=>{
+      const include=el("input",null,{type:"checkbox",checked:""}),label=el("label",null,{class:"check-label"});label.append(include,document.createTextNode("Kekalkan cadangan ini"));
+      const title=area("Tajuk",a.title),minutes=number("Minit dalam fasa",a.minutes),steps=area("Langkah",a.steps),materials=area("BBM",a.materials),assessment=area("Pentaksiran",a.assessment);
+      group("Cadangan pilihan · "+a.title,null,[{node:label},title,minutes,steps,materials,assessment]);
+      return ()=>include.checked?{kind:a.kind,title:title.value(),minutes:minutes.value(),coreTaskId:a.coreTaskId,steps:steps.value(),materials:materials.value(),assessment:assessment.value()}:null;
+    });
+    const total=el("p","",{class:"muted","aria-live":"polite"});
+    const update=()=>{const sum=phases.reduce((n,p)=>n+p().minutes,0);total.textContent="Jumlah fasa: "+sum+" / "+d.scope.duration+" minit";total.className=sum===d.scope.duration?"muted":"error-text";};
+    fields.addEventListener("input",update);update();
+    const validate=el("button","Semak draf suntingan",{type:"button"}),cancel=el("button","Batal suntingan",{type:"button",class:"secondary"});
+    fields.append(total,validate,cancel);
+    cancel.onclick=()=>{if(!busy)onCancel()};
+    validate.onclick=async()=>{
+      if(busy)return;
+      const edits={phases:phases.map(f=>f()),suggestions:suggestions.map(f=>f()).filter(Boolean),differentiation:{support:support.value(),core:core.value(),challenge:challenge.value()},pbd:{method:method.value(),evidence:evidence.value(),criterion:d.curriculum.criteria}};
+      fields.disabled=true;setBusy(true);message.textContent="Menyemak sumber dan kualiti suntingan…";
+      try{
+        const out=await call({action:"review",...input,fingerprint,edits});
+        if(active()){onValidated(out.draft);say("Draf suntingan lulus semakan kedua-dua gate.")}
+      }catch(e){if(active())message.textContent=(errorLabels[e.message]??"Suntingan tidak lulus semakan.")+" ("+e.message+")"}
+      finally{if(active()){fields.disabled=false;setBusy(false)}}
+    };
+    container.append(message,fields);
+  }
+  const renderDraft=(result,input,fingerprint,edited=false)=>{
     draft.replaceChildren();const d=result.draft;
-    draft.append(el("h3","Draf RPH — perlu semakan guru"),el("p",d.curriculum.title+" · "+d.scope.duration+" minit"),el("p","Accuracy Gate dan Pedagogical Quality Gate lulus. Guru masih perlu menyemak ketepatan isi."),el("p","SK "+d.curriculum.sk+" · SP "+d.curriculum.sp),el("p","Objektif: "+d.curriculum.objective),el("p","Kriteria: "+d.curriculum.criteria));
-    for(const p of d.phases){const box=el("div",null,{class:"lesson-block"});box.append(el("h4",p.name+" · "+p.minutes+" min"),el("p","Guru: "+p.teacher),el("p","Murid: "+p.pupils),el("p","Pentaksiran: "+p.assessment));draft.append(box)}
-    draft.append(el("h4","PdP terbeza"),el("p","Bimbingan: "+d.differentiation.support),el("p","Asas: "+d.differentiation.core),el("p","Pengayaan: "+d.differentiation.challenge),el("h4","PBD"),el("p",d.pbd.method+" — "+d.pbd.evidence));
-    for(const a of d.suggestions)draft.append(el("h4","Cadangan pilihan: "+a.title),el("p",a.steps+" · BBM: "+a.materials+" · "+a.minutes+" min dalam fasa berkaitan"));
-    draft.append(el("p","Percubaan penjanaan hari ini: "+result.used+" / "+result.limit+". Draf pilot sahaja; tidak disimpan atau dihantar ke Classroom.",{class:"notice"}));
+    draft.append(el("h3",edited?"Draf disunting — lulus semakan":"Draf RPH — perlu semakan guru"),el("p",d.curriculum.title+" · "+d.scope.duration+" minit"),el("p","Accuracy Gate dan Pedagogical Quality Gate lulus. Guru masih perlu menyemak ketepatan isi."),el("p","SK "+d.curriculum.sk+" · SP "+d.curriculum.sp),el("p","Objektif: "+d.curriculum.objective),el("p","Kriteria: "+d.curriculum.criteria));
+    const content=el("div");
+    for(const p of d.phases){const box=el("div",null,{class:"lesson-block"});box.append(el("h4",p.name+" · "+p.minutes+" min"),el("p","Guru: "+p.teacher),el("p","Murid: "+p.pupils),el("p","Pentaksiran: "+p.assessment));content.append(box)}
+    content.append(el("h4","PdP terbeza"),el("p","Bimbingan: "+d.differentiation.support),el("p","Asas: "+d.differentiation.core),el("p","Pengayaan: "+d.differentiation.challenge),el("h4","PBD"),el("p",d.pbd.method+" — "+d.pbd.evidence));
+    for(const a of d.suggestions)content.append(el("h4","Cadangan pilihan: "+a.title),el("p",a.steps+" · BBM: "+a.materials+" · "+a.minutes+" min dalam fasa berkaitan"),el("p","Pentaksiran: "+a.assessment));
+    const edit=el("button","Sunting draf",{type:"button"}),copy=el("button","Salin draf",{type:"button",class:"secondary"}),actions=el("div",null,{class:"draft-actions"}),editor=el("div");
+    actions.append(edit,copy);content.append(actions);
+    edit.onclick=()=>{
+      if(busy)return;content.hidden=true;
+      mountEditor(editor,result,input,fingerprint,checked=>renderDraft({...result,draft:checked},input,fingerprint,true),()=>{editor.replaceChildren();content.hidden=false});
+    };
+    copy.onclick=async()=>{
+      const text=serialise(d);
+      try{await navigator.clipboard.writeText(text);say("Draf disalin.")}
+      catch{const t=el("textarea",null,{readonly:"",rows:"8","aria-label":"Salin draf"});t.value=text;actions.append(t);t.focus();t.select();say("Pilih dan salin teks draf secara manual.")}
+    };
+    draft.append(content,editor,el("p","Percubaan penjanaan hari ini: "+result.used+" / "+result.limit+". Suntingan manual tidak menggunakan kuota AI. Draf pilot sahaja; tidak disimpan atau dihantar ke Classroom.",{class:"notice"}));
   };
   function renderPreview(out,input){
     preview.replaceChildren();const p=out.preview;
-    const card=el("div",null,{class:"lesson-block"});card.append(el("h3","Accuracy Gate · lulus"),el("p",p.subject+" Tahun "+p.year+" · Minggu "+p.week+" · Sesi "+p.session),el("p",p.curriculum.title+" · "+p.duration+" minit"),el("p","SK "+p.curriculum.sk+" · SP "+p.curriculum.sp),el("p","Tugasan: "+p.coreTask));
+    const card=el("div",null,{class:"lesson-block"});card.append(el("h3","Accuracy Gate · lulus"),el("p",p.subject+" Tahun "+p.year+" · Minggu "+p.week+" · Sesi "+p.session),el("p",p.curriculum.title+" · "+p.duration+" minit"),el("p","Julat RPT Kumpulan B: "+p.rptRange.start+" hingga "+p.rptRange.end,{class:"muted"}),el("p","SK "+p.curriculum.sk+" · SP "+p.curriculum.sp),el("p","Tugasan: "+p.coreTask));
     const checks=el("ul");for(const c of p.checks)checks.append(el("li",c.name));card.append(checks,el("p","Objektif: "+p.curriculum.objective),el("p","Kriteria: "+p.curriculum.criteria));
     for(const source of p.sources){const details=el("details");details.append(el("summary",source.kind==="textbook"?"Buku Teks m/s "+source.page:source.kind.toUpperCase()),el("p",source.excerpt));card.append(details)}
     const confirm=el("input",null,{type:"checkbox"}),label=el("label",null,{class:"check-label"}),go=el("button","Jana draf RPH",{type:"button",disabled:""});
@@ -85,17 +189,17 @@ export function mountGeneration(root,{getAccessToken,isCurrent}){
     confirm.onchange=()=>{go.disabled=!confirm.checked||busy};
     go.onclick=async()=>{
       if(busy||!confirm.checked||verified!==out)return;setBusy(true);go.disabled=true;confirm.disabled=true;say("Menjana satu draf melalui provider utama…");
-      try{const result=await call({action:"generate",...input,confirm:true,fingerprint:out.fingerprint,revision:out.revision});if(!active())return;renderDraft(result);say("Draf tersedia untuk semakan guru.");}
+      try{const result=await call({action:"generate",...input,confirm:true,fingerprint:out.fingerprint,revision:out.revision});if(!active())return;renderDraft(result,input,out.fingerprint);say("Draf tersedia untuk semakan guru.");}
       catch(e){fail(e)}
       finally{if(active()){verified=null;setBusy(false);go.disabled=true;confirm.disabled=true}}
     };
     preview.append(card);
   }
   prepare.onclick=async()=>{
-    if(busy||!slot.value)return;clear();setBusy(true);say("Menyemak sesi RPT, SK/SP DSKP dan halaman Buku Teks…");
+    if(busy||!slot.value||!validWeek())return;clear();setBusy(true);say("Menyemak sesi RPT, SK/SP DSKP dan halaman Buku Teks…");
     try{const input=selection(),out=await call({action:"prepare",...input});if(!active())return;verified=out;renderPreview(out,input);say("Sumber sepadan. Buka petikan dan sahkan sebelum menjana.")}
     catch(e){fail(e)}finally{if(active())setBusy(false)}
   };
-  root.append(field("Tarikh pengajaran",date),loadSlots,field("Slot jadual",slot),field("Minggu RPT",week),prefs,prepare,status,preview,draft);
+  root.append(field("Tarikh pengajaran",date),loadSlots,field("Slot jadual",slot),field("Minggu RPT",week),matchStatus,prefs,prepare,status,preview,draft);
   setBusy(false);
 }
