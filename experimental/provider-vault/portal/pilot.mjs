@@ -1,0 +1,38 @@
+// Only the public Supabase client settings are fetched. No provider secret or school record is read.
+import {createClient} from "@supabase/supabase-js";
+import {createProviderManagerAPI,mountProviderManager} from "../../ai-provider-manager-client.mjs";
+const $=id=>document.getElementById(id);
+const login=$("login"),logout=$("logout"),manager=$("manager"),root=$("provider-root"),status=$("auth-status");
+const say=msg=>{status.textContent=msg};
+let sb=null,session=null,epoch=0;
+const hide=()=>{manager.hidden=true;root.replaceChildren()};
+async function connect(current){
+  const n=++epoch;session=current;hide();login.hidden=!!current;logout.hidden=!current;
+  if(!current){say("Log masuk menggunakan akaun DELIMa pentadbir.");return}
+  say("Menyemak hak pentadbir dan sesi DELIMa…");
+  try{
+    const checked=await fetch("/api/pilot/session",{method:"POST",headers:{authorization:"Bearer "+current.access_token},credentials:"omit",cache:"no-store",redirect:"error"});
+    if(n!==epoch)return;
+    if(!checked.ok)throw Error("ADMIN_REQUIRED");
+    const api=createProviderManagerAPI({apiURL:location.origin+"/api/ai/admin/providers",getAccessToken:async()=>{const {data,error}=await sb.auth.getSession();return error?null:data.session?.access_token??null}});
+    manager.hidden=false;say("Akaun disahkan. API key tidak akan dipaparkan semula.");
+    await mountProviderManager(root,{api});
+  }catch{if(n===epoch){hide();say("Akses ditolak atau sesi DELIMa tidak aktif. Log keluar dan log masuk menggunakan akaun pentadbir yang diluluskan.");}}
+}
+try{
+  const response=await fetch("/api/pilot/config",{cache:"no-store",credentials:"omit",redirect:"error"});
+  if(!response.ok)throw Error("PILOT_UNAVAILABLE");
+  const config=await response.json();
+  if(config.redirectTo!==location.origin+"/"||!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(config.supabaseUrl))throw Error("PILOT_URL_INVALID");
+  sb=createClient(config.supabaseUrl,config.supabaseAnonKey,{auth:{flowType:"pkce",detectSessionInUrl:true,persistSession:true,autoRefreshToken:true,storageKey:"rph-hub-ai-vault-pilot-auth"}});
+  login.disabled=false;
+  login.onclick=async()=>{login.disabled=true;say("Membuka log masuk Google DELIMa…");const {error}=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:config.redirectTo}});if(error){login.disabled=false;say("Gagal membuka log masuk DELIMa. Sila cuba semula.")}};
+  logout.onclick=async()=>{hide();++epoch;session=null;await sb.auth.signOut({scope:"local"});login.hidden=false;logout.hidden=true;say("Telah log keluar.");};
+  // Run outside the SDK listener to avoid awaiting Supabase operations in its lock.
+  sb.auth.onAuthStateChange((event,current)=>{
+    if(event==="SIGNED_OUT")setTimeout(()=>connect(null),0);
+    else if((event==="INITIAL_SESSION"||event==="SIGNED_IN")&&current)setTimeout(()=>{if(current.user.id!==session?.user?.id)connect(current)},0);
+  });
+  const {data,error}=await sb.auth.getSession();if(error)throw Error("SESSION_FAILED");
+  if(!session)await connect(data.session);
+}catch{hide();say("Backend pilot belum tersedia atau konfigurasi belum lengkap. Jangan masukkan API key di mana-mana halaman simulasi.");}

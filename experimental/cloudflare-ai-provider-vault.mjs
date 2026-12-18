@@ -5,6 +5,7 @@ import {normalizeCustomEndpoint} from "./ai-custom-provider.mjs";
 import {createVaultAuthenticator,createProviderManagerHandler} from "./ai-provider-manager-http.mjs";
 import {createVaultSmoke} from "./ai-provider-vault-smoke.mjs";
 import {loadEducationCatalog} from "./cloudflare-education-catalog.mjs";
+import {createPilotPortalHandler} from "./ai-provider-pilot-portal-http.mjs";
 const available=env=>env.RPH_PROVIDER_VAULT_ENABLED==="1";
 const endpoints=env=>[...new Set([...DEFAULT_ENDPOINTS,...String(env.RPH_PROVIDER_APPROVED_ENDPOINTS??"").split(",").map(x=>x.trim()).filter(Boolean).map(normalizeCustomEndpoint)])];
 export class RphProviderVault extends DurableObject {
@@ -33,9 +34,13 @@ export default {async fetch(request,env){
   const unavailable=()=>new Response(JSON.stringify({error:"VAULT_UNAVAILABLE"}),{status:503,headers:{"content-type":"application/json","cache-control":"no-store"}});
   if(!available(env))return unavailable();
   try{
+    const vault=env.RPH_PROVIDER_VAULT.get(env.RPH_PROVIDER_VAULT.idFromName("isolated-pilot"));
+    if(env.ASSETS){
+      return await createPilotPortalHandler({env,vault})(request);
+    }
     const handler=createProviderManagerHandler({
       authenticate:createVaultAuthenticator({env}),
-      vault:env.RPH_PROVIDER_VAULT.get(env.RPH_PROVIDER_VAULT.idFromName("isolated-pilot")),
+      vault,
       origin:env.RPH_PROVIDER_PORTAL_ORIGIN
     });
     return await handler(request);

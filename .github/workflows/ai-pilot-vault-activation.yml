@@ -1,0 +1,128 @@
+name: AI Pilot Vault activation (authenticated portal)
+on:
+  push:
+    branches: [test/ai-erph-workflow-pilot]
+permissions:
+  contents: read
+concurrency:
+  group: rph-ai-vault-pilot-bootstrap
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: >-
+      github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
+      github.run_attempt == 1 &&
+      startsWith(github.event.head_commit.message, 'test(pilot): activate authenticated provider vault')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Security checks and authenticated pilot asset build
+        run: |
+          set -euo pipefail
+          node --test tests/ai-provider-vault.test.mjs
+          node tests/ai-provider-config.test.mjs
+          node tests/ai-source-grounded.test.mjs
+          python - <<'PY'
+          import tomllib
+          for name in ("wrangler.toml","wrangler.portal.toml"):
+              with open("experimental/provider-vault/"+name,"rb") as f: c=tomllib.load(f)
+              assert c["name"]=="rph-hub-ai-provider-vault-pilot"
+              assert c["preview_urls"] is False and c["vars"]["RPH_PROVIDER_VAULT_ENABLED"]=="0"
+              assert c["observability"]["enabled"] is False
+              assert not any(k in c for k in ("routes","route","env","services"))
+              assert c["migrations"]==[{"tag":"v1","new_sqlite_classes":["RphProviderVault"]}]
+          assert c["workers_dev"] is True and c["assets"]=={"directory":"./dist","binding":"ASSETS","run_worker_first":True}
+          PY
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0 wrangler@4 @supabase/supabase-js@2.120.1 esbuild@0.28.2
+          node scripts/build-provider-vault-portal.mjs
+          [[ "$(find experimental/provider-vault/dist -type f -printf '%f\n' | sort | paste -sd ' ' -)" == 'index.html pilot.css pilot.js' ]]
+          npx --no-install wrangler deploy --dry-run --config experimental/provider-vault/wrangler.portal.toml --outdir "$RUNNER_TEMP/rph-vault-admin-bundle"
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Activate only the isolated Worker and verify locked-out anonymous requests
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RPH_VAULT_ADMIN_EMAILS: ${{ secrets.RPH_VAULT_ADMIN_EMAILS }}
+          RPH_PROVIDER_APPROVED_ENDPOINTS: ${{ vars.RPH_PROVIDER_APPROVED_ENDPOINTS }}
+          WRANGLER_SEND_METRICS: 'false'
+          CI: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == 'refs/heads/test/ai-erph-workflow-pilot' ]]
+          [[ -n "$CLOUDFLARE_API_TOKEN" && "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]] || { echo 'Missing Worker credentials'; exit 1; }
+          node --input-type=module - <<'JS'
+          import {normalizeCustomEndpoint} from "./experimental/ai-provider-endpoint.mjs";
+          const emails=String(process.env.RPH_VAULT_ADMIN_EMAILS??"").split(",").map(v=>v.trim().toLowerCase()).filter(Boolean);
+          if(!emails.length||!emails.every(e=>/^g-[a-z0-9._-]+@moe-dl\.edu\.my$/.test(e))){console.error("Missing or invalid RPH_VAULT_ADMIN_EMAILS GitHub secret.");process.exit(1)}
+          const endpoints=String(process.env.RPH_PROVIDER_APPROVED_ENDPOINTS??"").split(",").map(x=>x.trim()).filter(Boolean);
+          if(!endpoints.every(x=>normalizeCustomEndpoint(x)===x)){console.error("Approved endpoints must be exact normalized chat/completions URLs.");process.exit(1)}
+          JS
+          cfg=experimental/provider-vault/wrangler.toml
+          portal=experimental/provider-vault/wrangler.portal.toml
+          worker=rph-hub-ai-provider-vault-pilot
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
+          script="$api/scripts/$worker"
+          tmp="$(mktemp -d)";chmod 700 "$tmp"
+          revert=0
+          cleanup(){
+            code=$?
+            if [[ "$revert" == 1 ]]; then
+              echo 'Activation verification failed; restoring the locked pilot configuration.'
+              npx --no-install wrangler deploy --config "$cfg" || echo 'Rollback failed; disable the isolated Worker in Cloudflare immediately.'
+            fi
+            rm -rf "$tmp";exit "$code"
+          }
+          trap cleanup EXIT
+          get(){ curl --silent --show-error --max-time 35 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -o "$2" -w '%{http_code}' "$1";}
+          [[ "$(get "$script/settings" "$tmp/settings.json")" == 200 ]]
+          jq -e '.success == true and any(.result.bindings[]?;.name=="RPH_PROVIDER_VAULT_ENABLED" and .text=="0") and any(.result.bindings[]?;.name=="RPH_PROVIDER_VAULT" and .type=="durable_object_namespace" and .class_name=="RphProviderVault")' "$tmp/settings.json" >/dev/null
+          [[ "$(get "$script/subdomain" "$tmp/subdomain.json")" == 200 ]]
+          jq -e '.success == true and .result.enabled==false and .result.previews_enabled==false' "$tmp/subdomain.json" >/dev/null
+          [[ "$(get "$script/secrets/RPH_PROVIDER_VAULT_MASTER_KEY" "$tmp/master.json")" == 200 ]]
+          jq -e '.success == true and .result.name=="RPH_PROVIDER_VAULT_MASTER_KEY" and .result.type=="secret_text"' "$tmp/master.json" >/dev/null
+          [[ "$(get "$api/subdomain" "$tmp/account-subdomain.json")" == 200 ]]
+          domain="$(jq -er '.result.subdomain | select(test("^[a-z0-9-]+$"))' "$tmp/account-subdomain.json")"
+          origin="https://$worker.$domain.workers.dev"
+          echo "Isolated portal origin: $origin"
+          # Existing project config is public anon-only. Admin allowlist remains a secret.
+          # Check it first so a malformed public configuration cannot partially activate the Worker.
+          node scripts/read-provider-pilot-supabase.mjs url >/dev/null
+          node scripts/read-provider-pilot-supabase.mjs anon >/dev/null
+          printf '%s' "$RPH_VAULT_ADMIN_EMAILS" | npx --no-install wrangler secret put RPH_VAULT_ADMIN_EMAILS --config "$cfg"
+          node scripts/read-provider-pilot-supabase.mjs url | npx --no-install wrangler secret put SUPABASE_URL --config "$cfg"
+          node scripts/read-provider-pilot-supabase.mjs anon | npx --no-install wrangler secret put SUPABASE_ANON_KEY --config "$cfg"
+          # Validate all bindings exist without reading or printing values.
+          for key in RPH_VAULT_ADMIN_EMAILS SUPABASE_URL SUPABASE_ANON_KEY RPH_PROVIDER_VAULT_MASTER_KEY; do
+            [[ "$(get "$script/secrets/$key" "$tmp/binding.json")" == 200 ]]
+            jq -e --arg name "$key" '.success == true and .result.name==$name and .result.type=="secret_text"' "$tmp/binding.json" >/dev/null
+          done
+          args=(--config "$portal" --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin")
+          if [[ -n "$RPH_PROVIDER_APPROVED_ENDPOINTS" ]]; then args+=(--var "RPH_PROVIDER_APPROVED_ENDPOINTS:$RPH_PROVIDER_APPROVED_ENDPOINTS"); fi
+          revert=1
+          npx --no-install wrangler deploy "${args[@]}"
+          # Verify public login page, no-store public config, and denial of anonymous access.
+          # Do not perform an OAuth login, send teacher data, or use provider quota in CI.
+          curl --silent --show-error --fail --retry 3 --retry-delay 2 --retry-all-errors --max-time 30 -o "$tmp/index.html" "$origin/"
+          grep -q 'Log masuk pentadbir' "$tmp/index.html"
+          curl --silent --show-error --fail --max-time 30 -D "$tmp/config-headers.txt" -o "$tmp/config.json" "$origin/api/pilot/config"
+          jq -e --arg origin "$origin/" 'keys==["redirectTo","supabaseAnonKey","supabaseUrl"] and .redirectTo==$origin' "$tmp/config.json" >/dev/null
+          grep -qi '^cache-control: no-store' "$tmp/config-headers.txt"
+          [[ "$(curl --silent --show-error --max-time 30 -o "$tmp/denied.json" -w '%{http_code}' "$origin/api/ai/admin/providers")" == 403 ]]
+          jq -e '.error=="ADMIN_REQUIRED"' "$tmp/denied.json" >/dev/null
+          [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -o "$tmp/denied.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]
+          jq -e '.error=="ADMIN_REQUIRED"' "$tmp/denied.json" >/dev/null
+          [[ "$(get "$script/subdomain" "$tmp/subdomain.json")" == 200 ]]
+          jq -e '.success == true and .result.enabled==true and .result.previews_enabled==false' "$tmp/subdomain.json" >/dev/null
+          revert=0
+          echo "Verified isolated authenticated pilot: $origin/"
+          echo "Supabase Auth may require the exact redirect URL: $origin/"
+          echo "Pilot login page deployed; anonymous provider access denied; no provider requests made." >> "$GITHUB_STEP_SUMMARY"
+          echo "Pilot URL and Supabase OAuth redirect: $origin/" >> "$GITHUB_STEP_SUMMARY"

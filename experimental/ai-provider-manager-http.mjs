@@ -1,6 +1,6 @@
 // Authentication is resolved from the Supabase server, not browser-asserted roles.
 const emailPattern=/^g-[a-z0-9._-]+@moe-dl\.edu\.my$/;
-export function createVaultAuthenticator({env,fetcher=globalThis.fetch}){
+export function createVaultAuthenticator({env,fetcher=globalThis.fetch,registerFreshSession=false,clock=Date.now}){
   const base=String(env.SUPABASE_URL??"").replace(/\/$/,"");
   const allowed=String(env.RPH_VAULT_ADMIN_EMAILS??"").split(",").map(v=>v.trim().toLowerCase()).filter(Boolean);
   if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base)||!env.SUPABASE_ANON_KEY||!allowed.length||!allowed.every(e=>emailPattern.test(e)))throw Error("AUTH_CONFIG_INVALID");
@@ -20,14 +20,26 @@ export function createVaultAuthenticator({env,fetcher=globalThis.fetch}){
     if(!/^[a-f0-9-]{36}$/i.test(claims.session_id??""))return null;
     const [access,profiles,sessions]=await Promise.all([
       read("/rest/v1/authorized_users?select=email,status,role,user_id&email=eq."+encodeURIComponent(email)),
-      read("/rest/v1/profiles?select=user_id,role,access_status,force_logout_at&user_id=eq."+encodeURIComponent(id)),
+      read("/rest/v1/profiles?select=user_id,role,access_status,force_logout_at,full_name,delima_id&user_id=eq."+encodeURIComponent(id)),
       read("/rest/v1/login_sessions?select=session_id,user_id,status,login_at&session_id=eq."+encodeURIComponent(claims.session_id))
     ]);
     if(!Array.isArray(access)||access.length!==1||!Array.isArray(profiles)||profiles.length!==1)return null;
     const a=access[0],p=profiles[0];
     if(a.email!==email||a.status!=="allowed"||a.role!=="admin"||a.user_id!==id||p.user_id!==id||p.role!=="admin"||p.access_status==="blocked")return null;
-    if(!Array.isArray(sessions)||sessions.length!==1)return null;
-    const session=sessions[0];
+    if(!Array.isArray(sessions)||sessions.length>1)return null;
+    let session=sessions[0];
+    if(!session&&registerFreshSession){
+      // Only a freshly authenticated, allowlisted admin may register a new pilot session.
+      // Never upsert, resurrect or replace a kicked/blocked/ended session.
+      const now=clock(),issued=claims.iat*1000,signed=Date.parse(user.last_sign_in_at??"");
+      if(!Number.isFinite(issued)||!Number.isFinite(signed)||Math.abs(now-issued)>300000||Math.abs(now-signed)>300000||Math.abs(issued-signed)>300000)return null;
+      if(p.force_logout_at&&(!Number.isFinite(Date.parse(p.force_logout_at))||issued<=Date.parse(p.force_logout_at)))return null;
+      const row={session_id:claims.session_id,user_id:id,email,delima_id:email.split("@")[0],full_name:String(p.full_name??"").slice(0,300),login_at:new Date(issued).toISOString(),last_seen_at:new Date(now).toISOString(),status:"active",user_agent:(request.headers.get("user-agent")??"").slice(0,500),platform:"RPH Hub AI pilot"};
+      const r=await fetcher(base+"/rest/v1/login_sessions",{method:"POST",headers:{...headers,"content-type":"application/json",prefer:"return=representation"},redirect:"error",signal:AbortSignal.timeout(10000),body:JSON.stringify(row)});
+      if(!r.ok)return null;
+      const created=await r.json();if(!Array.isArray(created)||created.length!==1)return null;session=created[0];
+    }
+    if(!session)return null;
     if(session.session_id!==claims.session_id||session.user_id!==id||session.status!=="active"||!Number.isFinite(Date.parse(session.login_at)))return null;
     // Both the original session and the verified JWT must postdate a forced logout.
     if(p.force_logout_at){
@@ -51,7 +63,10 @@ export function createProviderManagerHandler({authenticate,vault,origin}){
     if(req.headers.get("origin")===origin)headers["access-control-allow-origin"]=origin;
     const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers});
     if(new URL(req.url).pathname!=="/api/ai/admin/providers")return json({error:"NOT_FOUND"},404);
-    if(req.headers.get("origin")!==origin)return json({error:"ORIGIN_DENIED"},403);
+    // Browsers omit Origin on same-origin GET. Keep exact Origin for every write,
+    // and allow missing Origin only for GET to the exact trusted origin with bearer auth.
+    const supplied=req.headers.get("origin"),sameOriginRead=req.method==="GET"&&!supplied&&new URL(req.url).origin===origin;
+    if(supplied!==origin&&!sameOriginRead)return json({error:"ORIGIN_DENIED"},403);
     if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{...headers,"access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"authorization, content-type","access-control-max-age":"300"}});
     if(!["GET","POST"].includes(req.method))return json({error:"METHOD_NOT_ALLOWED"},405);
     const actor=await authenticate(req).catch(()=>null);

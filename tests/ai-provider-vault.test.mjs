@@ -157,3 +157,52 @@ test("custom endpoint is only stored and contacted if server-approved; normalize
  assert.equal(s.providers[0].endpoint,endpoint);assert.equal(s.providers[0].enabled,false);assert.equal(f.calls,0);
  s=await f.vault.test(admin,{id,confirm:true,revision:s.revision});assert.equal(s.providers[0].test.status,"PASS");assert.equal(f.calls,1);
 });
+
+
+import {createPilotPortalHandler,isPublicSupabaseKey} from "../experimental/ai-provider-pilot-portal-http.mjs";
+test("pilot public config refuses a service-role key and only exposes anon config",async()=>{
+ const jwt=(role)=>"header."+Buffer.from(JSON.stringify({role})).toString("base64url")+".signature";
+ assert.equal(isPublicSupabaseKey(jwt("anon")),true);assert.equal(isPublicSupabaseKey(jwt("service_role")),false);
+ assert.equal(isPublicSupabaseKey("sb_secret_secretsecretsecret"),false);assert.equal(isPublicSupabaseKey("sb_publishable_12345678901234567890"),true);
+ const pilotOrigin="https://rph-hub-ai-provider-vault-pilot.example.workers.dev";
+ const env={RPH_PROVIDER_VAULT_ENABLED:"1",RPH_PROVIDER_PORTAL_ORIGIN:pilotOrigin,SUPABASE_URL:"https://abc.supabase.co",SUPABASE_ANON_KEY:jwt("anon"),RPH_VAULT_ADMIN_EMAILS:"g-admin@moe-dl.edu.my",RPH_PROVIDER_VAULT_MASTER_KEY:secret,ASSETS:{fetch:async()=>new Response("pilot html")}};
+ const {vault}=fixture();
+ assert.throws(()=>createPilotPortalHandler({env:{...env,SUPABASE_ANON_KEY:jwt("service_role")},vault}),/PORTAL_CONFIG_INVALID/);
+ const handle=createPilotPortalHandler({env,vault,fetcher:async()=>{throw Error("auth should not be fetched without bearer")}});
+ const config=await handle(new Request(pilotOrigin+"/api/pilot/config"));assert.equal(config.status,200);
+ const value=await config.json();assert.deepEqual(Object.keys(value).sort(),["redirectTo","supabaseAnonKey","supabaseUrl"]);assert.equal(value.redirectTo,pilotOrigin+"/");assert.ok(!JSON.stringify(value).includes(secret));assert.equal(config.headers.get("cache-control"),"no-store");
+ assert.equal((await handle(new Request(pilotOrigin+"/api/ai/admin/providers"))).status,403);
+ assert.equal((await handle(new Request(pilotOrigin+"/api/pilot/session",{method:"POST",headers:{origin:"https://evil.example"}}))).status,403);
+ assert.equal((await handle(new Request("https://wrong.example/api/pilot/config"))).status,403);
+ assert.equal((await handle(new Request(pilotOrigin+"/"))).headers.get("x-frame-options"),"DENY");
+ assert.equal((await createPilotPortalHandler({env:{...env,RPH_PROVIDER_VAULT_ENABLED:"0"},vault})(new Request(pilotOrigin+"/"))).status,503);
+});
+test("fresh allowlisted admin may register a session exactly once, without resurrecting kicked sessions",async()=>{
+ const id="a1234567-abcd-1234-abcd-123456789abc",sid="b1234567-abcd-1234-abcd-123456789abc",email="g-admin@moe-dl.edu.my",now=Date.parse("2027-01-01T15:00:00Z"),iat=Math.floor(now/1000);
+ const token="header."+Buffer.from(JSON.stringify({iat,session_id:sid})).toString("base64url")+".signature";
+ let sessions=[],created=0,role="admin",kick=null,signed=now;
+ const fetcher=async(url,opts)=>{
+  assert.equal(opts.redirect,"error");
+  if(url.endsWith("/auth/v1/user"))return Response.json({id,email,email_confirmed_at:"yes",last_sign_in_at:new Date(signed).toISOString()});
+  if(url.includes("/authorized_users"))return Response.json([{email,user_id:id,status:"allowed",role}]);
+  if(url.includes("/profiles"))return Response.json([{user_id:id,role,access_status:"allowed",force_logout_at:kick}]);
+  if(opts.method==="POST"){created++;const record=JSON.parse(opts.body);assert.equal(record.session_id,sid);assert.equal(record.user_id,id);assert.equal(record.status,"active");assert.equal(record.login_at,new Date(iat*1000).toISOString());sessions=[record];return Response.json(sessions)}
+  return Response.json(sessions);
+ };
+ const env={SUPABASE_URL:"https://abc.supabase.co",SUPABASE_ANON_KEY:"anon",RPH_VAULT_ADMIN_EMAILS:email},req=new Request(origin,{headers:{authorization:"Bearer "+token}});
+ const register=createVaultAuthenticator({env,fetcher,registerFreshSession:true,clock:()=>now});
+ const regular=createVaultAuthenticator({env,fetcher,clock:()=>now});
+ assert.equal(await regular(req),null);assert.equal(created,0);
+ assert.deepEqual(await register(req),{id,role:"admin",authorized:true});assert.equal(created,1);
+ assert.deepEqual(await register(req),{id,role:"admin",authorized:true});assert.equal(created,1);
+ sessions[0].status="kicked";assert.equal(await register(req),null);assert.equal(created,1);
+ sessions=[];signed=now-3600000;assert.equal(await register(req),null);assert.equal(created,1);
+ signed=now;kick=new Date(now).toISOString();assert.equal(await register(req),null);assert.equal(created,1);
+ kick=null;role="teacher";assert.equal(await register(req),null);assert.equal(created,1);
+});
+test("same-origin authenticated read without Origin works but cross-origin or missing-Origin write denied",async()=>{
+ const {vault}=fixture(),handle=createProviderManagerHandler({authenticate:async()=>admin,vault,origin});
+ assert.equal((await handle(new Request(origin+"/api/ai/admin/providers"))).status,200);
+ assert.equal((await handle(new Request("https://evil.example/api/ai/admin/providers"))).status,403);
+ assert.equal((await handle(new Request(origin+"/api/ai/admin/providers",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"remove",revision:0,id:"x"})}))).status,403);
+});
