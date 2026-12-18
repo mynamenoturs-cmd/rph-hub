@@ -33,7 +33,7 @@ const fixture=()=>{
   assert.equal(opts.redirect,"manual");
   assert.equal(opts.method,undefined);
   calls.push(table);
-  if(table!=="source_pages"){if(table==="subjects")assert.equal(u.searchParams.get("id"),"in.("+id(4)+")");else assert.equal(u.searchParams.get("teacher_id"),"eq."+actor.id);return Response.json(table==="source_documents"&&u.searchParams.has("source_type")?rows[table].filter(d=>d.source_type==="rpt"&&d.extraction_status==="indexed"):rows[table]??[])}
+  if(table!=="source_pages"){if(table==="subjects")assert.equal(u.searchParams.get("id"),"in.("+id(4)+")");else assert.equal(u.searchParams.get("teacher_id"),"eq."+actor.id);return Response.json(table==="source_documents"&&u.searchParams.get("source_type")==="eq.rpt"?rows[table].filter(d=>d.source_type==="rpt"&&d.extraction_status==="indexed"):rows[table]??[])}
   const doc=u.searchParams.get("document_id").slice(3);assert.ok([id(6),id(7),id(8)].includes(doc));if(u.searchParams.has("or")){assert.equal(doc,id(6));assert.match(u.searchParams.get("or"),/18\.01\.2027/)}return Response.json(rows.source_pages[doc]);
  };
  const resolver=createPilotSourceResolver({env,request:req({}),actor,fetcher});
@@ -213,4 +213,68 @@ test("pilot review approval isolated per actor; optional suggestion has separate
  f.rows.lesson_maps[0].updated_at="2027-01-02";
  assert.equal((await call(gen)).error,"SOURCE_CHANGED");assert.equal(generations,1);
  now+=31*86400000;assert.equal(await v.getCurriculumApproval(actor,{id:approved.approvalId}),null);
+});
+
+function mappingFixture(){
+ const f=reviewFixture(),r=f.rows;
+ r.lesson_maps=[];
+ r.source_documents.push({id:id(9),source_type:"textbook",updated_at:"2027-01-01",extraction_status:"indexed"});
+ r.source_pages[id(9)]=[{page_no:12,content:"8 Tajuk Buku Teks Jilid Lain."}];
+ r.timetable_entries=Array.from({length:5},(_,i)=>({...r.timetable_entries[0],id:id(20+i),day_of_week:i+1}));
+ r.source_pages[id(6)][0].content="MINGGU 3\nKump B: 18.01.2027-22.01.2027\n19.1.2027 (Selasa) Cuti sekolah\n"+[
+ "BM2-M03-S1Sesi 1Pembelajaran Utama\n5.3 Memahami dan membina ayat mengikut konteks→ 5.3.1 Memahami pola ayat; (i) pola ayat\nSusun FrasaBT2 m/s 8\n"+action,
+ "BM2-M03-S2Sesi 2Pengayaan\n5.3 Memahami dan membina ayat mengikut konteks→ 5.3.1 Memahami ayat penyata; (ii) ayat penyata\nHaiwan PeliharaanBT2 m/s 9\nLaksanakan tugasan berasaskan tajuk Haiwan Peliharaan dan kehendak 5.3.1 pada BT2 m/s 9.",
+ "BM2-M03-S3Sesi 3Pengukuhan\n2.3 Membaca dan mengapresiasi karya sastera dan bukan sastera→ 2.3.2 Membaca petikan; (iv) petikan bukan sastera\nKebersihan SekolahBT2 m/s 11\nBaca dan fahami teks, kemudian jawab soalan di bawah."
+ ].join("\n\n")+"\nNota minggu: 2.2.2 Nota tambahan\nMINGGU 4\n";
+ r.source_pages[id(7)].push({page_no:43,content:"2.3 Membaca dan mengapresiasi karya sastera dan bukan sastera 2.3.1 Membaca karya sastera"},{page_no:44,content:"2.3.2 Membaca dan mempersembahkan karya sastera; (iv) petikan bukan sastera"});
+ r.source_pages[id(8)].push({page_no:13,content:"9 Haiwan Peliharaan B. Bina ayat penyata tentang haiwan peliharaan yang ditunjukkan."},{page_no:15,content:"Baca dan fahami teks, kemudian jawab soalan di bawah. Kebersihan Sekolah Murid menyapu lantai dan mengutip sampah. 1 1 Peng u k u han"});
+ const fetcher=async(url,opts)=>{
+  const u=new URL(url),table=u.pathname.split("/").at(-1);assert.equal(opts.headers.authorization,token);assert.equal(opts.method,undefined);
+  f.calls.push(table);
+  if(table!=="source_pages"){if(table!=="subjects")assert.equal(u.searchParams.get("teacher_id"),"eq."+actor.id);return Response.json(r[table]??[])}
+  const doc=u.searchParams.get("document_id").slice(3);let pages=r.source_pages[doc];
+  if(u.searchParams.has("page_no"))pages=pages.filter(p=>p.page_no===+u.searchParams.get("page_no").slice(3));
+  if(u.searchParams.has("content"))pages=pages.filter(p=>p.content.includes(u.searchParams.get("content").slice(6,-1)));
+  return Response.json(pages);
+ };
+ const resolver=createPilotSourceResolver({env,request:req({}),actor,fetcher});
+ return {...f,resolver,fetcher};
+}
+const mappedSelection={...selection,date:"2027-01-21",slotId:id(23),sourceSession:3,teachingPurpose:"reinforcement"};
+const mapGoals={objective:"Murid membaca petikan Kebersihan Sekolah dan menjawab soalan.",criteria:"Menjawab tiga soalan tentang Kebersihan Sekolah dengan betul."};
+test("smart mapping uses source week not a Lesson Map, explicit source session and holiday, adjacent DSKP page",async()=>{
+ const f=mappingFixture(),base={...mappedSelection};delete base.sourceSession;delete base.teachingPurpose;
+ await assert.rejects(f.resolver.prepare(base),/LESSON_MAP_MISSING/);
+ f.calls.length=0;const list=await f.resolver.listMappings(base);
+ assert.deepEqual(list.choices.map(c=>c.sourceSession),[1,2,3]);assert.equal(list.session,4);assert.deepEqual(list.holidays,["2027-01-19"]);
+ const c=await f.resolver.inspectReview(mappedSelection);assert.equal(c.scope.gate.score,0);assert.equal(c.preview.reviewInfo.sourceSession,3);assert.equal(c.preview.session,4);assert.equal(c.preview.curriculum.title,"Kebersihan Sekolah");assert.equal(c.preview.sources[2].page,11);assert.ok(!f.calls.includes("lesson_maps"));
+ const a=await f.resolver.finalizeReview(mappedSelection,{id:"synthetic",fingerprint:c.fingerprint,...mapGoals});assert.equal(a.scope.gate.score,100);assert.equal(a.scope.session,4);
+ const two=await f.resolver.inspectReview({...mappedSelection,sourceSession:2,teachingPurpose:"enrichment"});assert.equal(two.preview.coreTask,"Bina ayat penyata tentang haiwan peliharaan yang ditunjukkan.");
+ await assert.rejects(f.resolver.prepare(mappedSelection),/CURRICULUM_APPROVAL_REQUIRED/);
+ await assert.rejects(f.resolver.finalizeReview({...mappedSelection,teachingPurpose:"remediation"},{id:"synthetic",fingerprint:c.fingerprint,...mapGoals}),/SOURCE_CHANGED/);
+ await assert.rejects(f.resolver.inspectReview({...mappedSelection,sourceSession:4}),/MAPPING_SELECTION_REQUIRED/);
+ await assert.rejects(f.resolver.inspectReview({...mappedSelection,date:"2027-01-19",slotId:id(21)}),/MAPPING_SOURCE_UNAVAILABLE/);
+});
+test("smart mapping fails closed for wrong page, ambiguous source, missing SK, and missing literal task",async()=>{
+ for(const [change,code] of [
+ [f=>f.rows.source_pages[id(8)][2].content=f.rows.source_pages[id(8)][2].content.replace("1 1 Peng","1 2 Peng"),/TEXTBOOK_UNPROVEN/],
+ [f=>f.rows.source_pages[id(8)].push({...f.rows.source_pages[id(8)][2],page_no:16}),/TEXTBOOK_UNPROVEN/],
+ [f=>f.rows.source_pages[id(7)][1].content="2.1 Heading not matching",/DSKP_UNPROVEN/],
+ [f=>f.rows.source_pages[id(8)][2].content=f.rows.source_pages[id(8)][2].content.replace("Baca dan fahami teks, kemudian jawab soalan di bawah.","Aktiviti yang lain."),/SOURCE_TASK_UNPROVEN/]
+ ]){const f=mappingFixture();change(f);await assert.rejects(f.resolver.inspectReview(mappedSelection),code)}
+});
+test("mapping HTTP requires approval, source proof, same selection and no extra provider traffic",async()=>{
+ const f=mappingFixture();let calls=0;
+ const store=new Map(),v=createProviderVault({transaction:async fn=>fn({get:async k=>structuredClone(store.get(k)),put:async(k,x)=>store.set(k,structuredClone(x))}),masterKey:"ab".repeat(32),runTest:async()=>({status:"PASS_BOTH_GATES"}),runGeneration:async({scope})=>{calls++;assert.equal(scope.reviewInfo.sourceSession,3);assert.equal(scope.gate.score,100);return {status:"DRAFT_REVIEW_REQUIRED"}}});
+ let state=await v.save(actor,{label:"Test",model:"test",endpoint:DEFAULT_ENDPOINTS[0],apiKey:"test-secret",revision:0}),p=state.providers[0].id;
+ state=await v.test(actor,{id:p,confirm:true,revision:state.revision});state=await v.setEnabled(actor,{id:p,enabled:true,revision:state.revision});state=await v.select(actor,{primary:p,revision:state.revision});
+ const h=createPilotGenerationHandler({env,vault:v,authenticate:async()=>actor,origin,fetcher:f.fetcher}),call=async b=>(await h(req(b))).json(),base={...mappedSelection};delete base.sourceSession;delete base.teachingPurpose;
+ assert.equal((await call({action:"mappingOptions",...base})).mapping.choices.length,3);
+ assert.equal((await call({action:"prepare",...mappedSelection})).error,"CURRICULUM_APPROVAL_REQUIRED");
+ const c=await call({action:"inspectMap",...mappedSelection});assert.equal(c.preview.reviewInfo.sourceSession,3);assert.equal(calls,0);
+ const approval=await call({action:"approveMap",...mappedSelection,fingerprint:c.fingerprint,...mapGoals,confirm:true,scheduleConfirmed:true});assert.ok(approval.approvalId);
+ const prepared=await call({action:"prepare",...mappedSelection,approvalId:approval.approvalId});assert.equal(prepared.preview.reviewedInPilot,true);
+ const gen={action:"generate",...mappedSelection,approvalId:approval.approvalId,fingerprint:prepared.fingerprint,revision:prepared.revision,confirm:true};
+ assert.equal((await call({...gen,teachingPurpose:"enrichment"})).error,"SOURCE_CHANGED");assert.equal(calls,0);
+ assert.ok((await call(gen)).draft);assert.equal(calls,1);
 });

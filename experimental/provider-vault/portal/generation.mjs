@@ -18,7 +18,9 @@ const errorLabels={
   PEDAGOGY_PHASE_SEQUENCE:"Kekalkan susunan set induksi, aktiviti utama dan penutup.",
   SUGGESTION_INVALID:"Cadangan pilihan mesti memenuhi tempoh fasa dan kekal berkaitan tugasan utama.",
   TIMETABLE_MISSING:"Tiada slot jadual milik akaun ini bagi tarikh dipilih. Semak jadual dan sesi akademik.",
-  LESSON_MAP_MISSING:"Tiada Lesson Map bagi minggu dan sesi jadual ini. Sahkan sumber terlebih dahulu pada RPH Hub.",
+  LESSON_MAP_MISSING:"Tiada Lesson Map bagi sesi jadual ini. Pilih sesi sumber RPT yang sesuai.",
+  MAPPING_SOURCE_UNAVAILABLE:"Tiada sesi RPT eksplisit yang dapat dikenal pasti daripada sumber berindeks minggu ini. Semak dokumen asal.",
+  MAPPING_SELECTION_REQUIRED:"Pilih sesi RPT dan tujuan pengajaran yang sah.",
   LESSON_MAP_AMBIGUOUS:"Lebih daripada satu Lesson Map sepadan. Betulkan padanan sumber.",
   CURRICULUM_REVIEW_UNSUPPORTED:"Lesson Map ini tidak layak untuk semakan pilot. Padanan sumber asal perlu dibetulkan dahulu.",
   CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS:"Liputan RPT dan jadual tidak sepadan. Sesi ini tidak boleh dipastikan; penyelarasan jadual diperlukan.",
@@ -80,6 +82,11 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
   const readinessLabels={MAP_NOT_VERIFIED:"Lesson Map belum disahkan guru.",CONFIDENCE_BELOW_THRESHOLD:"Skor sumber belum mencapai ambang pilot 95%.",SESSION_NOT_PROVEN:"Padanan sesi atau SK/SP belum dapat disahkan.",WEEK_COVERAGE_NOT_PROVEN:"Liputan sesi RPT berbanding jadual belum dibuktikan.",TEXTBOOK_ROUTE_NOT_PROVEN:"Padanan halaman buku teks belum lengkap.",SOURCE_REVIEW_PENDING:"Rekod pengesahan silang masih menunggu semakan.",OBJECTIVE_MISSING_OR_INVALID:"Objektif pembelajaran belum lengkap.",CRITERIA_MISSING_OR_INVALID:"Kriteria kejayaan belum lengkap."};
   const fail=e=>{
     say((errorLabels[e.message]??"Semakan atau penjanaan tidak lulus. Tiada draf disimpan.")+" ("+(/^[A-Z_]{1,65}$/.test(e.message)?e.message:"GENERATION_FAILED")+")");
+    if(["LESSON_MAP_MISSING","CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS","CURRICULUM_REVIEW_UNSUPPORTED"].includes(e.message)){
+      const box=el("div",null,{class:"lesson-block"});
+      box.append(el("h3","Smart Lesson Mapping 2.0"),el("p","Pilih sesi sumber yang benar-benar terdapat dalam RPT minggu ini. Tiada Lesson Map baharu disimpan ke production."));
+      box.append(mappingButton());preview.replaceChildren(box);
+    }
     if(e.message==="MAP_REVIEW_REQUIRED"&&e.readiness&&Array.isArray(e.readiness.issues)){
       const box=el("div",null,{class:"lesson-block"}),r=e.readiness;
       box.append(el("h3","Perkara yang perlu disahkan"));
@@ -90,9 +97,33 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
       open.onclick=async()=>{if(busy)return;const input=selection();setBusy(true);open.disabled=true;say("Mengesahkan petikan sumber asal untuk sesi terpilih…");
         try{const out=await call({action:"inspectMap",...input});if(active()){renderCurriculumReview(out,input);say("Bukti sumber disemak. Lengkapkan objektif dan kriteria serta sahkan sebagai guru.")}}
         catch(err){if(active())fail(err)}finally{if(active()){setBusy(false);open.disabled=false}}};
-      box.append(open);preview.replaceChildren(box);
+      box.append(open,mappingButton());preview.replaceChildren(box);
     }
   };
+  function mappingButton(){
+    const button=el("button","Pilih sesi sumber RPT",{type:"button",class:"secondary"});
+    button.onclick=async()=>{if(busy)return;setBusy(true);button.disabled=true;say("Mencari sesi eksplisit dalam RPT minggu terpilih…");
+      try{const input=selection(),out=await call({action:"mappingOptions",...input});if(active()){renderMapping(out.mapping,input);say("Pilih sesi sumber dan tujuan PdP; ketepatan sumber masih perlu disahkan.")}}
+      catch(e){if(active())fail(e)}finally{if(active()){setBusy(false);button.disabled=false}}
+    };return button;
+  }
+  function renderMapping(m,input){
+    preview.replaceChildren();const box=el("div",null,{class:"lesson-block"});
+    box.append(el("h3","Smart Lesson Mapping 2.0"),el("p","Sesi jadual "+m.session+" · "+m.rptSessions+" sesi RPT / "+m.timetableSessions+" slot jadual"));
+    if(m.holidays.length)box.append(el("p","Cuti dalam RPT: "+m.holidays.join(", "),{class:"muted"}));
+    box.append(el("p","Pilih sesi berdasarkan pengajaran sebenar. Pilihan ini belum disahkan; sistem tidak menganggap sesi RPT sama dengan sesi jadual.",{class:"notice"}));
+    const source=makeSelect([["","Pilih sesi sumber RPT"],...m.choices.map(x=>[String(x.sourceSession),"Sesi "+x.sourceSession+" · "+x.title+" · BT m/s "+x.page])]);
+    const purpose=makeSelect([["","Pilih tujuan PdP"],...m.purposes.map(p=>[p.id,p.label])]);
+    const detail=el("p","",{class:"muted"}),check=el("button","Semak RPT, DSKP dan buku teks",{type:"button",disabled:""});
+    const update=()=>{const c=m.choices.find(x=>x.sourceSession===Number(source.value));detail.textContent=c?"SK "+c.sk+" · SP "+c.sp+" · "+c.focus:"";check.disabled=busy||!source.value||!purpose.value};
+    source.onchange=update;purpose.onchange=update;
+    check.onclick=async()=>{if(busy||!source.value||!purpose.value)return;const selected={...input,sourceSession:Number(source.value),teachingPurpose:purpose.value};setBusy(true);check.disabled=true;
+      try{const out=await call({action:"inspectMap",...selected});if(active()){renderCurriculumReview(out,selected);say("Sumber terpilih dibuktikan. Sahkan padanan sesi dan objektif.")}}
+      catch(e){if(active())say((errorLabels[e.message]??"Sumber pilihan belum dapat dibuktikan. Pilih sesi lain atau semak dokumen.")+" ("+e.message+")")}
+      finally{if(active()){setBusy(false);update()}}
+    };
+    box.append(field("Sesi sumber RPT",source),field("Tujuan pengajaran",purpose),detail,check);preview.append(box);update();
+  }
   const resetSlots=()=>{clear();slot.replaceChildren(option("","Semak jadual dahulu"));week.value="";matchStatus.textContent="Minggu akan diisi berdasarkan tarikh RPT.";prepare.disabled=true;say("Semak jadual bagi tarikh baharu.")};
   date.onchange=resetSlots;
   for(const input of [week,language,style,length,pak,game,hands])input.onchange=()=>{
@@ -108,7 +139,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
     try{
       const out=await call({action:"match",date:date.value,slotId:slot.value});if(!active())return;
       week.value=String(out.match.week);
-      matchStatus.textContent="Padanan RPT: "+out.match.start+" hingga "+out.match.end+" · Sesi "+out.match.session;
+      matchStatus.textContent="Padanan RPT: "+out.match.start+" hingga "+out.match.end+" · Sesi jadual "+out.match.session;
       say("Minggu RPT diisi secara automatik. Tekan semak ketepatan sumber.");
     }catch(e){if(active()){matchStatus.textContent="Padanan automatik tidak tersedia. Minggu manual masih tertakluk kepada Accuracy Gate.";fail(e)}}
     finally{if(active())setBusy(false)}
@@ -128,6 +159,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
   };
   const serialise=d=>{
     const lines=[d.curriculum.title,"Tarikh: "+d.scope.date+" | Minggu "+d.scope.week+" | Sesi "+d.scope.session+" | "+d.scope.duration+" minit","SK "+d.curriculum.sk+" · SP "+d.curriculum.sp,"Objektif: "+d.curriculum.objective,"Kriteria: "+d.curriculum.criteria,"Rujukan: RPT, DSKP, Buku Teks m/s "+d.sourceEvidence.filter(x=>x.kind==="textbook").map(x=>x.page).join(", "),""];
+    if(d.mapping)lines.push("Sesi sumber RPT: "+d.mapping.sourceSession+" · "+d.mapping.purposeLabel,"");
     for(const p of d.phases){lines.push(p.name+" ("+p.minutes+" min)","Guru: "+p.teacher,"Murid: "+p.pupils,"Pentaksiran: "+p.assessment,"")}
     lines.push("PdP Terbeza","Bimbingan: "+d.differentiation.support,"Asas: "+d.differentiation.core,"Pengayaan: "+d.differentiation.challenge,"PBD: "+d.pbd.method+" — "+d.pbd.evidence);
     for(const a of d.suggestions)lines.push("Cadangan pilihan: "+a.title+" ("+a.minutes+" min dalam fasa berkaitan)",a.steps,"BBM: "+a.materials,"Pentaksiran: "+a.assessment);
@@ -183,6 +215,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
   const renderDraft=(result,input,fingerprint,edited=false)=>{
     draft.replaceChildren();const d=result.draft;
     draft.append(el("h3",edited?"Draf disunting — lulus semakan":"Draf RPH — perlu semakan guru"),el("p",d.curriculum.title+" · "+d.scope.duration+" minit"),el("p","Accuracy Gate dan Pedagogical Quality Gate lulus. Guru masih perlu menyemak ketepatan isi."),el("p","SK "+d.curriculum.sk+" · SP "+d.curriculum.sp),el("p","Objektif: "+d.curriculum.objective),el("p","Kriteria: "+d.curriculum.criteria));
+    if(d.mapping)draft.append(el("p","Sesi jadual "+d.scope.session+" · Sesi sumber RPT "+d.mapping.sourceSession+" · "+d.mapping.purposeLabel,{class:"notice"}));
     const content=el("div");
     for(const p of d.phases){const box=el("div",null,{class:"lesson-block"});box.append(el("h4",p.name+" · "+p.minutes+" min"),el("p","Guru: "+p.teacher),el("p","Murid: "+p.pupils),el("p","Pentaksiran: "+p.assessment));content.append(box)}
     content.append(el("h4","PdP terbeza"),el("p","Bimbingan: "+d.differentiation.support),el("p","Asas: "+d.differentiation.core),el("p","Pengayaan: "+d.differentiation.challenge),el("h4","PBD"),el("p",d.pbd.method+" — "+d.pbd.evidence));
@@ -204,6 +237,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
     preview.replaceChildren();const p=out.preview,info=p.reviewInfo;
     const box=el("div",null,{class:"lesson-block"}),fields=el("fieldset",null,{class:"draft-editor"}),message=el("p","Lengkapkan dua medan. Jangan masukkan nama murid atau data peribadi.",{class:"muted","aria-live":"polite"});
     box.append(el("h3","Smart Curriculum Review Center"),el("p",p.subject+" Tahun "+p.year+" · Minggu "+p.week+" · Sesi "+p.session),el("p",p.curriculum.title+" · "+p.duration+" minit"),el("p","SK "+p.curriculum.sk+" · SP "+p.curriculum.sp),el("p","Fokus: "+info.focus),el("p","Tugasan: "+p.coreTask),el("p","Julat RPT: "+info.range.start+" hingga "+info.range.end));
+    if(info.manualMapping)box.append(el("p","Sesi jadual "+p.session+" → sesi sumber RPT "+info.sourceSession+" · "+info.purposeLabel+". Sahkan pemilihan berdasarkan pengajaran sebenar.",{class:"notice"}),mappingButton());
     if(info.firstSessionOnly)box.append(el("p","RPT mempunyai "+info.rptSessions+" sesi, jadual mempunyai "+info.timetableSessions+". Semakan ini terhad kepada sesi pertama pada tarikh terpilih. Sesi lain belum disahkan.",{class:"notice"}));
     const details=el("details");details.open=true;details.append(el("summary","Petikan sumber untuk semakan guru"));
     for(const s of p.sources){const part=el("details");part.append(el("summary",s.kind==="textbook"?"Buku Teks m/s "+s.page:s.kind.toUpperCase()),el("p",s.excerpt));details.append(part)}
@@ -216,7 +250,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
     aiLabel.append(aiConsent,document.createTextNode("Benarkan petikan kurikulum dihantar ke provider utama untuk cadangan. Menggunakan satu percubaan kuota cadangan objektif (berasingan daripada RPH)."));
     if(out.provider){if(available(out,"curriculum")===0)fields.append(el("p","Kuota cadangan telah habis. Isi objektif dan kriteria secara manual.",{class:"notice"}));fields.append(el("p","Provider: "+out.provider.label+" · "+out.provider.model+(available(out,"curriculum")===undefined?"":" · Baki cadangan: "+available(out,"curriculum")),{class:"muted"}),aiLabel,suggest)}
     const schoolConfirm=el("input",null,{type:"checkbox"}),schoolLabel=el("label",null,{class:"check-label"});
-    schoolLabel.append(schoolConfirm,document.createTextNode("Saya sahkan tarikh dan sesi jadual ini sepadan dengan sesi RPT terpilih."));
+    schoolLabel.append(schoolConfirm,document.createTextNode(info.manualMapping?"Saya sahkan sesi RPT yang dipilih dan tujuan PdP sesuai untuk slot jadual ini.":"Saya sahkan tarikh dan sesi jadual ini sepadan dengan sesi RPT terpilih."));
     const teacherConfirm=el("input",null,{type:"checkbox"}),teacherLabel=el("label",null,{class:"check-label"});
     teacherLabel.append(teacherConfirm,document.createTextNode("Saya telah menyemak RPT, DSKP, buku teks, objektif dan kriteria kejayaan. Saya sahkan kesesuaian untuk sesi ini sahaja."));
     const approve=el("button","Sahkan sesi pilot & teruskan",{type:"button",disabled:""});
@@ -245,6 +279,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
   function renderPreview(out,input){
     preview.replaceChildren();const p=out.preview;
     const card=el("div",null,{class:"lesson-block"});card.append(el("h3","Accuracy Gate · lulus"),el("p",p.subject+" Tahun "+p.year+" · Minggu "+p.week+" · Sesi "+p.session),el("p",p.curriculum.title+" · "+p.duration+" minit"),el("p","Julat RPT Kumpulan B: "+p.rptRange.start+" hingga "+p.rptRange.end,{class:"muted"}),el("p","SK "+p.curriculum.sk+" · SP "+p.curriculum.sp),el("p","Tugasan: "+p.coreTask));
+    if(p.reviewInfo?.manualMapping)card.append(el("p","Sumber RPT: sesi "+p.reviewInfo.sourceSession+" · "+p.reviewInfo.purposeLabel,{class:"notice"}));
     if(p.reviewedInPilot)card.append(el("p","Pengesahan guru · pilot sahaja. Lesson Map asal tidak diubah.",{class:"notice"}));
     const checks=el("ul");for(const c of p.checks)checks.append(el("li",c.name));card.append(checks,el("p","Objektif: "+p.curriculum.objective),el("p","Kriteria: "+p.curriculum.criteria));
     for(const source of p.sources){const details=el("details");details.append(el("summary",source.kind==="textbook"?"Buku Teks m/s "+source.page:source.kind.toUpperCase()),el("p",source.excerpt));card.append(details)}

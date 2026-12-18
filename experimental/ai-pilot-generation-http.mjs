@@ -14,11 +14,13 @@ export function createPilotGenerationHandler({env,vault,authenticate,origin,fetc
     try{
       const body=await readBody(req),{action,...input}=body;
       const base=["date","slotId","week","language","teachingPreferences"];
-      const fields={inspectMap:base,suggestMap:[...base,"fingerprint","revision","confirm"],approveMap:[...base,"fingerprint","objective","criteria","confirm","scheduleConfirmed"],slots:["date"],match:["date","slotId"],review:["date","slotId","week","language","teachingPreferences","fingerprint","edits","approvalId"],prepare:["date","slotId","week","language","teachingPreferences","approvalId"],generate:["date","slotId","week","language","teachingPreferences","confirm","fingerprint","revision","approvalId"]};
+      const mapped=[...base,"sourceSession","teachingPurpose"];
+      const fields={mappingOptions:base,inspectMap:mapped,suggestMap:[...mapped,"fingerprint","revision","confirm"],approveMap:[...mapped,"fingerprint","objective","criteria","confirm","scheduleConfirmed"],slots:["date"],match:["date","slotId"],review:[...mapped,"fingerprint","edits","approvalId"],prepare:[...mapped,"approvalId"],generate:[...mapped,"confirm","fingerprint","revision","approvalId"]};
       if(!Object.hasOwn(fields,action)||Object.keys(input).some(k=>!fields[action].includes(k)))throw Error("INVALID_BODY");
       const resolver=createPilotSourceResolver({env,request:req,actor,fetcher});
       if(action==="slots")return json({slots:await resolver.slots(input.date)});
       if(action==="match")return json({match:await resolver.matchWeek(input)});
+      if(action==="mappingOptions")return json({mapping:await resolver.listMappings(input)});
       const providerView=async()=>{
         const view=await vault.list(actor),p=view.providers.find(p=>p.id===view.primary&&p.enabled&&p.test?.status==="PASS"&&p.test.configRevision===p.revision&&view.approvedEndpoints.includes(p.endpoint));
         return {view,provider:p?{id:p.id,label:p.label,model:p.model,endpoint:p.endpoint}:null};

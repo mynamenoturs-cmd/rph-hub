@@ -111,3 +111,28 @@ resets both daily pools. Existing shared daily reservations are conservatively
 counted as RPH attempts; the old record did not identify their purpose/provider.
 Manual review and preflight are free of inference quota. Provider smoke tests
 retain their separate 5/day limit. Quotas count requests, not billing or tokens.
+
+### Smart Lesson Mapping 2.0 (isolated pilot)
+When a timetable slot has no Lesson Map, or the regular source-review lane cannot
+prove the timetable ordinal, the teacher can choose an explicit source session
+in the exact RPT Group B week and an adapted teaching purpose (continuation,
+reinforcement, remediation or enrichment). The timetable ordinal and selected
+RPT ordinal stay distinct. Holiday dates are rejected, holiday notes shown.
+No automatic redistribution or invention of extra RPT sessions.
+
+The direct-source lane does not read Lesson Maps or the historical RPH library.
+It requires a unique indexed RPT week bounded by the next header, a contiguous
+explicit session sequence, one SK/SP and focus, one declared textbook page,
+a matching DSKP heading and focus (adjacent previous page permitted), and a
+unique matching indexed textbook page with printed page evidence and literal
+instruction. Where the RPT merely points to a task, a unique literal textbook
+imperative containing the exact focus is required. Unsupported formatting,
+multi-page lessons or ambiguous matches remain blocked. Up to four owned
+indexed textbooks can be searched; no arbitrary provider-generated evidence.
+
+The selected source session and teaching purpose are part of the approval
+fingerprint. The existing teacher review and 30-day pilot approval are mandatory;
+the grounded generator still verifies scope and both gates. The provider receives
+only approved curriculum excerpts and the teaching purpose, not student records.
+The draft/copy records both session ordinals. No Supabase writes or production
+changes; no automatic inference on selection.

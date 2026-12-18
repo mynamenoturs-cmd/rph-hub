@@ -105,3 +105,37 @@ test("authenticated quota manager shows separate usage, refresh and saves limits
  assert.ok(all(root).some(n=>n.textContent.includes("RPH: 4 / 25")));
  assert.deepEqual(calls.map(c=>c.action),["list","list","quota"]);
 });
+
+test("missing map UI exposes explicit source mapping and carries selected purpose through approval",async()=>{
+ const previousDocument=globalThis.document,previousFetch=globalThis.fetch;
+ globalThis.document={createElement:t=>new StubElement(t),createTextNode:t=>Object.assign(new StubElement("#text"),{textContent:t})};
+ const root=new StubElement("div"),actions=[],provider={label:"Test",model:"test",endpoint:"https://fictional.example"},goals={objective:"Murid membina dua ayat menggunakan frasa nama.",criteria:"Membina dua ayat frasa nama dengan betul."};
+ const reviewInfo={manualMapping:true,sourceSession:3,teachingPurpose:"reinforcement",purposeLabel:"Pengukuhan",focus:"(i) pola ayat",range:{start:"2027-01-18",end:"2027-01-22"},rptSessions:3,timetableSessions:5};
+ const preview={subject:"Bahasa Melayu",year:2,week:3,session:4,duration:30,rptRange:reviewInfo.range,curriculum:{...curriculum,...goals},coreTask:task.text,sources:[{kind:"rpt",excerpt:"Minggu 3"},{kind:"dskp",excerpt:"5.3.1"},{kind:"textbook",page:8,excerpt:task.text}],reviewInfo,checks:[{name:"Sumber disahkan"}]};
+ globalThis.fetch=async(url,opts)=>{
+  const b=JSON.parse(opts.body);actions.push(b.action);
+  if(b.action==="slots")return Response.json({slots:[{id:"slot",subjectLabel:"BM",classLabel:"2 Sapphire",duration:30,session:4}]});
+  if(b.action==="match")return Response.json({match:{week:3,...reviewInfo.range,session:4}});
+  if(b.action==="prepare"&&!b.approvalId)return Response.json({error:"LESSON_MAP_MISSING"},{status:422});
+  if(b.action==="mappingOptions")return Response.json({mapping:{session:4,rptSessions:3,timetableSessions:5,holidays:["2027-01-19"],choices:[{sourceSession:3,title:"Susun Frasa",sk:"5.3",sp:"5.3.1",page:8,focus:"(i) pola ayat"}],purposes:[{id:"reinforcement",label:"Pengukuhan"}]}});
+  assert.equal(b.sourceSession,3);assert.equal(b.teachingPurpose,"reinforcement");
+  if(b.action==="inspectMap")return Response.json({preview,provider,revision:1,fingerprint:"a".repeat(64),previous:null});
+  if(b.action==="approveMap"){assert.equal(b.scheduleConfirmed,true);assert.equal(b.confirm,true);return Response.json({approvalId:"00000000-0000-0000-0000-000000000001"})}
+  if(b.action==="prepare")return Response.json({preview:{...preview,reviewedInPilot:true},provider,revision:1,fingerprint:"b".repeat(64)});
+  throw Error("unhandled");
+ };
+ try{
+  mountGeneration(root,{getAccessToken:async()=>"fake",isCurrent:()=>true});
+  all(root).find(e=>e.attrs.type==="date").value="2027-01-21";
+  await byText(root,"button","Semak jadual").onclick();
+  await byText(root,"button","Semak ketepatan sumber").onclick();
+  await byText(root,"button","Pilih sesi sumber RPT").onclick();
+  const source=byText(root,"label","Sesi sumber RPT").children[0],purpose=byText(root,"label","Tujuan pengajaran").children[0];
+  source.value="3";source.onchange();purpose.value="reinforcement";purpose.onchange();
+  await byText(root,"button","Semak RPT, DSKP dan buku teks").onclick();
+  const fields=all(root).find(e=>e.tagName==="fieldset"),checks=all(fields).filter(e=>e.attrs.type==="checkbox");
+  checks[1].checked=true;checks[1].onchange();checks[2].checked=true;checks[2].onchange();
+  await byText(root,"button","Sahkan sesi pilot & teruskan").onclick();
+  assert.ok(byText(root,"h3","Accuracy Gate · lulus"));assert.deepEqual(actions,["slots","match","prepare","mappingOptions","inspectMap","approveMap","prepare"]);
+ }finally{globalThis.document=previousDocument;globalThis.fetch=previousFetch}
+});

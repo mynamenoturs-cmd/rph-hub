@@ -56,7 +56,7 @@ const minutes=t=>{const m=/^(\d{2}):(\d{2})(?::00)?$/.exec(t??"");return m&&+m[1
 const one=(rows,code)=>{fail(rows.length===1,code);return rows[0]};
 const bySlot=(a,b)=>Number(a.day_of_week)-Number(b.day_of_week)||minutes(a.start_time)-minutes(b.start_time);
 const digest=async v=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(v))))).map(b=>b.toString(16).padStart(2,"0")).join("");
-export const generationErrors=new Set(["INVALID_SELECTION","RPT_WEEK_NOT_FOUND","RPT_WEEK_AMBIGUOUS","TIMETABLE_MISSING","TIMETABLE_AMBIGUOUS","LESSON_MAP_MISSING","LESSON_MAP_AMBIGUOUS","MAP_REVIEW_REQUIRED","SOURCE_LINK_MISSING","SOURCE_NOT_INDEXED","RPT_SESSION_UNPROVEN","RPT_DATE_UNPROVEN","DSKP_UNPROVEN","TEXTBOOK_UNPROVEN","SOURCE_TASK_UNPROVEN","SOURCE_SCOPE_UNSUPPORTED","SOURCE_READ_FAILED","SOURCE_RESULT_TOO_LARGE","TEACHING_PREFERENCES_INVALID","CURRICULUM_REVIEW_UNSUPPORTED","CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS","CURRICULUM_GOALS_INVALID","CURRICULUM_APPROVAL_REQUIRED"]);
+export const generationErrors=new Set(["INVALID_SELECTION","RPT_WEEK_NOT_FOUND","RPT_WEEK_AMBIGUOUS","TIMETABLE_MISSING","TIMETABLE_AMBIGUOUS","LESSON_MAP_MISSING","LESSON_MAP_AMBIGUOUS","MAP_REVIEW_REQUIRED","SOURCE_LINK_MISSING","SOURCE_NOT_INDEXED","RPT_SESSION_UNPROVEN","RPT_DATE_UNPROVEN","DSKP_UNPROVEN","TEXTBOOK_UNPROVEN","SOURCE_TASK_UNPROVEN","SOURCE_SCOPE_UNSUPPORTED","SOURCE_READ_FAILED","SOURCE_RESULT_TOO_LARGE","TEACHING_PREFERENCES_INVALID","CURRICULUM_REVIEW_UNSUPPORTED","CURRICULUM_REVIEW_SCHEDULE_AMBIGUOUS","CURRICULUM_GOALS_INVALID","CURRICULUM_APPROVAL_REQUIRED","MAPPING_SOURCE_UNAVAILABLE","MAPPING_SELECTION_REQUIRED"]);
 export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>globalThis.fetch(...a)}){
   fail(actor?.authorized&&actor.role==="admin"&&uuid(actor.id),"ADMIN_REQUIRED");
   const token=request.headers.get("authorization");
@@ -240,8 +240,128 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
     const fingerprint=await digest({scope,slotId,mapId:m.id,mapRevision:m.updated_at,docRevisions:[rpt,dskp,book].map(d=>[d.id,d.updated_at]),rptPage:rptRows[0].page_no,dsPage:ds.page,pdf});
     return {scope,fingerprint,preview:{subject:slot.subjectLabel,year,week,session,date,rptRange:range,duration:slot.duration,checks:scope.gate.checks,curriculum:scope.curriculum,sources:scope.sources.map(({kind,page,excerpt})=>({kind,page,excerpt})),coreTask:action,...(reviewMode?{reviewInfo}:{})}};
   }
+  // Smart mapping is explicit teacher selection from the indexed RPT itself.
+  // No Lesson Map, confidence score or client-provided source content is needed.
+  const purposes=["continuation","reinforcement","remediation","enrichment"];
+  const purposeNames={continuation:"Sambungan PdP",reinforcement:"Pengukuhan",remediation:"Pemulihan",enrichment:"Pengayaan"};
+  async function mappingContext({date,slotId,week,language,teachingPreferences}){
+    fail(dateKey(date)&&uuid(slotId)&&Number.isInteger(week)&&week>=1&&week<=53&&["ms","en"].includes(language),"INVALID_SELECTION");
+    const p=teachingPreferences;
+    fail(p&&Object.keys(p).sort().join(",")==="activities,length,mode"&&["balanced","strict","creative"].includes(p.mode)&&["compact","standard"].includes(p.length)&&Array.isArray(p.activities)&&new Set(p.activities).size===p.activities.length&&p.activities.includes("diff")&&p.activities.every(x=>["pak21","diff","game","hands"].includes(x)),"TEACHING_PREFERENCES_INVALID");
+    const slot=one((await slots(date)).filter(t=>t.id===slotId),"TIMETABLE_MISSING");
+    const academicYear=+date.slice(0,4);
+    const docs=await read("source_documents",{...own,subject_id:"eq."+slot.subjectId,year:"eq."+slot.year,academic_year:"eq."+academicYear,source_type:"in.(rpt,dskp,textbook)",extraction_status:"eq.indexed",select:"id,source_type,extraction_status,updated_at"},12);
+    const doc=kind=>one(docs.filter(d=>d.source_type===kind&&uuid(d.id)&&d.extraction_status==="indexed"&&typeof d.updated_at==="string"),"SOURCE_LINK_MISSING");
+    const rpt=doc("rpt"),dskp=doc("dskp"),books=docs.filter(d=>d.source_type==="textbook"&&uuid(d.id)&&d.extraction_status==="indexed"&&typeof d.updated_at==="string");
+    fail(books.length>0&&books.length<=4,"SOURCE_LINK_MISSING");
+    const pageQuery=(d,filters,max)=>read("source_pages",{document_id:"eq."+d.id,select:"page_no,content",...filters},max);
+    const pages=await pageQuery(rpt,{or:dateSearchPatterns(date)},20);
+    const matches=[];
+    for(const p of pages){
+      const rt=String(p.content??""),headers=weekHeaders(rt);
+      for(let i=0;i<headers.length-1;i++){
+        const h=headers[i];if(+h[1]!==week)continue;
+        const block=rt.slice(h.index,headers[i+1].index);
+        const markers=[...block.matchAll(/^([A-Za-z0-9-]*[MW](\d{1,2})-S(\d{1,2}))(?=Sesi\s|Lesson\s|Session\s|\s|$)/gmi)];
+        if(!markers.length||markers.length>12||!markers.every((m,n)=>+m[2]===week&&+m[3]===n+1))continue;
+        const header=block.slice(0,markers[0].index),range=verifiedRange(header,date);if(!range)continue;
+        const holidays=[...header.matchAll(/\b(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\s*(?:\([^\n)]{1,35}\)\s*)?(?:Cuti\b|Public Holiday\b|School Holiday\b)/gi)].map(x=>rptDate(x[1])).filter(Boolean);
+        const rows=markers.flatMap((m,n)=>{
+          const raw=block.slice(m.index,markers[n+1]?.index??block.length).split(/^Nota minggu:/mi)[0].trim();
+          const lines=raw.split(/\r?\n/).map(norm).filter(Boolean);
+          if(raw.length>4000||!new RegExp("^(?:Sesi|Session|Lesson)\\s*"+m[3]+"(?!\\d)","i").test(raw.slice(m[1].length))||/pengesahan guru diperlukan|semakan guru diperlukan|teacher review required/i.test(raw))return [];
+          const codes=[...new Set(raw.match(/(?<![\d.])\d+\.\d+\.\d+(?![\d.])/g)??[])];
+          if(codes.length!==1)return [];
+          const sp=codes[0],sk=sp.split(".").slice(0,2).join(".");
+          const standard=lines.find(l=>codePattern(sk).test(l)&&codePattern(sp).test(l)&&l.includes("→"));
+          const focus=standard?.match(/\((?:[ivxlcdm]+|[a-z])\)\s*[^\n]+$/i)?.[0];
+          const heading=standard?.split("→")[0].replace(new RegExp("^"+esc(sk)+"\\s*"),"").trim();
+          if(!focus||focus.length>150||!heading||heading.length<10||heading.length>250)return [];
+          const refs=[...raw.matchAll(/BT\d*\s*(?:m\/s|ms|p\.)\s*(\d+)(?:\s*[-–,]\s*(\d+))?/gi)];
+          if(!refs.length||refs.some(r=>r[2]||r[1]!==refs[0][1]))return [];
+          const page=+refs[0][1];if(!Number.isInteger(page)||page<1||page>999)return [];
+          const titleLine=lines.findIndex(l=>/BT\d*\s*(?:m\/s|ms|p\.)\s*\d+/i.test(l));
+          const title=lines[titleLine]?.split(/BT\d*\s*(?:m\/s|ms|p\.)\s*\d+/i)[0].trim();
+          if(!title||title.length<3||title.length>180||!lines[titleLine+1])return [];
+          return [{sourceSession:+m[3],stable:m[1],title,sk,sp,focus,heading,page,raw:norm(raw),task:lines[titleLine+1]}];
+        });
+        matches.push({range,rows,holidays,rptSessions:markers.length,rptPage:p.page_no});
+      }
+    }
+    const selected=one(matches,"MAPPING_SOURCE_UNAVAILABLE");
+    fail(selected.rows.length>0,"MAPPING_SOURCE_UNAVAILABLE");
+    return {...selected,slot,academicYear,rpt,dskp,books,pageQuery};
+  }
+  async function listMappings(input){
+    const c=await mappingContext(input);
+    return {session:c.slot.session,rptSessions:c.rptSessions,timetableSessions:c.slot.weeklyCount,range:c.range,holidays:c.holidays,choices:c.rows.map(({sourceSession,title,sk,sp,focus,page})=>({sourceSession,title,sk,sp,focus,page})),purposes:purposes.map(id=>({id,label:purposeNames[id]}))};
+  }
+  async function resolveMapped(input){
+    const {sourceSession,teachingPurpose,date,slotId,week,language,teachingPreferences}=input;
+    fail(Number.isInteger(sourceSession)&&sourceSession>=1&&sourceSession<=12&&purposes.includes(teachingPurpose),"MAPPING_SELECTION_REQUIRED");
+    const c=await mappingContext(input),{slot,rpt,dskp,books,pageQuery,academicYear}=c;
+    const r=one(c.rows.filter(x=>x.sourceSession===sourceSession),"MAPPING_SELECTION_REQUIRED");
+    const phrase=r.focus.replace(/^\([^)]*\)\s*/,"");
+    // Find the exact SP+focus in the DSKP. The SK heading can be on the
+    // immediately preceding page when the official table spans two pages.
+    const dsRows=await pageQuery(dskp,{content:"like.*"+r.sp+"*"},40);
+    const dsMatches=[];
+    for(const p of dsRows){
+      const t=norm(p.content),m=codePattern(r.sp).exec(t);if(!m)continue;
+      const end=t.slice(m.index+r.sp.length).search(/(?<![\d.])\d+\.\d+\.\d+(?![\d.])/g);
+      const spBlock=t.slice(m.index,end<0?m.index+800:m.index+r.sp.length+end);
+      if(!spBlock.toLowerCase().includes(r.focus.toLowerCase()))continue;
+      const headingPattern=new RegExp(codePattern(r.sk).source+"\\s+"+esc(r.heading),"i");
+      let before=t.slice(0,m.index),heading=headingPattern.test(before);
+      let priorPage=null;
+      if(!heading&&Number(p.page_no)>1){
+        const prior=await pageQuery(dskp,{page_no:"eq."+(Number(p.page_no)-1)},2);
+        if(prior.length===1){const prev=norm(prior[0].content);if(headingPattern.test(prev)){heading=true;before=prev;priorPage=prior[0].page_no}}
+      }
+      if(!heading)continue;
+      const headingMatch=headingPattern.exec(before);
+      dsMatches.push({page:p.page_no,priorPage,excerpt:headingMatch[0]+" | "+spBlock});
+    }
+    const ds=one(dsMatches,"DSKP_UNPROVEN");
+    // Use an alphanumeric title phrase to bound the query, then exact-normalized
+    // title and printed page evidence. Never infer a PDF offset.
+    const search=r.title.match(/[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*/gu)?.sort((a,b)=>b.length-a.length)[0];
+    fail(search&&search.length>=3,"TEXTBOOK_UNPROVEN");
+    const bookRows=(await Promise.all(books.map(async d=>(await pageQuery(d,{content:"like.*"+search+"*"},12)).map(p=>({...p,document:d}))))).flat();
+    const printed=String(r.page).split("").join("\\s*");
+    const bookMatches=bookRows.filter(p=>{
+      const t=norm(p.content);if(t.length<30||t.length>4000||!t.includes(r.title))return false;
+      // Common textbook page number precedes the page or its bottom section heading.
+      const start=new RegExp("^"+printed+"(?=\\s|$)").test(t);
+      const tail=t.slice(-650),marker=new RegExp("(?:^|\\s)"+printed+"(?=\\s|$)\\s+([\\p{L}\\s]{3,65})(?=\\s|$)","gu");
+      const labels=["pengukuhan","pengayaan","pemulihan","aktiviti","ayattanyadengankatatanya"];
+      const tailPage=[...tail.matchAll(marker)].some(m=>labels.some(k=>m[1].replace(/\s/g,"").toLowerCase().startsWith(k)));
+      return start||tailPage||new RegExp("(?:^|\\s)"+printed+"$").test(t);
+    });
+    const bt=one(bookMatches,"TEXTBOOK_UNPROVEN"),bookText=norm(bt.content);
+    const literal=r.task.split(/(?<=[.!?])\s+/)[0];
+    const validTask=x=>x&&x.length>=24&&x.length<=350&&/[.!?]$/.test(x)&&bookText.includes(x);
+    let action=validTask(literal)?literal:null;
+    if(!action){
+      // Some RPTs point to a title and SP without transcribing the instruction.
+      // Only accept a unique literal, focus-specific imperative on that exact page.
+      const candidates=[...bookText.matchAll(/\b(?:Bina|Membina|Baca|Bimbing|Tulis|Nyatakan|Kenal pasti|Lengkapkan|Jawab|Betulkan)\s+[^.!?]{8,300}[.!?]/gi)].map(m=>m[0]).filter(x=>validTask(x)&&x.toLowerCase().includes(phrase.toLowerCase()));
+      action=one([...new Set(candidates)],"SOURCE_TASK_UNPROVEN");
+    }
+    fail(action,"SOURCE_TASK_UNPROVEN");
+    const common={verified:true,subjectId:"curriculum-subject",year:slot.year,academicYear,week,session:slot.session};
+    const reviewInfo={focus:r.focus,rptSessions:c.rptSessions,timetableSessions:slot.weeklyCount,range:c.range,sourceSession,teachingPurpose,purposeLabel:purposeNames[teachingPurpose],holidays:c.holidays,manualMapping:true};
+    const scope={...common,classId:slot.classId,date,language,duration:slot.duration,teaching:true,scheduleMatched:true,mapVerified:false,exactSession:true,gate:{score:0,checks:[{ok:true,name:"Tarikh dan minggu RPT Kumpulan B"},{ok:true,name:"Sesi sumber RPT eksplisit (pilihan guru)"},{ok:true,name:"SK/SP dan fokus DSKP"},{ok:true,name:"Halaman serta tugasan literal buku teks"},{ok:true,name:"Sumber berindeks lengkap"}]},curriculum:{title:r.title,sk:r.sk,sp:r.sp,objective:"",criteria:"",rptRef:"rpt",dskpRef:"dskp",textbookRefs:["bt"]},sources:[
+      {...common,id:"rpt",kind:"rpt",revision:"verified-rpt",excerpt:r.raw},
+      {...common,id:"dskp",kind:"dskp",revision:"verified-dskp",excerpt:ds.excerpt},
+      {...common,id:"bt",kind:"textbook",revision:"verified-textbook",page:r.page,excerpt:bookText}
+    ],coreTasks:[{id:"task-1",sourceId:"bt",text:action}],teachingPreferences,reviewInfo};
+    const fingerprint=await digest({scope,slotId,stable:r.stable,docRevisions:[rpt,dskp,bt.document].map(d=>[d.id,d.updated_at]),rptPage:c.rptPage,dsPage:ds.page,priorPage:ds.priorPage,pdf:bt.page_no});
+    return {scope,fingerprint,preview:{subject:slot.subjectLabel,year:slot.year,week,session:slot.session,date,rptRange:c.range,duration:slot.duration,checks:scope.gate.checks,curriculum:scope.curriculum,sources:scope.sources.map(({kind,page,excerpt})=>({kind,page,excerpt})),coreTask:action,reviewInfo}};
+  }
+  const inspectReview=input=>input.sourceSession!==undefined||input.teachingPurpose!==undefined?resolveMapped(input):resolve(input,true);
   async function finalizeReview(input,approval){
-    const candidate=await resolve(input,true);
+    const candidate=await inspectReview(input);
     fail(approval&&approval.fingerprint===candidate.fingerprint,"SOURCE_CHANGED");
     const goals=validateCurriculumGoals(candidate.scope,{objective:approval.objective,criteria:approval.criteria});
     const scope={...candidate.scope,mapVerified:true,gate:{score:100,checks:[...candidate.scope.gate.checks,{ok:true,name:"Objektif, kriteria dan sesi disahkan guru (pilot sahaja)"}]},curriculum:{...candidate.scope.curriculum,...goals}};
@@ -249,5 +369,5 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
     const fingerprint=await digest({candidate:candidate.fingerprint,approval:approval.id,goals});
     return {scope,fingerprint,preview:{...candidate.preview,curriculum:scope.curriculum,checks:scope.gate.checks,reviewedInPilot:true}};
   }
-  return {slots,matchWeek,prepare:input=>resolve(input,false),inspectReview:input=>resolve(input,true),finalizeReview};
+  return {slots,matchWeek,listMappings,prepare:async input=>{fail(input.sourceSession===undefined&&input.teachingPurpose===undefined,"CURRICULUM_APPROVAL_REQUIRED");return resolve(input,false)},inspectReview,finalizeReview};
 }
