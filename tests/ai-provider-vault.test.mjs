@@ -8,7 +8,7 @@ const teacher={id:"teacher-1",authorized:true,role:"teacher"};
 const secret="secret-test-key-NEVER-PUBLIC";
 const origin="https://pilot.example.org";
 const input={label:"Provider",endpoint:DEFAULT_ENDPOINTS[0],model:"demo-model",apiKey:secret};
-function fixture(runTest=async()=>({status:"PASS_BOTH_GATES"})){
+function fixture(runTest=async()=>({status:"PASS_BOTH_GATES"}),approvedEndpoints=DEFAULT_ENDPOINTS){
   let data=new Map(),tail=Promise.resolve(),now=Date.parse("2027-01-01T15:00:00Z"),calls=0;
   const transaction=fn=>{
     const op=tail.then(async()=>{
@@ -17,7 +17,7 @@ function fixture(runTest=async()=>({status:"PASS_BOTH_GATES"})){
       data=temp;return r;
     });tail=op.catch(()=>{});return op;
   };
-  const vault=createProviderVault({transaction,masterKey:"ab".repeat(32),clock:()=>now,runTest:async p=>{calls++;return runTest(p)}});
+  const vault=createProviderVault({transaction,masterKey:"ab".repeat(32),clock:()=>now,approvedEndpoints,runTest:async p=>{calls++;return runTest(p)}});
   return {vault,get data(){return JSON.stringify([...data])},get calls(){return calls},advance(ms=60000){now+=ms}};
 }
 async function add(v,revision=0,overrides={}){return v.save(admin,{...input,...overrides,revision})}
@@ -122,4 +122,38 @@ test("vault smoke runs skill agent, real source engine and both gates, never ret
  assert.deepEqual(await run({...input}),{status:"PASS_BOTH_GATES"});assert.equal(calls,1);
  output={...good,phases:[{...good.phases[1],minutes:30}]};
  await assert.rejects(run({...input}),/PEDAGOGY_PHASE_SEQUENCE/);assert.equal(calls,2);
+});
+
+
+import {normalizeCustomEndpoint,describeProviderEndpoint} from "../experimental/ai-provider-endpoint.mjs";
+test("custom Base URL and full chat endpoint normalize identically",()=>{
+ const base="https://router.example.com/v1",full=base+"/chat/completions";
+ assert.equal(normalizeCustomEndpoint(base),full);
+ assert.equal(normalizeCustomEndpoint(base+"/"),full);
+ assert.equal(normalizeCustomEndpoint(full),full);
+ assert.equal(normalizeCustomEndpoint(full+"/"),full);
+ assert.equal(normalizeCustomEndpoint("https://router.example.com"),"https://router.example.com/chat/completions");
+});
+test("demo custom URL is syntactically accepted but is not approved or contacted",()=>{
+ const raw="https://router.example.com/v1";
+ assert.deepEqual(describeProviderEndpoint(raw,{approvedEndpoints:DEFAULT_ENDPOINTS,demo:true}),{endpoint:raw+"/chat/completions",approved:false,canSave:true,status:"DEMO_FORMAT_VALID"});
+ assert.deepEqual(describeProviderEndpoint(raw,{approvedEndpoints:DEFAULT_ENDPOINTS}),{endpoint:raw+"/chat/completions",approved:false,canSave:false,status:"APPROVAL_REQUIRED"});
+});
+test("URL format blocks HTTP, credentials, tracking tokens, local hosts, operation paths and ambiguous paths",()=>{
+ for(const raw of ["", "http://router.example.com/v1","https://user:pass@router.example.com/v1","https://router.example.com/v1?key=secret","https://router.example.com/v1#fragment","https://127.0.0.1/v1","https://[::1]/v1","https://localhost/v1","https://router.internal/v1","https://router.example.com:8443/v1","https://router.example.com/v1/images/generations","https://router.example.com/v1/embeddings","https://router.example.com/v1/chat/completions/extra","https://router.example.com/v1/../v2","https://router.example.com/v1/./chat/completions","https://router.example.com//v1","https://router.example.com/v1%2fchat","https://router.example.com/v1/responses"]){
+  assert.throws(()=>normalizeCustomEndpoint(raw),/AI_ENDPOINT_NOT_APPROVED/,raw);
+  assert.equal(describeProviderEndpoint(raw,{demo:true}).canSave,false,raw);
+ }
+});
+test("custom endpoint is only stored and contacted if server-approved; normalized URL receives one explicit test",async()=>{
+ const endpoint="https://router.example.com/v1/chat/completions",base="https://router.example.com/v1";
+ const blocked=fixture();
+ await assert.rejects(add(blocked.vault,0,{endpoint:base}),/AI_ENDPOINT_NOT_APPROVED/);
+ assert.equal(blocked.calls,0);assert.ok(!blocked.data.includes(secret));
+ const allowed=[...DEFAULT_ENDPOINTS,endpoint];
+ assert.equal(describeProviderEndpoint(base,{approvedEndpoints:allowed}).status,"APPROVED");
+ const f=fixture(async p=>{assert.equal(p.endpoint,endpoint);assert.equal(p.apiKey,secret);return {status:"PASS_BOTH_GATES"}},allowed);
+ let s=await add(f.vault,0,{endpoint:base});const id=s.providers[0].id;
+ assert.equal(s.providers[0].endpoint,endpoint);assert.equal(s.providers[0].enabled,false);assert.equal(f.calls,0);
+ s=await f.vault.test(admin,{id,confirm:true,revision:s.revision});assert.equal(s.providers[0].test.status,"PASS");assert.equal(f.calls,1);
 });

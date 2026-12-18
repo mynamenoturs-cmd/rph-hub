@@ -1,13 +1,7 @@
 // OpenAI-compatible server-side adapter. Only explicitly approved endpoints.
 // A Base URL or full endpoint is accepted only from trusted server configuration.
-const ENDPOINT=/^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}\/[a-zA-Z0-9/_-]*chat\/completions$/;
-export function normalizeCustomEndpoint(value){
-  if(typeof value!=="string")throw Error("AI_ENDPOINT_NOT_APPROVED");
-  let endpoint=value.trim().replace(/\/+$/,"");
-  if(!endpoint.endsWith("/chat/completions"))endpoint+="/chat/completions";
-  if(!ENDPOINT.test(endpoint)||endpoint.includes("..")||endpoint.replace("https://","").includes("//"))throw Error("AI_ENDPOINT_NOT_APPROVED");
-  return endpoint;
-}
+import {normalizeCustomEndpoint} from "./ai-provider-endpoint.mjs";
+export {normalizeCustomEndpoint} from "./ai-provider-endpoint.mjs";
 export function customProviderProfile(endpoint){
   if(endpoint==="https://api.deepseek.com/chat/completions"||endpoint==="https://api.deepseek.com/v1/chat/completions")return "deepseek";
   if(endpoint==="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")return "gemini";
@@ -23,7 +17,7 @@ export function createCustomAIModel({enabled=false,endpoint,model,apiKey,approve
   return async request=>{
     fail(enabled===true,"AI_PILOT_DISABLED");
     // Server administrator configuration only. Exact HTTPS endpoint allowlist, no redirects.
-    fail(typeof endpoint==="string"&&ENDPOINT.test(endpoint)&&normalizeCustomEndpoint(endpoint)===endpoint&&approvedEndpoints.includes(endpoint),"AI_ENDPOINT_NOT_APPROVED");
+    fail(typeof endpoint==="string"&&approvedEndpoints.includes(endpoint)&&normalizeCustomEndpoint(endpoint)===endpoint,"AI_ENDPOINT_NOT_APPROVED");
     fail(validCustomProviderCredentials(model,apiKey)&&typeof fetcher==="function","AI_PROVIDER_CONFIG_INVALID");
     const c=request?.context;
     fail(c?.referencePolicy==="SOURCE_ONLY"&&Array.isArray(c.sources)&&Array.isArray(c.coreTasks)&&typeof request.instruction==="string","AI_REQUEST_INVALID");
@@ -48,3 +42,4 @@ export function createCustomAIModel({enabled=false,endpoint,model,apiKey,approve
     return draft; // Grounded engine is responsible for validating schema and every locked field.
   };
 }
+

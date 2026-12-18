@@ -18,7 +18,7 @@
 <div class="checks"><label><input type="checkbox" id="enabled">Aktifkan penjanaan (simulasi)</label></div>
 <label for="primary">Provider utama</label><select id="primary"><option value="workers-ai">Workers AI</option><option value="custom">Custom API</option></select>
 <label for="fallback">Provider alternatif</label><select id="fallback"><option value="">Tiada</option><option value="workers-ai">Workers AI</option><option value="custom">Custom API</option></select>
-<details class="setup"><summary>Cara sambung provider lain</summary><p class="muted">Pilih contoh konfigurasi. Pendaftaran sebenar dibuat di GitHub atau secret server, bukan dalam panel simulasi.</p>
+<details class="setup"><summary>Konfigurasi lama (ujian GitHub sahaja)</summary><p class="muted">Untuk menambah provider dalam panel demo, gunakan AI Provider Manager di atas dan pilih Custom Endpoint. Tetapan GitHub di bawah hanya untuk ujian CLI terdahulu, bukan pendaftaran melalui portal.</p>
 <label for="providerPreset">Provider contoh</label><select id="providerPreset"><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="openrouter">OpenRouter</option><option value="custom">OpenAI-compatible sendiri</option></select>
 <p class="muted">Masukkan dua variable di <a href="https://github.com/mynamenoturs-cmd/rph-hub/settings/variables/actions" target="_blank" rel="noopener noreferrer">GitHub Actions Variables</a>:</p>
 <code id="endpointExample"></code><code id="modelExample"></code>
@@ -30,6 +30,7 @@
 </main><script type="module">
 import {createAIControlCenter} from "./ai-control-center.mjs";
 import {mountProviderManager} from "./ai-provider-manager-client.mjs";
+import {normalizeCustomEndpoint} from "./ai-provider-endpoint.mjs";
 const el=id=>document.getElementById(id);
 const values=new Map();
 let tail=Promise.resolve();
@@ -57,9 +58,10 @@ const demoAPI=async (action,b={})=>{
   const p=s.providers.find(x=>x.id===b.id);
   const unselect=id=>{if(s.primary===id){s.primary=null;s.fallback=null}if(s.fallback===id)s.fallback=null};
   if(action==="save"){
-    fail(s.approvedEndpoints.includes(b.endpoint)&&b.label.trim()&&/^[a-zA-Z0-9._:/-]{1,160}$/.test(b.model),"INVALID_PROVIDER");
+    const normalized=normalizeCustomEndpoint(b.endpoint);
+    fail(normalized===b.endpoint&&b.label.trim()&&/^[a-zA-Z0-9._:/-]{1,160}$/.test(b.model),"INVALID_PROVIDER");
     fail(p||s.providers.length<8,"PROVIDER_LIMIT");
-    const changed={id:p?.id||crypto.randomUUID(),endpoint:b.endpoint,label:b.label,model:b.model,enabled:false,test:null};
+    const changed={id:p?.id||crypto.randomUUID(),endpoint:normalized,label:b.label,model:b.model,enabled:false,test:null};
     if(p){s.providers[s.providers.indexOf(p)]=changed;unselect(p.id)}else s.providers.push(changed);
   }else if(action==="select"){
     fail((!b.primary&&!b.fallback)||(s.providers.some(x=>x.id===b.primary&&x.enabled)&&(!b.fallback||b.primary!==b.fallback&&s.providers.some(x=>x.id===b.fallback&&x.enabled))),"TEST_REQUIRED");
