@@ -14,6 +14,10 @@ async function testProvider(createWorkersAIModel,createGroundedEngine){
   const draft=await engine.generate(scope,createWorkersAIModel({ai,enabled:true}));
   check("Official model configured",last.model==="@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   check("Structured JSON schema requested",last.request.response_format.type==="json_schema"&&last.request.response_format.json_schema.additionalProperties===false);
+  check("PBD criterion constrained to the verified source",JSON.stringify(last.request.response_format.json_schema.properties.pbd.properties.criterion.enum)===JSON.stringify([scope.curriculum.criteria]));
+  check("Criterion copy instruction explicit",last.request.messages[0].content.includes("pbd.criterion must be copied verbatim"));
+  const wrongCriterion=copy(good);wrongCriterion.pbd.criterion="At least three correct.";
+  await rejects("Mismatched model criterion is still rejected",()=>engine.generate(scope,createWorkersAIModel({enabled:true,ai:{run:async()=>({response:wrongCriterion})}})),"PBD_CRITERION_MISMATCH");
   check("No teacher/class identity, email or old library",!JSON.stringify(last.request).match(/private-teacher|private-class|private@example|NO_OLD_LIBRARY/));
   const context=JSON.parse(last.request.messages[1].content);
   check("Source evidence and compact settings retained",context.sources.length===3&&context.teachingPreferences.length==="compact"&&context.teachingPreferences.activities.join(",")==="pak21,diff");
