@@ -13,7 +13,8 @@ jobs:
       startsWith(github.event.head_commit.message, 'fix(pilot): repair pilot session') ||
       startsWith(github.event.head_commit.message, 'fix(pilot): explain provider test failures') ||
       startsWith(github.event.head_commit.message, 'feat(pilot): connect verified generation') ||
-      startsWith(github.event.head_commit.message, 'feat(pilot): smart matching and editor'))
+      startsWith(github.event.head_commit.message, 'feat(pilot): smart matching and editor') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): explain source readiness'))
     concurrency:
       group: rph-ai-vault-pilot-bootstrap
       cancel-in-progress: false
@@ -107,7 +108,7 @@ jobs:
           )"
           # Deploy guarded pilot maintenance only. Do not rotate secrets,
           # upload new credentials, change routes, or touch Pages. Retain existing variables.
-          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* ]]; then
+          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* ]]; then
             npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
           fi
           read_settings "$tmp/after.json"
@@ -126,7 +127,7 @@ jobs:
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"slots","date":"2026-08-17"}' -o "$tmp/generation-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/generation-denied.json" >/dev/null
           fi
-          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* ]]; then
+          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* ]]; then
             curl --silent --show-error --fail --max-time 30 -o "$tmp/pilot.js" "$origin/pilot.js"
             grep -Fq 'Sunting draf' "$tmp/pilot.js"
             grep -Fq 'Padanan RPT' "$tmp/pilot.js"

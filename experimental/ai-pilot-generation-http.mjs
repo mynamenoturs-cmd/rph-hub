@@ -35,7 +35,7 @@ export function createPilotGenerationHandler({env,vault,authenticate,origin,fetc
       return json(await vault.generate(actor,{scope,revision:view.revision,confirm:true}));
     }catch(e){
       const code=safeCodes.has(e?.message)?e.message:"GENERATION_FAILED";
-      return json({error:code},/LIMIT|COOLDOWN/.test(code)?429:code==="SOURCE_CHANGED"||code==="REVISION_CONFLICT"?409:code==="GENERATION_FAILED"?500:422);
+      return json({error:code,...(code==="MAP_REVIEW_REQUIRED"&&e.readiness?{readiness:e.readiness}:{})},/LIMIT|COOLDOWN/.test(code)?429:code==="SOURCE_CHANGED"||code==="REVISION_CONFLICT"?409:code==="GENERATION_FAILED"?500:422);
     }
   };
 }

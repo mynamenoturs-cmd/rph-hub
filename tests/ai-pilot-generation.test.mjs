@@ -131,3 +131,20 @@ test("manual editor rechecks both gates and locked curriculum, never calls provi
  f.rows.lesson_maps[0].updated_at="2027-01-02";
  assert.equal((await (await h(req(review))).json()).error,"SOURCE_CHANGED");
 });
+
+test("identical repeated Group B ranges are accepted; conflicts and explicit holiday dates fail closed",()=>{
+ const text="MINGGU 30\n\nKump A: 23.08.2026-27.08.2026 | Kump B: 24.08.2026-28.08.2026\n\n23.08.2026-27.08.2026 Kump B: 24.08.2026-28.08.2026 25.8.2026 (Selasa) Cuti Maulud Nabi\n\nBM2-M30-S1Sesi 1";
+ assert.deepEqual(matchRptCalendar(text,"2026-08-24"),[{week:30,start:"2026-08-24",end:"2026-08-28"}]);
+ assert.deepEqual(matchRptCalendar(text,"2026-08-25"),[]);
+ assert.deepEqual(matchRptCalendar(text.replace("Kump B: 24.08.2026-28.08.2026 25.","Kump B: 24.08.2026-27.08.2026 25."),"2026-08-24"),[]);
+});
+test("map readiness returns exact blocking reasons and never invokes inference",async()=>{
+ const f=fixture(),m=f.rows.lesson_maps[0];m.verification_status="needs_review";m.confidence_score=88;m.objective=null;m.success_criteria=null;
+ m.source_evidence.meta.revalidation_status="source_consistent_2026_rpt";delete m.source_evidence.meta.week_source_complete_count;
+ const provider={id:"p",label:"Pilot",model:"synthetic",endpoint:DEFAULT_ENDPOINTS[0],enabled:true,revision:1,test:{status:"PASS",configRevision:1}};
+ const vault={list:async()=>({revision:1,primary:"p",providers:[provider],approvedEndpoints:DEFAULT_ENDPOINTS}),generate:async()=>{throw Error("must not generate")}};
+ const h=createPilotGenerationHandler({env,vault,authenticate:async()=>actor,origin,fetcher:f.fetcher});
+ const res=await h(req({action:"prepare",...selection})),body=await res.json();assert.equal(res.status,422);assert.equal(body.error,"MAP_REVIEW_REQUIRED");assert.equal(body.readiness.confidence,88);assert.equal(body.readiness.verified,false);
+ for(const issue of ["MAP_NOT_VERIFIED","CONFIDENCE_BELOW_THRESHOLD","WEEK_COVERAGE_NOT_PROVEN","SOURCE_REVIEW_PENDING","OBJECTIVE_MISSING_OR_INVALID","CRITERIA_MISSING_OR_INVALID"])assert.ok(body.readiness.issues.includes(issue));
+ assert.equal(body.fingerprint,undefined);
+});

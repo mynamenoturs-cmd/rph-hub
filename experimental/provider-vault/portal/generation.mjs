@@ -20,7 +20,7 @@ const errorLabels={
   TIMETABLE_MISSING:"Tiada slot jadual milik akaun ini bagi tarikh dipilih. Semak jadual dan sesi akademik.",
   LESSON_MAP_MISSING:"Tiada Lesson Map bagi minggu dan sesi jadual ini. Sahkan sumber terlebih dahulu pada RPH Hub.",
   LESSON_MAP_AMBIGUOUS:"Lebih daripada satu Lesson Map sepadan. Betulkan padanan sumber.",
-  MAP_REVIEW_REQUIRED:"Lesson Map belum memenuhi semakan sesi/sumber lengkap. Semakan manual diperlukan.",
+  MAP_REVIEW_REQUIRED:"Lesson Map belum memenuhi semakan sumber lengkap. Penjanaan disekat sehingga disahkan.",
   SOURCE_LINK_MISSING:"RPT, DSKP atau Buku Teks tepat belum dipautkan.",
   SOURCE_NOT_INDEXED:"Sumber belum lengkap berindeks atau masih bergantung pada OCR yang belum disahkan.",
   RPT_SESSION_UNPROVEN:"Sesi, kod atau halaman sebenar tidak dapat dibuktikan dalam RPT.",
@@ -68,9 +68,19 @@ export function mountGeneration(root,{getAccessToken,isCurrent}){
     const token=await getAccessToken();
     if(!token||!active())throw Error("ADMIN_REQUIRED");
     const r=await fetch("/api/pilot/generation",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify(body),credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"strict-origin"});
-    const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof out.error==="string"&&/^[A-Z_]{1,65}$/.test(out.error)?out.error:"GENERATION_FAILED");return out;
+    const out=await r.json().catch(()=>({}));if(!r.ok){const e=Error(typeof out.error==="string"&&/^[A-Z_]{1,65}$/.test(out.error)?out.error:"GENERATION_FAILED");if(e.message==="MAP_REVIEW_REQUIRED")e.readiness=out.readiness;throw e}return out;
   }
-  const fail=e=>say((errorLabels[e.message]??"Semakan atau penjanaan tidak lulus. Tiada draf disimpan.")+" ("+(/^[A-Z_]{1,65}$/.test(e.message)?e.message:"GENERATION_FAILED")+")");
+  const readinessLabels={MAP_NOT_VERIFIED:"Lesson Map belum disahkan guru.",CONFIDENCE_BELOW_THRESHOLD:"Skor sumber belum mencapai ambang pilot 95%.",SESSION_NOT_PROVEN:"Padanan sesi atau SK/SP belum dapat disahkan.",WEEK_COVERAGE_NOT_PROVEN:"Liputan sesi RPT berbanding jadual belum dibuktikan.",TEXTBOOK_ROUTE_NOT_PROVEN:"Padanan halaman buku teks belum lengkap.",SOURCE_REVIEW_PENDING:"Rekod pengesahan silang masih menunggu semakan.",OBJECTIVE_MISSING_OR_INVALID:"Objektif pembelajaran belum lengkap.",CRITERIA_MISSING_OR_INVALID:"Kriteria kejayaan belum lengkap."};
+  const fail=e=>{
+    say((errorLabels[e.message]??"Semakan atau penjanaan tidak lulus. Tiada draf disimpan.")+" ("+(/^[A-Z_]{1,65}$/.test(e.message)?e.message:"GENERATION_FAILED")+")");
+    if(e.message==="MAP_REVIEW_REQUIRED"&&e.readiness&&Array.isArray(e.readiness.issues)){
+      const box=el("div",null,{class:"lesson-block"}),r=e.readiness;
+      box.append(el("h3","Perkara yang perlu disahkan"));
+      if(typeof r.confidence==="number")box.append(el("p","Skor sumber: "+r.confidence+"%"));
+      const list=el("ul");for(const issue of r.issues)if(Object.hasOwn(readinessLabels,issue))list.append(el("li",readinessLabels[issue]));
+      box.append(list,el("p","Betulkan dan sahkan Lesson Map daripada RPT, DSKP dan Buku Teks sebelum menjana. Tiada kuota AI digunakan.",{class:"muted"}));preview.replaceChildren(box);
+    }
+  };
   const resetSlots=()=>{clear();slot.replaceChildren(option("","Semak jadual dahulu"));week.value="";matchStatus.textContent="Minggu akan diisi berdasarkan tarikh RPT.";prepare.disabled=true;say("Semak jadual bagi tarikh baharu.")};
   date.onchange=resetSlots;
   for(const input of [week,language,style,length,pak,game,hands])input.onchange=()=>{

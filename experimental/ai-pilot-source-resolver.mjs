@@ -17,8 +17,15 @@ const weekHeaders=text=>[...text.matchAll(/^\s*(?:MINGGU|WEEK)\s+(\d{1,2})\s*$/g
 const groupB=/\b(?:Kump(?:ulan)?|Group)\s*B\s*:\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\s*[-–]\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})/gi;
 function verifiedRange(block,date){
   const hits=[...block.matchAll(groupB)];
-  if(hits.length!==1)return null;
-  const start=rptDate(hits[0][1]),end=rptDate(hits[0][2]),y=date.slice(0,4);
+  // Some murni RPTs repeat the identical date range in a weekly note.
+  // Deduplicate only exactly equivalent dates; conflicting or malformed ranges still fail.
+  const ranges=hits.map(h=>({start:rptDate(h[1]),end:rptDate(h[2])}));
+  if(!ranges.length||ranges.some(r=>!r.start||!r.end))return null;
+  const unique=new Map(ranges.map(r=>[r.start+"/"+r.end,r]));
+  if(unique.size!==1)return null;
+  const {start,end}=unique.values().next().value,y=date.slice(0,4);
+  const holidays=[...block.matchAll(/\b(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\s*(?:\([^\n)]{1,35}\)\s*)?(?:Cuti\b|Public Holiday\b|School Holiday\b)/gi)];
+  if(holidays.some(h=>rptDate(h[1])===date))return null;
   if(!start||!end||!start.startsWith(y)||!end.startsWith(y)||!(start<=date&&date<=end)||(Date.parse(end)-Date.parse(start))>6*86400000)return null;
   return {start,end};
 }
@@ -112,7 +119,22 @@ export function createPilotSourceResolver({env,request,actor,fetcher=(...a)=>glo
     const maps=await read("lesson_maps",{...own,subject_id:"eq."+slot.subjectId,year:"eq."+year,academic_year:"eq."+academicYear,week_no:"eq."+week,session_no:"eq."+session,select:"id,title,sk,sp,objective,success_criteria,source_document_ids,source_evidence,source_activities,textbook_page_start,textbook_page_end,confidence_score,week_exact,sp_crosscheck,verification_status,updated_at"},4);
     fail(maps.length>0,"LESSON_MAP_MISSING");
     const m=one(maps,"LESSON_MAP_AMBIGUOUS"),e=m.source_evidence??{},meta=e.meta??{};
-    fail(m.verification_status==="verified"&&Number(m.confidence_score)>=95&&Number(m.confidence_score)<=100&&m.week_exact===true&&m.sp_crosscheck===true&&meta.session_exact===true&&meta.rpt_session_authoritative===true&&meta.week_source_complete===true&&meta.page_route_verified===true&&Number(meta.textbook_mapping_confidence)===100&&meta.session_inferred!==true&&!meta.revalidation_status&&meta.week_expected_sessions===slot.weeklyCount&&meta.week_source_complete_count===slot.weeklyCount,"MAP_REVIEW_REQUIRED");
+    // Explain every failed readiness check without changing the verification threshold.
+    const issues=[];
+    if(m.verification_status!=="verified")issues.push("MAP_NOT_VERIFIED");
+    const confidence=Number(m.confidence_score);
+    if(!Number.isFinite(confidence)||confidence<95||confidence>100)issues.push("CONFIDENCE_BELOW_THRESHOLD");
+    if(m.week_exact!==true||m.sp_crosscheck!==true||meta.session_exact!==true||meta.rpt_session_authoritative!==true||meta.session_inferred===true)issues.push("SESSION_NOT_PROVEN");
+    if(meta.week_source_complete!==true||meta.week_expected_sessions!==slot.weeklyCount||meta.week_source_complete_count!==slot.weeklyCount)issues.push("WEEK_COVERAGE_NOT_PROVEN");
+    if(meta.page_route_verified!==true||Number(meta.textbook_mapping_confidence)!==100)issues.push("TEXTBOOK_ROUTE_NOT_PROVEN");
+    if(meta.revalidation_status)issues.push("SOURCE_REVIEW_PENDING");
+    if(norm(m.objective).length<20||norm(m.objective).length>450)issues.push("OBJECTIVE_MISSING_OR_INVALID");
+    if(norm(m.success_criteria).length<15||norm(m.success_criteria).length>450)issues.push("CRITERIA_MISSING_OR_INVALID");
+    if(issues.length){
+      const err=Error("MAP_REVIEW_REQUIRED");
+      err.readiness={confidence:Number.isFinite(confidence)&&confidence>=0&&confidence<=100?confidence:null,verified:m.verification_status==="verified",issues};
+      throw err;
+    }
     const stable=meta.stable_session_id;
     const sk=norm(m.sk),sp=norm(m.sp),title=norm(m.title);
     const page=Number(m.textbook_page_start),pdf=Number(meta.textbook_pdf_page);
