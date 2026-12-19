@@ -377,3 +377,15 @@ test("connection success never enables provider; compatibility mode must pass qu
  f.advance();s=await v.test(admin,{id,confirm:true,kind:"connection",revision:s.revision});assert.equal(s.providers[0].enabled,true);assert.equal(s.primary,id);
  s=await v.save(admin,{id,label:"Provider",endpoint:input.endpoint,model:input.model,format:"standard",revision:s.revision});assert.equal(s.providers[0].test,null);assert.equal(s.providers[0].connectionTest,null);assert.equal(s.primary,null);
 });
+
+test("Xyrus Router base URL is normalized to one exact allowlisted HTTPS endpoint",async()=>{
+ const base="https://ai.xyrusrouter.my.id/v1",endpoint=base+"/chat/completions";
+ assert.equal(normalizeCustomEndpoint(base),endpoint);
+ assert.equal(describeProviderEndpoint(base).canSave,false);
+ const allowed=[...DEFAULT_ENDPOINTS,"https://je.jerouter.web.id/v1/chat/completions",endpoint],f=fixture(undefined,allowed);
+ assert.equal(describeProviderEndpoint(base,{approvedEndpoints:allowed}).canSave,true);
+ const s=await add(f.vault,0,{endpoint:base});
+ assert.equal(s.providers[0].endpoint,endpoint);assert.equal(s.providers[0].enabled,false);
+ assert.equal(f.calls,0);assert.ok(!JSON.stringify(s).includes(secret));
+ await assert.rejects(add(f.vault,s.revision,{endpoint:"https://ai.xyrusrouter.my.id/v2"}),/AI_ENDPOINT_NOT_APPROVED/);
+});

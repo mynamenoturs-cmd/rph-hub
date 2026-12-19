@@ -82,7 +82,8 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
       "https://api.deepseek.com/v1/chat/completions":"DeepSeek (v1)",
       "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions":"Google Gemini",
       "https://openrouter.ai/api/v1/chat/completions":"OpenRouter",
-      "https://je.jerouter.web.id/v1/chat/completions":"JeRouter V2"
+      "https://je.jerouter.web.id/v1/chat/completions":"JeRouter V2",
+      "https://ai.xyrusrouter.my.id/v1/chat/completions":"Xyrus Router"
     };
     const customOption=add(endpointMode,"option","Custom Endpoint / Base URL sendiri");customOption.value="custom";
     for(const url of state.approvedEndpoints){const o=add(endpointMode,"option",knownNames[url]??("Diluluskan: "+new URL(url).host+new URL(url).pathname));o.value=url}
