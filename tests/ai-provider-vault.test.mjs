@@ -62,7 +62,7 @@ test("cooldown and daily cap count failed tests",async()=>{
  let s=await add(v),id=s.providers[0].id;
  for(let i=0;i<5;i++){
    s=await v.test(admin,{id,confirm:true,revision:s.revision});assert.equal(s.used,i+1);
-   if(i===0)await assert.rejects(v.test(admin,{id,confirm:true,revision:s.revision}),/TEST_COOLDOWN/);
+   if(i===0){assert.equal(s.testWaitMs,60000);await assert.rejects(v.test(admin,{id,confirm:true,revision:s.revision}),/TEST_COOLDOWN/)}
    f.advance();
  }
  await assert.rejects(v.test(admin,{id,confirm:true,revision:s.revision}),/TEST_DAILY_LIMIT/);

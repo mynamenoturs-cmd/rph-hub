@@ -221,3 +221,38 @@ test("hung generation shows pending status, aborts at deadline, refreshes quota 
   assert.deepEqual(actions,["slots","match","prepare","generate","requestStatus"]);
  }finally{globalThis.document=previousDocument;globalThis.fetch=previousFetch;globalThis.setTimeout=oldSet}
 });
+
+test("inline RPH confirmation, progress and read-only status check do not duplicate provider calls",async()=>{
+ const root=new StubElement("div"),actions=[];
+ const provider={id:"x",label:"Xyrus",model:"demo",endpoint:"https://example.org/v1/chat/completions",enabled:false};
+ const state={providers:[provider],approvedEndpoints:[provider.endpoint],revision:1,used:1,limit:5};
+ let finish;
+ const api=async(action,args)=>{
+  actions.push(action);
+  if(action==="test"){
+   assert.equal(args.confirm,true);assert.equal(args.kind,"quality");
+   await new Promise(resolve=>finish=resolve);
+   provider.test={status:"PASS"};state.revision++;state.used++;
+  }
+  return structuredClone(state);
+ };
+ await mountProviderManager(root,{api});
+ byText(root,"button","Uji RPH").onclick();
+ byText(root,"button","Batal").onclick();assert.deepEqual(actions,["list"]);
+ byText(root,"button","Uji RPH").onclick();
+ const start=byText(root,"button","Sahkan ujian"),pending=start.onclick();await start.onclick();
+ assert.ok(all(root).some(e=>e.textContent.includes("Ujian RPH sedang berjalan")));
+ finish();await pending;
+ assert.equal(byText(root,"button","Aktifkan").disabled,false);
+ await byText(root,"button","Semak status ujian").onclick();
+ assert.deepEqual(actions,["list","test","list"]);
+ assert.ok(all(root).some(e=>e.textContent.includes("Baki ujian: 3 / 5")));
+});
+test("shared test daily limit disables both tests but permits status lookup",async()=>{
+ const root=new StubElement("div"),provider={id:"x",label:"Xyrus",model:"demo",endpoint:"https://example.org/v1/chat/completions"};
+ const state={providers:[provider],approvedEndpoints:[provider.endpoint],used:5,limit:5,revision:1};
+ await mountProviderManager(root,{api:async action=>{assert.equal(action,"list");return state}});
+ for(const title of ["Uji RPH","Uji sambungan"])assert.ok(byText(root,"button",title).disabled);
+ assert.equal(byText(root,"button","Semak status ujian").disabled,false);
+ assert.ok(all(root).some(e=>e.textContent.includes("Had harian dicapai")));
+});

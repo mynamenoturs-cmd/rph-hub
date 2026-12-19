@@ -5,12 +5,19 @@ export function createProviderManagerAPI({apiURL,getAccessToken,fetcher=(...args
   const url=new URL(apiURL);
   if(url.protocol!=="https:"||url.username||url.password||url.search||url.hash||url.pathname!=="/api/ai/admin/providers"||typeof getAccessToken!=="function")throw Error("API_CONFIG_INVALID");
   return async (action,body={})=>{
+    const controller=new AbortController();
+    let timer;
+    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error("MANAGER_TIMEOUT"));controller.abort()},action==="test"?(body.kind==="connection"?40000:110000):15000)});
+    const send=async()=>{
     const accessToken=await getAccessToken();
+    if(controller.signal.aborted)throw Error("MANAGER_TIMEOUT");
     if(!accessToken)throw Error("ADMIN_REQUIRED");
-    const response=await fetcher(url.href,{method:action==="list"?"GET":"POST",headers:{authorization:"Bearer "+accessToken,...(action==="list"?{}:{"content-type":"application/json"})},credentials:"omit",cache:"no-store",redirect:"error",mode:"cors",referrerPolicy:"strict-origin",...(action==="list"?{}:{body:JSON.stringify({action,...body})})});
+    const response=await fetcher(url.href,{signal:controller.signal,method:action==="list"?"GET":"POST",headers:{authorization:"Bearer "+accessToken,...(action==="list"?{}:{"content-type":"application/json"})},credentials:"omit",cache:"no-store",redirect:"error",mode:"cors",referrerPolicy:"strict-origin",...(action==="list"?{}:{body:JSON.stringify({action,...body})})});
     const result=await response.json();
     if(!response.ok)throw Error(typeof result.error==="string"&&/^[A-Z_]{1,60}$/.test(result.error)?result.error:"VAULT_FAILED");
     return result;
+    };
+    try{return await Promise.race([send(),timeout])}finally{clearTimeout(timer)}
   };
 }
 export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>globalThis.confirm("Jalankan satu ujian AI dengan data sintetik? Percubaan ini mungkin menggunakan kuota provider.")}){
@@ -34,15 +41,44 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
     try{const next=await api("list");if(!working&&root.isConnected&&next.revision===state.revision){state=next;refreshSummary(state.quota)}else if(root.isConnected&&quotaSummary)quotaSummary.textContent="Tetapan berubah. Muat semula portal untuk paparan semasa."}
     catch{if(root.isConnected&&quotaSummary)quotaSummary.textContent="Baki belum dapat disemak. Tekan Muat semula kuota."}
   }
+  let countdown,feedback=null,waitingUntil=0;
+  const messages={
+    TEST_DAILY_LIMIT:"Had ujian hari ini telah dicapai. Cuba selepas tengah malam waktu Malaysia.",
+    TEST_COOLDOWN:"Jeda antara ujian masih berjalan. Tunggu kiraan tamat.",
+    REVISION_CONFLICT:"Tetapan berubah. Semak status terkini sebelum meneruskan.",
+    MANAGER_TIMEOUT:"Respons portal lewat. Ujian mungkin sudah dikira. Tekan Semak status ujian sebelum mencuba lagi.",
+    ADMIN_REQUIRED:"Sesi pentadbir tamat. Log masuk semula."
+  };
   function render(){
+    clearInterval(countdown);
+    waitingUntil=Date.now()+(state.testWaitMs??0);
+    const rows=[];
     content.replaceChildren();quotaPanel.replaceChildren();providerUsage=[];quotaSummary=null;
     add(content,"p",demo?"Simulasi sahaja — tiada API key sebenar diperlukan.":"API key disimpan terenkripsi pada server; tidak boleh dilihat semula.");
     add(content,"p","Percubaan ujian hari ini: "+state.used+" / "+state.limit);
     const operate=async(action,args={})=>{
       if(working)return;working=true;root.querySelectorAll("button").forEach(b=>b.disabled=true);
+      feedback=null;
       status.textContent="Sedang memproses…";
-      try{state=await api(action,{...args,revision:state.revision});status.textContent=action==="test"&&args.kind==="connection"?(state.providers.find(p=>p.id===args.id)?.connectionTest?.status==="PASS"?"Sambungan lulus. Ujian kualiti RPH masih diperlukan.":"Sambungan gagal. Semak status pada kad provider."):action==="test"?(state.providers.find(p=>p.id===args.id)?.test?.status==="PASS"?"Ujian lulus. Provider boleh diaktifkan.":"Ujian tidak lulus. Semak punca pada kad provider."):"Tetapan disimpan."}
-      catch(e){status.textContent="Tidak berjaya: "+(/^[A-Z_]{1,60}$/.test(e?.message??"")?e.message:"VAULT_FAILED");try{state=await api("list")}catch{content.replaceChildren();quotaPanel.replaceChildren();status.textContent="Akses ditolak. Sila login semula.";working=false;return}}
+      const row=rows.find(r=>r.id===args.id),started=Date.now();
+      const update=()=>{if(row)row.note.textContent=(action==="list"?"Menyemak keputusan tersimpan":args.kind==="connection"?"Menguji sambungan":"Ujian RPH sedang berjalan")+" · "+Math.floor((Date.now()-started)/1000)+" saat";};
+      let ticker;
+      if(row&&["test","list"].includes(action)){update();ticker=setInterval(update,1000)}
+      try{
+        state=action==="list"?await api("list"):await api(action,{...args,revision:state.revision});
+        const p=state.providers.find(p=>p.id===args.id);
+        const result=args.kind==="connection"?p?.connectionTest:p?.test;
+        status.textContent=action==="list"?"Status ujian dikemas kini. Tiada kuota AI digunakan.":action!=="test"?"Tetapan disimpan.":
+          result?.status==="PASS"?(args.kind==="connection"?"Sambungan lulus. Semak keputusan Uji RPH secara berasingan.":"Ujian RPH lulus. Tekan Aktifkan.") :
+          result?.status==="FAIL"?"Ujian gagal ("+result.code+").":"Semak status terkini pada kad provider.";
+      }catch(e){
+        const code=Object.hasOwn(messages,e?.message)?e.message:/^[A-Z_]{1,60}$/.test(e?.message??"")?e.message:"VAULT_FAILED";
+        status.textContent=(messages[code]??"Permintaan tidak berjaya. Semak status ujian.")+" ("+code+")";
+        if(code==="ADMIN_REQUIRED"){content.replaceChildren();quotaPanel.replaceChildren();working=false;return}
+        try{if(action!=="list")state=await api("list");else throw e}
+        catch{status.textContent+=" Status terkini belum dapat disahkan. Muat semula portal."}
+      }finally{clearInterval(ticker)}
+      if(row&&["test","list"].includes(action))feedback={id:args.id,text:status.textContent};
       working=false;render();
     };
     const btn=(parent,label,fn)=>{const b=add(parent,"button",label);b.type="button";b.onclick=fn;return b};
@@ -130,7 +166,7 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
       add(card,"strong",p.label+" · "+p.model);
       if(!demo)add(card,"p","Format API: "+(p.format==="compatible"?"Compatibility Mode":"Standard")).className="muted";
       const url=add(card,"p",p.endpoint);url.style.cssText="font-size:12px;color:#667085;overflow-wrap:anywhere;margin:6px 0";
-      add(card,"p",p.enabled?"Aktif":p.test?.status==="PASS"?(demo?"Lulus simulasi gate":"Lulus kedua-dua gate"):p.test?.status==="FAIL"?"Gagal: "+p.test.code:p.test?.status==="RUNNING"?"Ujian sedang berjalan":"Belum diuji");
+      add(card,"p",p.enabled?"Aktif":p.test?.status==="PASS"?(demo?"Lulus simulasi gate":"Lulus kedua-dua gate"):p.test?.status==="FAIL"?"Gagal: "+p.test.code:p.test?.status==="RUNNING"?"Ujian RPH sedang berjalan":"RPH belum diuji");
       const diagnostic=t=>[Number.isInteger(t?.httpStatus)?"HTTP "+t.httpStatus:"",t?.transport==="TIMEOUT"?"Had masa sambungan dicapai.":t?.transport==="NETWORK_ERROR"?"Sambungan gagal sebelum respons diterima.":""].filter(Boolean).join(" · ");
       if(!demo&&p.connectionTest){const t=p.connectionTest;add(card,"p","Ujian sambungan: "+(t.status==="PASS"?"Lulus (bukan kelulusan RPH)":t.status==="RUNNING"?"Sedang berjalan":t.code)+(diagnostic(t)?" · "+diagnostic(t):"")).className="muted"}
       if(!demo&&p.test?.status==="FAIL"){
@@ -165,15 +201,42 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
       }
       const actions=add(card,"div");actions.style.cssText="display:flex;gap:6px;flex-wrap:wrap";
       btn(actions,"Edit",()=>{editing=p.id;editingEndpoint=p.endpoint;label.value=p.label;model.value=p.model;if(format)format.value=p.format??"standard";if(state.approvedEndpoints.includes(p.endpoint)){endpointMode.value=p.endpoint;customInput.value=""}else{endpointMode.value="custom";customInput.value=p.endpoint}if(key)key.value="";save.textContent="Simpan perubahan";refreshEndpoint();label.focus()});
-      if(!demo)btn(actions,"Uji sambungan",()=>{if(globalThis.confirm("Uji sambungan dengan teks sintetik ringkas sahaja? Menggunakan 1 percubaan ujian."))operate("test",{id:p.id,confirm:true,kind:"connection"})}).className="secondary";
-      btn(actions,demo?"Uji":"Uji RPH",()=>{if(confirmTest())operate("test",{id:p.id,confirm:true})});
+      if(demo)btn(actions,"Uji",()=>{if(confirmTest())return operate("test",{id:p.id,confirm:true})});
+      else{
+        const note=add(card,"p",feedback?.id===p.id?feedback.text:"");note.setAttribute("role","status");
+        const limits=add(card,"p");limits.className="muted";
+        const prompt=add(card,"div");prompt.hidden=true;
+        const ask=kind=>{
+          if(working)return;
+          prompt.replaceChildren();prompt.hidden=false;note.textContent="";
+          add(prompt,"p",(kind==="connection"?"Uji sambungan ringkas":"Uji RPH sintetik dengan kedua-dua gate")+" untuk "+p.model+"? Satu percubaan akan dikira dan mungkin menggunakan kuota provider."+(kind==="quality"&&p.enabled?" Ujian semula menyahaktifkan provider ini dan mengosongkan pilihannya.":""));
+          btn(prompt,"Sahkan ujian",()=>{if(working)return;prompt.hidden=true;return operate("test",{id:p.id,kind,confirm:true})});
+          btn(prompt,"Batal",()=>{prompt.hidden=true;note.textContent="Ujian dibatalkan."}).className="secondary";
+          prompt.scrollIntoView?.({block:"nearest"});
+        };
+        const connect=btn(actions,"Uji sambungan",()=>ask("connection"));connect.className="secondary";
+        const quality=btn(actions,"Uji RPH",()=>ask("quality"));
+        btn(actions,"Semak status ujian",()=>operate("list",{id:p.id})).className="secondary";
+        rows.push({id:p.id,note,limits,connect,quality});
+
+      }
       const toggle=btn(actions,p.enabled?"Nyahaktif":"Aktifkan",()=>operate("enable",{id:p.id,enabled:!p.enabled}));toggle.disabled=!p.enabled&&p.test?.status!=="PASS";
       btn(actions,"Padam",()=>{if(globalThis.confirm("Padam konfigurasi provider ini?"))operate("remove",{id:p.id})});
     }
+    const updateWait=()=>{
+      const seconds=Math.max(0,Math.ceil((waitingUntil-Date.now())/1000)),left=Math.max(0,state.limit-state.used);
+      for(const row of rows){
+        row.limits.textContent="Baki ujian: "+left+" / "+state.limit+" · "+(!left?"Had harian dicapai. Reset pada 12 tengah malam (MYT).":seconds?"Tunggu "+seconds+" saat sebelum ujian seterusnya.":"Sedia untuk diuji.");
+        row.connect.disabled=row.quality.disabled=working||!left||seconds>0;
+      }
+      if(!seconds||!root.isConnected||!content.isConnected)clearInterval(countdown);
+    };
+    if(rows.length){updateWait();if(waitingUntil>Date.now())countdown=setInterval(updateWait,1000)}
     const selector=(caption,current)=>{const l=add(content,"label",caption);const s=add(l,"select");
       const none=add(s,"option","Tiada");none.value="";
       for(const p of state.providers.filter(p=>p.enabled)){const o=add(s,"option",p.label+" · "+p.model);o.value=p.id}s.value=current??"";return s};
     const primary=selector("Provider utama",state.primary),fallback=selector("Provider alternatif",state.fallback);
+    rows.find(r=>r.id===feedback?.id)?.note.scrollIntoView?.({block:"nearest"});
     btn(content,"Simpan pilihan provider",()=>operate("select",{primary:primary.value||null,fallback:fallback.value||null}));
   }
   status.textContent=demo?"Mod demo — akses tidak disahkan.":"Akses pentadbir disahkan.";render();

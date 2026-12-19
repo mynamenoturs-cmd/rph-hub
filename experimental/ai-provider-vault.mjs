@@ -61,7 +61,7 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
       global:stats(q.counts,limits),maxLimits:{...MAX_DAILY_LIMITS},
       providers:s.providers.map(p=>{const configured=p.dailyLimits??null,own=configured??limits,counts=q.providers[p.id]??emptyCounts(),usage=stats(counts,own);return {id:p.id,label:p.label,model:p.model,configured,usage,available:Object.fromEntries(["draft","curriculum"].map(k=>[k,Math.min(usage[k].remaining,Math.max(0,limits[k]-q.counts[k]))]))}})};
   }
-  async function view(tx,s){const now=clock();return {revision:s.revision,providers:s.providers.map(publicProvider),primary:s.primary,fallback:s.fallback,approvedEndpoints:[...approvedEndpoints],limit:TEST_LIMIT,used:s.day===date(now)?s.used:0,quota:quotaView(s,await readQuota(tx,now),now)}}
+  async function view(tx,s){const now=clock();return {revision:s.revision,providers:s.providers.map(publicProvider),primary:s.primary,fallback:s.fallback,approvedEndpoints:[...approvedEndpoints],limit:TEST_LIMIT,testWaitMs:Math.max(0,(s.lastAttempt||0)+60000-now),used:s.day===date(now)?s.used:0,quota:quotaView(s,await readQuota(tx,now),now)}}
   const admin=a=>fail(a?.authorized===true&&a.role==="admin"&&validId(a.id),"ADMIN_REQUIRED");
   const revision=(s,n)=>fail(Number.isInteger(n)&&s.revision===n,"REVISION_CONFLICT");
   const find=(s,id)=>{fail(validId(id),"INVALID_PROVIDER");const p=s.providers.find(p=>p.id===id);fail(p,"PROVIDER_NOT_FOUND");return p};
