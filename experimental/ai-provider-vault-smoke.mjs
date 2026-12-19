@@ -32,7 +32,7 @@ export function createVaultSmoke({loadCatalog,approvedEndpoints,fetcher=(...args
 export function createPilotGeneration({loadCatalog,approvedEndpoints,fetcher=(...args)=>globalThis.fetch(...args)}){
   return async ({scope,endpoint,model,apiKey,format="standard"})=>{
     let calls=0;
-    const provider=createCustomAIModel({enabled:true,endpoint,model,apiKey,approvedEndpoints,format,fetcher:async(...args)=>{
+    const provider=createCustomAIModel({compactPilot:true,enabled:true,endpoint,model,apiKey,approvedEndpoints,format,fetcher:async(...args)=>{
       if(++calls!==1)throw Error("SMOKE_CALL_LIMIT");
       return fetcher(...args);
     }});

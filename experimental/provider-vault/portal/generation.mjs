@@ -49,6 +49,8 @@ const errorLabels={
   AI_RATE_LIMITED:"Kuota provider dicapai.",AI_PROVIDER_AUTH_FAILED:"Sambungan provider ditolak. Semak tetapan provider.",
   AI_PROVIDER_UNAVAILABLE:"Provider tidak memberikan respons atau sambungan tamat tempoh.",
   AI_RESPONSE_INCOMPLETE:"Provider memulangkan jawapan tidak lengkap. Draf tidak diluluskan.",
+  AI_COMPACT_UNEXPECTED_FORMAT:"Provider tidak mengikut format ringkas RPH. Semak model atau pilih sandaran.",
+  AI_COMPACT_FIELDS_INVALID:"Bilangan atau susunan medan RPH tidak sah. Draf tidak diluluskan.",
   AI_GATEWAY_INVALID_JSON:"Respons API provider tidak dapat dibaca sebagai JSON. Semak status provider atau pilih alternatif yang sudah lulus.",
   AI_RESPONSE_INVALID_JSON:"Kandungan draf bukan satu objek JSON yang sah. Draf ditolak. Jika berulang, pilih provider alternatif yang sudah lulus.",
   AI_SCHEMA_INVALID:"Struktur jawapan AI tidak memenuhi format RPH.",

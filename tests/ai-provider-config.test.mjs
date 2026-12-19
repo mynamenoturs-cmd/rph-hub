@@ -62,4 +62,37 @@ let gatewayCalls=0;
 const malformed=createConfiguredCustomProvider({env:env("https://api.example.com/v1"),fetcher:async()=>{gatewayCalls++;return new Response("<html>private gateway error</html>")}}).provider;
 await assert.rejects(engine.generate(scope,malformed),e=>e.message==="AI_GATEWAY_INVALID_JSON"&&e.httpStatus===200);
 check("Gateway error is distinct, no retry or provider body exposed",gatewayCalls===1);
+import {createPilotGeneration} from "../experimental/ai-provider-vault-smoke.mjs";
+const bm=syntheticProviderScope();
+bm.language="ms";bm.subjectId="synthetic-bm";
+Object.assign(bm.curriculum,{title:"Budaya Sekolah Elis",objective:"Membaca petikan dengan intonasi yang sesuai.",criteria:"Jawab empat daripada lima soalan dengan tepat.",sk:"2.3",sp:"2.3.2"});
+for(const s of bm.sources)s.subjectId=bm.subjectId;
+bm.sources[0].excerpt=bm.curriculum.title;bm.sources[1].excerpt="2.3 dan 2.3.2";
+bm.sources[2].excerpt=bm.coreTasks[0].text="Baca dan fahami teks, kemudian jawab soalan di bawah.";
+const lines=`OPEN|Set induksi|Tunjukkan tajuk Budaya Sekolah Elis.|Murid meramal isi petikan.|Dengar ramalan murid.
+MAIN|Bacaan berpasangan|Guru mencontohkan intonasi ayat pertama petikan Elis.|Murid membaca bergilir, menjawab lima soalan dan menyemak bukti dengan rakan.|Semak sebutan dan lima jawapan.
+CLOSE|Penutup|Minta bukti satu jawapan.|Murid membaca ayat bukti.|Semak ketepatan bukti.
+DIFF|Tandakan tempat berhenti dengan bimbingan guru.|Jawab lima soalan berdasarkan petikan secara kendiri.|Jelaskan kaitan setiap jawapan dengan ayat bukti.
+PBD|Pemerhatian dan tulisan|Bacaan lisan dan lima jawapan bertulis
+END`;
+const routers=["https://ai.xyrusrouter.my.id/v1/chat/completions","https://je.jerouter.web.id/v1/chat/completions"];
+let reply=lines,requests=0,body;
+const generate=createPilotGeneration({approvedEndpoints:routers,loadCatalog:async()=>({activate:()=>({ok:true,value:"Use the verified text."})}),fetcher:async(url,r)=>{
+ requests++;body=JSON.parse(r.body);return Response.json({choices:[{finish_reason:"stop",message:{content:reply}}]});
+}});
+const runBM=(endpoint=routers[0],scope=bm)=>generate({scope,endpoint,model:"demo",apiKey:secret});
+for(const url of routers){
+ const d=await runBM(url);
+ check("Compact single-task Malay lesson with exact approved criterion",d.status==="DRAFT_REVIEW_REQUIRED"&&d.pbd.criterion===bm.curriculum.criteria&&d.phases[1].coreTasks[0].text===bm.coreTasks[0].text);
+ assert.deepEqual(d.phases.map(p=>p.minutes),[5,20,5]);
+ check("Single plain-text request keeps evidence and skills",!body.response_format&&body.messages[0].content.includes("OPEN|")&&body.messages[0].content.includes("Use the verified text.")&&JSON.parse(body.messages[1].content).sources.length===3);
+}
+for(const [bad,error] of [[lines.slice(0,-4),/INCOMPLETE/],["Sorry",/UNEXPECTED_FORMAT/],[lines.replace("PBD|","PBD||"),/FIELDS_INVALID/],[lines.replace("menyemak bukti dengan rakan","menulis bukti secara individu"),/PAK21_NOT_EMBEDDED/]]){
+ reply=bad;await assert.rejects(runBM(),error);
+}
+await assert.rejects(runBM(routers[0],{...bm,gate:{score:0}}),/ACCURACY_GATE_FAILED/);
+check("Both gates remain mandatory with no extra request",requests===6);
+reply=valid;
+await runBM(routers[0],{...scope,teachingPreferences:{mode:"balanced",length:"compact",activities:["pak21","game","hands","diff"]}});
+check("Optional games and hands-on retain full JSON contract",body.response_format.type==="json_object");
 console.log(checks+" custom provider configuration checks passed");
