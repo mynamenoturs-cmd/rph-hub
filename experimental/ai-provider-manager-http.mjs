@@ -92,9 +92,9 @@ export function createProviderManagerHandler({authenticate,vault,origin}){
     try{
       if(req.method==="GET")return json(await vault.list(actor));
       const {action,...body}=await readBody(req);
-      const fields={quota:["id","draftLimit","suggestionLimit","inherit","revision"],save:["id","label","endpoint","model","apiKey","format","revision"],test:["id","confirm","kind","revision"],enable:["id","enabled","revision"],remove:["id","revision"],select:["primary","fallback","revision"]};
+      const fields={testQuota:["connection","quality","reset","confirm","revision"],quota:["id","draftLimit","suggestionLimit","inherit","revision"],save:["id","label","endpoint","model","apiKey","format","revision"],test:["id","confirm","kind","revision"],enable:["id","enabled","revision"],remove:["id","revision"],select:["primary","fallback","revision"]};
       if(!Object.hasOwn(fields,action)||!Object.keys(body).every(k=>fields[action].includes(k)))throw Error("INVALID_BODY");
-      const method={quota:"setQuota",save:"save",test:"test",enable:"setEnabled",remove:"remove",select:"select"}[action];
+      const method={testQuota:"setTestQuota",quota:"setQuota",save:"save",test:"test",enable:"setEnabled",remove:"remove",select:"select"}[action];
       return json(await vault[method](actor,body));
     }catch(e){return Object.hasOwn(errors,e?.message)?json({error:e.message},errors[e.message]):json({error:"VAULT_FAILED"},500)}
   };

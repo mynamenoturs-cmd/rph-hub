@@ -55,7 +55,7 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
     const rows=[];
     content.replaceChildren();quotaPanel.replaceChildren();providerUsage=[];quotaSummary=null;
     add(content,"p",demo?"Simulasi sahaja — tiada API key sebenar diperlukan.":"API key disimpan terenkripsi pada server; tidak boleh dilihat semula.");
-    add(content,"p","Percubaan ujian hari ini: "+state.used+" / "+state.limit);
+    if(!state.tests)add(content,"p","Percubaan ujian hari ini: "+state.used+" / "+state.limit);
     const operate=async(action,args={})=>{
       if(working)return;working=true;root.querySelectorAll("button").forEach(b=>b.disabled=true);
       feedback=null;
@@ -105,6 +105,27 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
         quotaForm(card,p.id,{draft:p.usage.draft.limit,curriculum:p.usage.curriculum.limit},p.configured);
       }
       refreshSummary(q);
+    }
+    if(state.tests&&!demo){
+      const t=state.tests,settings=add(content,"details");
+      add(settings,"summary","Urus kuota ujian");
+      add(settings,"p","Had dikongsi semua provider mengikut jenis ujian. Jeda 5 saat. Kiraan bermula semula pada tengah malam Malaysia. Reset di sini tidak mengubah bil provider atau kuota penjanaan sebenar.").className="muted";
+      if(t.legacyUsed)add(settings,"p","Percubaan sebelum pengasingan kuota hari ini: "+t.legacyUsed+".").className="muted";
+      const form=add(settings,"form"),inputs={};
+      for(const [kind,name] of [["connection","sambungan"],["quality","RPH"]]){
+        const pool=t[kind],l=add(form,"label","Had ujian "+name+" ("+pool.used+" digunakan)"),i=add(l,"input");
+        i.type="number";i.min="0";i.max=String(t.max);i.required=true;i.step="1";i.value=String(pool.limit);inputs[kind]=i;
+        const reset=btn(form,"Reset ujian "+name,()=>{
+          if(globalThis.confirm("Kosongkan kiraan ujian "+name+" hari ini untuk semua provider? Keputusan ujian dikekalkan."))return operate("testQuota",{reset:kind,confirm:true});
+        });reset.className="secondary";reset.disabled=!pool.used;
+      }
+      add(form,"p","Julat 0 hingga "+t.max+". Pilih 0 untuk menghentikan jenis ujian tersebut.").className="muted";
+      add(form,"button","Simpan had ujian").type="submit";
+      form.onsubmit=e=>{
+        e.preventDefault();
+        if(Object.values(inputs).some(i=>!i.value||!i.checkValidity()))return;
+        return operate("testQuota",{connection:Number(inputs.connection.value),quality:Number(inputs.quality.value)});
+      };
     }
     const form=add(content,"form");
     const field=(label,type="text")=>{const l=add(form,"label",label);const input=add(l,"input");input.type=type;input.autocomplete="off";input.style.cssText="display:block;width:100%;padding:10px;border:1px solid #d3d9e5;border-radius:8px";return input};
@@ -226,8 +247,18 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
     const updateWait=()=>{
       const seconds=Math.max(0,Math.ceil((waitingUntil-Date.now())/1000)),left=Math.max(0,state.limit-state.used);
       for(const row of rows){
-        row.limits.textContent="Baki ujian: "+left+" / "+state.limit+" · "+(!left?"Had harian dicapai. Reset pada 12 tengah malam (MYT).":seconds?"Tunggu "+seconds+" saat sebelum ujian seterusnya.":"Sedia untuk diuji.");
-        row.connect.disabled=row.quality.disabled=working||!left||seconds>0;
+        if(state.tests){
+          const {connection:c,quality:q}=state.tests;
+          const balance=p=>p.limit===0?"ditutup":p.remaining+" / "+p.limit;
+          row.limits.textContent="Baki sambungan: "+balance(c)+" · Baki Uji RPH: "+balance(q)
+            +(seconds?" · Tunggu "+seconds+" saat.":"")
+            +((c.limit&&!c.remaining)||(q.limit&&!q.remaining)?" · Had dicapai. Reset pada tengah malam (MYT) atau buka Urus kuota ujian.":"");
+          row.connect.disabled=working||!c.remaining||seconds>0;
+          row.quality.disabled=working||!q.remaining||seconds>0;
+        }else{
+          row.limits.textContent="Baki ujian: "+left+" / "+state.limit+" · "+(!left?"Had harian dicapai. Reset pada 12 tengah malam (MYT).":seconds?"Tunggu "+seconds+" saat sebelum ujian seterusnya.":"Sedia untuk diuji.");
+          row.connect.disabled=row.quality.disabled=working||!left||seconds>0;
+        }
       }
       if(!seconds||!root.isConnected||!content.isConnected)clearInterval(countdown);
     };

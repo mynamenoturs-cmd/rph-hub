@@ -15,7 +15,9 @@ const bytesToHex=v=>Array.from(new Uint8Array(v),b=>b.toString(16).padStart(2,"0
 const hexToBytes=v=>Uint8Array.from(v.match(/../g),x=>parseInt(x,16));
 const stateKey="provider-vault-v1";
 const blank=()=>({revision:0,providers:[],primary:null,fallback:null,day:"",used:0,lastAttempt:0});
-export const TEST_LIMIT=5;
+export const TEST_LIMIT=10;
+const TEST_SPACING_MS=5000,MAX_TEST_LIMIT=50;
+const testKinds=["connection","quality"];
 export const INFERENCE_COOLDOWN_MS=3000;
 // Provider transport aborts at 90s; allow extra recovery time for Worker interruption.
 const INFERENCE_LEASE_MS=180000;
@@ -61,7 +63,22 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
       global:stats(q.counts,limits),maxLimits:{...MAX_DAILY_LIMITS},
       providers:s.providers.map(p=>{const configured=p.dailyLimits??null,own=configured??limits,counts=q.providers[p.id]??emptyCounts(),usage=stats(counts,own);return {id:p.id,label:p.label,model:p.model,configured,usage,available:Object.fromEntries(["draft","curriculum"].map(k=>[k,Math.min(usage[k].remaining,Math.max(0,limits[k]-q.counts[k]))]))}})};
   }
-  async function view(tx,s){const now=clock();return {revision:s.revision,providers:s.providers.map(publicProvider),primary:s.primary,fallback:s.fallback,approvedEndpoints:[...approvedEndpoints],limit:TEST_LIMIT,testWaitMs:Math.max(0,(s.lastAttempt||0)+60000-now),used:s.day===date(now)?s.used:0,quota:quotaView(s,await readQuota(tx,now),now)}}
+  // The former shared counter has no kind information. Preserve it separately.
+  function testView(s,now){
+    const day=date(now),counts=s.testDay===day?s.testCounts:null;
+    const pools={max:MAX_TEST_LIMIT,legacyUsed:s.day===day?s.used:0};
+    for(const kind of testKinds){
+      const used=counts?.[kind]??0,limit=s.testLimits?.[kind]??TEST_LIMIT;
+      pools[kind]={used,limit,remaining:Math.max(0,limit-used)};
+    }
+    return pools;
+  }
+  async function view(tx,s){
+    const now=clock(),tests=testView(s,now);
+    return {revision:s.revision,providers:s.providers.map(publicProvider),primary:s.primary,fallback:s.fallback,approvedEndpoints:[...approvedEndpoints],
+      tests,limit:tests.connection.limit+tests.quality.limit,used:tests.connection.used+tests.quality.used,
+      testWaitMs:Math.max(0,(s.lastAttempt||0)+TEST_SPACING_MS-now),quota:quotaView(s,await readQuota(tx,now),now)};
+  }
   const admin=a=>fail(a?.authorized===true&&a.role==="admin"&&validId(a.id),"ADMIN_REQUIRED");
   const revision=(s,n)=>fail(Number.isInteger(n)&&s.revision===n,"REVISION_CONFLICT");
   const find=(s,id)=>{fail(validId(id),"INVALID_PROVIDER");const p=s.providers.find(p=>p.id===id);fail(p,"PROVIDER_NOT_FOUND");return p};
@@ -149,6 +166,20 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
       return transaction(async tx=>(await activeReviews(tx,actor)).find(r=>(!id||r.id===id)&&(!fingerprint||r.fingerprint===fingerprint))??null);
     },
     async list(actor){admin(actor);return transaction(async tx=>({...await view(tx,await get(tx)),lastRequest:await lastRequest(tx,actor,clock())}))},
+    async setTestQuota(actor,{revision:expected,connection,quality,reset,confirm}={}){
+      admin(actor);
+      if(reset!==undefined)fail(testKinds.includes(reset)&&confirm===true&&connection===undefined&&quality===undefined,"INVALID_QUOTA");
+      else fail(confirm===undefined&&validLimit(connection,MAX_TEST_LIMIT)&&validLimit(quality,MAX_TEST_LIMIT),"INVALID_QUOTA");
+      return transaction(async tx=>{
+        const s=await get(tx);revision(s,expected);
+        if(reset!==undefined){
+          const day=date(clock());
+          if(s.testDay!==day){s.testDay=day;s.testCounts={connection:0,quality:0}}
+          s.testCounts[reset]=0;
+        }else s.testLimits={connection,quality};
+        await save(tx,s);return view(tx,s);
+      });
+    },
     async setQuota(actor,{id=null,draftLimit,suggestionLimit,inherit=false,revision:expected}={}){
       admin(actor);
       fail(typeof inherit==="boolean"&&(inherit?(id!==null&&draftLimit===undefined&&suggestionLimit===undefined):
@@ -209,11 +240,11 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
       const reserved=await transaction(async tx=>{
         const s=await get(tx);revision(s,expected);const p=find(s,id);const now=clock(),day=date(now);
         fail(approvedEndpoints.includes(p.endpoint),"AI_ENDPOINT_NOT_APPROVED");
-        if(s.day!==day){s.day=day;s.used=0}
-        fail(s.used<TEST_LIMIT,"TEST_DAILY_LIMIT");
-        fail(!s.lastAttempt||now-s.lastAttempt>=60000,"TEST_COOLDOWN");
+        if(s.testDay!==day){s.testDay=day;s.testCounts={connection:0,quality:0}}
+        fail(testView(s,now)[kind].remaining>0,"TEST_DAILY_LIMIT");
+        fail(!s.lastAttempt||now-s.lastAttempt>=TEST_SPACING_MS,"TEST_COOLDOWN");
         const attempt=cryptoImpl.randomUUID();
-        s.used++;s.lastAttempt=now;if(kind==="quality"){p.enabled=false;unselect(s,id)}
+        s.testCounts[kind]++;s.lastAttempt=now;if(kind==="quality"){p.enabled=false;unselect(s,id)}
         p[field]={status:"RUNNING",configRevision:p.revision,attempt,at:new Date(now).toISOString()};
         await save(tx,s);return structuredClone(p);
       });

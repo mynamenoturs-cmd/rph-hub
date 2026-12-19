@@ -29,6 +29,7 @@ export class RphProviderVault extends DurableObject {
   approveCurriculum(actor,input){return this.#vault.approveCurriculum(actor,input)}
   getCurriculumApproval(actor,input){return this.#vault.getCurriculumApproval(actor,input)}
   list(actor){return this.#vault.list(actor)}
+  setTestQuota(actor,input){return this.#vault.setTestQuota(actor,input)}
   setQuota(actor,input){return this.#vault.setQuota(actor,input)}
   save(actor,input){return this.#vault.save(actor,input)}
   test(actor,input){return this.#vault.test(actor,input)}

@@ -23,7 +23,7 @@ function fixture(runTest=async()=>({status:"PASS_BOTH_GATES"}),approvedEndpoints
 async function add(v,revision=0,overrides={}){return v.save(admin,{...input,...overrides,revision})}
 test("admin only on every method",async()=>{
  const {vault:v}=fixture();
- for(const name of ["list","save","test","setEnabled","remove","select","setQuota"])await assert.rejects(v[name](teacher,{}),/ADMIN_REQUIRED/);
+ for(const name of ["list","save","test","setEnabled","remove","select","setQuota","setTestQuota"])await assert.rejects(v[name](teacher,{}),/ADMIN_REQUIRED/);
 });
 test("encrypted at rest, response has no key, default disabled",async()=>{
  const f=fixture();const s=await add(f.vault);
@@ -60,13 +60,13 @@ test("gate failure cannot enable; arbitrary upstream error is sanitized",async()
 test("cooldown and daily cap count failed tests",async()=>{
  const f=fixture(async()=>{throw Error("AI_RATE_LIMITED")}),v=f.vault;
  let s=await add(v),id=s.providers[0].id;
- for(let i=0;i<5;i++){
+ for(let i=0;i<10;i++){
    s=await v.test(admin,{id,confirm:true,revision:s.revision});assert.equal(s.used,i+1);
-   if(i===0){assert.equal(s.testWaitMs,60000);await assert.rejects(v.test(admin,{id,confirm:true,revision:s.revision}),/TEST_COOLDOWN/)}
+   if(i===0){assert.equal(s.testWaitMs,5000);await assert.rejects(v.test(admin,{id,confirm:true,revision:s.revision}),/TEST_COOLDOWN/)}
    f.advance();
  }
  await assert.rejects(v.test(admin,{id,confirm:true,revision:s.revision}),/TEST_DAILY_LIMIT/);
- f.advance(3600000);s=await v.test(admin,{id,confirm:true,revision:s.revision});assert.equal(s.used,1);assert.equal(f.calls,6);
+ f.advance(3600000);s=await v.test(admin,{id,confirm:true,revision:s.revision});assert.equal(s.used,1);assert.equal(f.calls,11);
 });
 test("in-flight result cannot approve changed configuration",async()=>{
  let start,finish;const started=new Promise(r=>start=r),waiting=new Promise(r=>finish=r);
@@ -388,4 +388,38 @@ test("Xyrus Router base URL is normalized to one exact allowlisted HTTPS endpoin
  assert.equal(s.providers[0].endpoint,endpoint);assert.equal(s.providers[0].enabled,false);
  assert.equal(f.calls,0);assert.ok(!JSON.stringify(s).includes(secret));
  await assert.rejects(add(f.vault,s.revision,{endpoint:"https://ai.xyrusrouter.my.id/v2"}),/AI_ENDPOINT_NOT_APPROVED/);
+});
+
+test("split test budgets migrate legacy usage, preserve gates and reset independently",async()=>{
+ const f=fixture(async({kind})=>({status:kind==="connection"?"CONNECTION_OK":"PASS_BOTH_GATES"})),v=f.vault;
+ f.seed("provider-vault-v1",{revision:0,day:"2027-01-01",used:5,providers:[],primary:null,fallback:null,lastAttempt:0});
+ let s=await add(v);const id=s.providers[0].id;
+ assert.equal(s.tests.legacyUsed,5);
+ for(const k of ["connection","quality"])assert.equal(s.tests[k].remaining,10);
+ s=await v.setTestQuota(admin,{connection:1,quality:2,revision:s.revision});
+ const run=kind=>v.test(admin,{kind,id,confirm:true,revision:s.revision});
+ s=await run("connection");
+ await assert.rejects(v.setEnabled(admin,{id,enabled:true,revision:s.revision}),/TEST_REQUIRED/);
+ f.advance(4999);await assert.rejects(run("quality"),/TEST_COOLDOWN/);
+ f.advance(1);await assert.rejects(run("connection"),/TEST_DAILY_LIMIT/);
+ s=await run("quality");assert.equal(s.tests.quality.remaining,1);
+ const saved=s;
+ await assert.rejects(v.setTestQuota(admin,{reset:"quality",revision:s.revision}),/INVALID_QUOTA/);
+ await assert.rejects(v.setTestQuota(admin,{reset:"quality",confirm:true,revision:0}),/REVISION_CONFLICT/);
+ s=await v.setTestQuota(admin,{reset:"quality",confirm:true,revision:s.revision});
+ assert.equal(s.tests.quality.remaining,2);assert.equal(s.tests.connection.remaining,0);
+ assert.deepEqual(s.providers,saved.providers);assert.deepEqual(s.quota,saved.quota);
+ await assert.rejects(run("quality"),/TEST_COOLDOWN/);
+ f.advance(3600000);s=await v.list(admin);
+ assert.equal(s.tests.connection.remaining,1);assert.equal(s.tests.quality.remaining,2);assert.equal(s.tests.legacyUsed,0);
+ assert.equal(f.calls,2);
+});
+test("test quota API enforces admin, origin, bounds and reset scope",async()=>{
+ const {vault}=fixture(),h=createProviderManagerHandler({authenticate:async r=>r.headers.get("authorization")==="Bearer admin"?admin:teacher,vault,origin});
+ const post=(body,headers={})=>h(new Request(origin+"/api/ai/admin/providers",{method:"POST",headers:{origin,authorization:"Bearer admin","content-type":"application/json",...headers},body:JSON.stringify({action:"testQuota",revision:0,...body})}));
+ const limits={connection:0,quality:50};
+ assert.equal((await post(limits,{authorization:"Bearer teacher"})).status,403);
+ assert.equal((await post(limits,{origin:"https://other.example"})).status,403);
+ for(const body of [{reset:"draft",confirm:true},{...limits,quality:51},{...limits,connection:-1},{...limits,quality:0.5},{...limits,draftLimit:5},{...limits,reset:"quality",confirm:true}])assert.equal((await post(body)).status,400);
+ assert.equal((await post(limits)).status,200);
 });

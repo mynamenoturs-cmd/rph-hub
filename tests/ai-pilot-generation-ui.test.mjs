@@ -256,3 +256,23 @@ test("shared test daily limit disables both tests but permits status lookup",asy
  assert.equal(byText(root,"button","Semak status ujian").disabled,false);
  assert.ok(all(root).some(e=>e.textContent.includes("Had harian dicapai")));
 });
+
+test("only exhausted test button locks, admin can edit independent limits",async()=>{
+ const root=new StubElement("div"),provider={id:"x",label:"Xyrus",model:"demo",endpoint:"https://example.org/v1/chat/completions"};
+ const state={providers:[provider],approvedEndpoints:[provider.endpoint],used:10,limit:20,revision:1,tests:{max:50,connection:{used:10,remaining:0,limit:10},quality:{used:0,remaining:10,limit:10}}};
+ const calls=[];
+ await mountProviderManager(root,{api:async(action,args)=>{if(action!=="list")calls.push([action,args]);return state}});
+ assert.equal(byText(root,"button","Uji RPH").disabled,false);
+ assert.equal(byText(root,"button","Uji sambungan").disabled,true);
+ const form=byText(root,"button","Simpan had ujian").parentElement;
+ form.querySelectorAll("input")[1].value="12";
+ await form.onsubmit({preventDefault(){}});
+ assert.deepEqual(calls,[["testQuota",{connection:10,quality:12,revision:1}]]);
+ assert.equal(byText(root,"button","Reset ujian RPH").disabled,true);
+ const previous=globalThis.confirm;
+ try{
+  globalThis.confirm=()=>false;await byText(root,"button","Reset ujian sambungan").onclick();assert.equal(calls.length,1);
+  globalThis.confirm=()=>true;await byText(root,"button","Reset ujian sambungan").onclick();
+  assert.deepEqual(calls[1],["testQuota",{reset:"connection",confirm:true,revision:1}]);
+ }finally{globalThis.confirm=previous}
+});
