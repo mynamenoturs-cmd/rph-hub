@@ -295,7 +295,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
         const last=r.lastRequest;
         if(last&&last.purpose===purpose&&Number.isFinite(last.startedAt)){
           const code=errorCode({message:last.code}),when=new Date(last.startedAt).toLocaleTimeString("ms-MY",{timeZone:"Asia/Kuching"});
-          diagnostic.textContent="Permintaan terakhir ("+when+"): "+(last.status==="RUNNING"?"Masih diproses.":last.status==="SUCCEEDED"?"Lulus di server. Jika draf tidak dipaparkan, respons mungkin terputus; draf tidak disimpan.":(errorLabels[code]??"Gagal semakan.")+" ("+code+")");
+          diagnostic.textContent="Permintaan terakhir ("+when+"): "+(last.status==="RUNNING"?"Masih diproses.":last.status==="SUCCEEDED"?"Lulus di server. Jika draf tidak dipaparkan, respons mungkin terputus; draf tidak disimpan.":(errorLabels[code]??"Gagal semakan.")+" ("+code+")"+(Number.isInteger(last.httpStatus)?" · HTTP "+last.httpStatus:"")+(last.transport==="TIMEOUT"?" · Had masa provider dicapai.":last.transport==="NETWORK_ERROR"?" · Sambungan gagal sebelum respons.":""));
         }else diagnostic.textContent="Tiada rekod penjanaan terkini untuk jenis permintaan ini.";
       }
       catch{if(live()){invalid=true;statusFailed=true}}

@@ -41,7 +41,7 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
     const operate=async(action,args={})=>{
       if(working)return;working=true;root.querySelectorAll("button").forEach(b=>b.disabled=true);
       status.textContent="Sedang memproses…";
-      try{state=await api(action,{...args,revision:state.revision});status.textContent=action==="test"?(state.providers.find(p=>p.id===args.id)?.test?.status==="PASS"?"Ujian lulus. Provider boleh diaktifkan.":"Ujian tidak lulus. Semak punca pada kad provider."):"Tetapan disimpan."}
+      try{state=await api(action,{...args,revision:state.revision});status.textContent=action==="test"&&args.kind==="connection"?(state.providers.find(p=>p.id===args.id)?.connectionTest?.status==="PASS"?"Sambungan lulus. Ujian kualiti RPH masih diperlukan.":"Sambungan gagal. Semak status pada kad provider."):action==="test"?(state.providers.find(p=>p.id===args.id)?.test?.status==="PASS"?"Ujian lulus. Provider boleh diaktifkan.":"Ujian tidak lulus. Semak punca pada kad provider."):"Tetapan disimpan."}
       catch(e){status.textContent="Tidak berjaya: "+(/^[A-Z_]{1,60}$/.test(e?.message??"")?e.message:"VAULT_FAILED");try{state=await api("list")}catch{content.replaceChildren();quotaPanel.replaceChildren();status.textContent="Akses ditolak. Sila login semula.";working=false;return}}
       working=false;render();
     };
@@ -92,6 +92,8 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
     const customRow=customInput.parentElement;
     const endpointNote=add(form,"p");endpointNote.setAttribute("aria-live","polite");
     endpointNote.style.cssText="font-size:13px;color:#667085;overflow-wrap:anywhere;margin:8px 0 12px";
+    const format=demo?null:add(add(form,"label","Format API"),"select");
+    if(format){for(const [value,caption] of [["standard","Standard · JSON berstruktur"],["compatible","Compatibility Mode · JSON melalui arahan"]]){const o=add(format,"option",caption);o.value=value}format.value="standard";add(form,"p","Jika provider menolak format standard, cuba Compatibility Mode. Kedua-dua gate tetap wajib lulus.").className="muted"}
     const key=demo?null:field("API key (wajib untuk provider baharu)","password");if(key){key.maxLength=4096;key.autocomplete="new-password";}
     let editing=null,editingEndpoint=null,lastNormalized=null;
     const save=add(form,"button","Tambah provider");save.type="submit";
@@ -120,13 +122,16 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
       e.preventDefault();const result=refreshEndpoint();
       if(!result.canSave||working)return;
       const args={id:editing,label:label.value,model:model.value,endpoint:result.endpoint};
-      if(key?.value)args.apiKey=key.value;if(key)key.value="";operate("save",args)
+      if(format)args.format=format.value;if(key?.value)args.apiKey=key.value;if(key)key.value="";operate("save",args)
     };
     for(const p of state.providers){
       const card=add(content,"div");card.style.cssText="border-top:1px solid #ddd;padding:14px 0";
       add(card,"strong",p.label+" · "+p.model);
+      if(!demo)add(card,"p","Format API: "+(p.format==="compatible"?"Compatibility Mode":"Standard")).className="muted";
       const url=add(card,"p",p.endpoint);url.style.cssText="font-size:12px;color:#667085;overflow-wrap:anywhere;margin:6px 0";
       add(card,"p",p.enabled?"Aktif":p.test?.status==="PASS"?(demo?"Lulus simulasi gate":"Lulus kedua-dua gate"):p.test?.status==="FAIL"?"Gagal: "+p.test.code:p.test?.status==="RUNNING"?"Ujian sedang berjalan":"Belum diuji");
+      const diagnostic=t=>[Number.isInteger(t?.httpStatus)?"HTTP "+t.httpStatus:"",t?.transport==="TIMEOUT"?"Had masa sambungan dicapai.":t?.transport==="NETWORK_ERROR"?"Sambungan gagal sebelum respons diterima.":""].filter(Boolean).join(" · ");
+      if(!demo&&p.connectionTest){const t=p.connectionTest;add(card,"p","Ujian sambungan: "+(t.status==="PASS"?"Lulus (bukan kelulusan RPH)":t.status==="RUNNING"?"Sedang berjalan":t.code)+(diagnostic(t)?" · "+diagnostic(t):"")).className="muted"}
       if(!demo&&p.test?.status==="FAIL"){
         const explanations={
           VAULT_DECRYPT_FAILED:"Kunci tidak dapat dibuka oleh vault. Semak konfigurasi server.",
@@ -155,11 +160,12 @@ export async function mountProviderManager(root,{api,demo=false,confirmTest=()=>
         const code=p.test.code;
         const detail=Object.hasOwn(explanations,code)?explanations[code]:code.startsWith("PEDAGOGY_")?"Semakan pedagogi menolak draf; provider kekal tidak aktif.":"Semakan format atau ketepatan menolak draf; provider kekal tidak aktif.";
         const stage={NOT_ATTEMPTED:"Tiada permintaan AI dihantar.",REQUEST_STARTED:"Permintaan dimulakan; respons belum disahkan.",RESPONSE_RECEIVED:"Respons HTTP provider diterima."}[p.test.requestStage];
-        const note=add(card,"p",[stage,detail].filter(Boolean).join(" "));note.style.cssText="background:#fff6ed;border:1px solid #f3d4b5;border-radius:8px;padding:10px;color:#8b4c15;font-size:13px";
+        const note=add(card,"p",[stage,detail,diagnostic(p.test)].filter(Boolean).join(" "));note.style.cssText="background:#fff6ed;border:1px solid #f3d4b5;border-radius:8px;padding:10px;color:#8b4c15;font-size:13px";
       }
       const actions=add(card,"div");actions.style.cssText="display:flex;gap:6px;flex-wrap:wrap";
-      btn(actions,"Edit",()=>{editing=p.id;editingEndpoint=p.endpoint;label.value=p.label;model.value=p.model;if(state.approvedEndpoints.includes(p.endpoint)){endpointMode.value=p.endpoint;customInput.value=""}else{endpointMode.value="custom";customInput.value=p.endpoint}if(key)key.value="";save.textContent="Simpan perubahan";refreshEndpoint();label.focus()});
-      btn(actions,"Uji",()=>{if(confirmTest())operate("test",{id:p.id,confirm:true})});
+      btn(actions,"Edit",()=>{editing=p.id;editingEndpoint=p.endpoint;label.value=p.label;model.value=p.model;if(format)format.value=p.format??"standard";if(state.approvedEndpoints.includes(p.endpoint)){endpointMode.value=p.endpoint;customInput.value=""}else{endpointMode.value="custom";customInput.value=p.endpoint}if(key)key.value="";save.textContent="Simpan perubahan";refreshEndpoint();label.focus()});
+      if(!demo)btn(actions,"Uji sambungan",()=>{if(globalThis.confirm("Uji sambungan dengan teks sintetik ringkas sahaja? Menggunakan 1 percubaan ujian."))operate("test",{id:p.id,confirm:true,kind:"connection"})}).className="secondary";
+      btn(actions,demo?"Uji":"Uji RPH",()=>{if(confirmTest())operate("test",{id:p.id,confirm:true})});
       const toggle=btn(actions,p.enabled?"Nyahaktif":"Aktifkan",()=>operate("enable",{id:p.id,enabled:!p.enabled}));toggle.disabled=!p.enabled&&p.test?.status!=="PASS";
       btn(actions,"Padam",()=>{if(globalThis.confirm("Padam konfigurasi provider ini?"))operate("remove",{id:p.id})});
     }

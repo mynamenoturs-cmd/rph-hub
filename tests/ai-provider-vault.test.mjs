@@ -115,13 +115,14 @@ test("Supabase verifier uses trusted rows and session, not metadata",async()=>{
 import {createVaultSmoke} from "../experimental/ai-provider-vault-smoke.mjs";
 test("vault smoke runs skill agent, real source engine and both gates, never retries",async()=>{
  const good={phases:[{name:"Set induction – place value",minutes:5,coreTaskIds:[],teacher:"Show two-digit numbers on a place value chart.",pupils:"Identify the tens and ones.",assessment:"Listen for correct values."},{name:"Practice – addition",minutes:20,coreTaskIds:["t1"],teacher:"Model addition of 23 and 14 using tens and ones.",pupils:"Solve all five addition questions and compare explanations in pairs.",assessment:"Check five written addition answers."},{name:"Closure – exit check",minutes:5,coreTaskIds:[],teacher:"Review one addition error.",pupils:"Explain a corrected sum independently.",assessment:"Check the exit answer."}],suggestions:[],differentiation:{support:"Use tens and ones counters for five guided sums.",core:"Solve all five addition questions independently using the chart.",challenge:"Explain a second strategy and write a similar sum."},pbd:{method:"Written work and observation",evidence:"Five written addition answers",criterion:"At least four correct."}};
- let calls=0,output=good;
+ let calls=0,output=good,compatible=false;
  const run=createVaultSmoke({approvedEndpoints:DEFAULT_ENDPOINTS,loadCatalog:async()=>({activate:()=>({ok:true,value:"Trusted skill instructions."}),diagnostics:[]}),fetcher:async(url,req)=>{
-  calls++;assert.equal(req.headers.authorization,"Bearer "+secret);assert.ok(!req.body.includes(secret));assert.ok(!req.body.includes("synthetic-class"));return new Response(JSON.stringify({choices:[{finish_reason:"stop",message:{content:JSON.stringify(output)}}]}),{status:200});
+  calls++;assert.equal(req.headers.authorization,"Bearer "+secret);assert.equal(Object.hasOwn(JSON.parse(req.body),"response_format"),!compatible);assert.ok(!req.body.includes(secret));assert.ok(!req.body.includes("synthetic-class"));return new Response(JSON.stringify({choices:[{finish_reason:"stop",message:{content:JSON.stringify(output)}}]}),{status:200});
  }});
  assert.deepEqual(await run({...input}),{status:"PASS_BOTH_GATES"});assert.equal(calls,1);
+ compatible=true;assert.deepEqual(await run({...input,format:"compatible"}),{status:"PASS_BOTH_GATES"});
  output={...good,phases:[{...good.phases[1],minutes:30}]};
- await assert.rejects(run({...input}),/PEDAGOGY_PHASE_SEQUENCE/);assert.equal(calls,2);
+ await assert.rejects(run({...input,format:"compatible"}),/PEDAGOGY_PHASE_SEQUENCE/);assert.equal(calls,3);
 });
 
 
@@ -354,4 +355,25 @@ test("lease survives Malaysia midnight; stale completion cannot clear a successo
  await assert.rejects(v.generate(admin,args),/GENERATION_BUSY/);
  f.advance(180000);const second=v.generate(admin,args);await start2;unblockEnd();await failed;assert.equal((await v.list(admin)).quota.requestBusy,true);
  secondEnd();await second;assert.equal((await v.list(admin)).quota.requestBusy,false);
+});
+
+test("minimal connection check uses one synthetic request and reports safe HTTP code",async()=>{
+ let calls=0,status=200;
+ const runner=createVaultSmoke({approvedEndpoints:DEFAULT_ENDPOINTS,loadCatalog:async()=>{throw Error("must not load skills")},fetcher:async(url,req)=>{
+   calls++;assert.equal(req.redirect,"manual");const b=JSON.parse(req.body);assert.deepEqual(b.messages,[{role:"user",content:"Reply with OK."}]);assert.equal(b.max_tokens,32);assert.equal(b.response_format,undefined);
+   return status===200?Response.json({choices:[{finish_reason:"stop",message:{content:"OK"}}]}):new Response(secret,{status});
+ }});
+ assert.deepEqual(await runner({...input,kind:"connection"}),{status:"CONNECTION_OK",httpStatus:200});
+ status=422;await assert.rejects(runner({...input,kind:"connection"}),e=>e.message==="AI_PROVIDER_REJECTED"&&e.httpStatus===422&&e.requestStage==="RESPONSE_RECEIVED"&&!String(e).includes(secret));
+ assert.equal(calls,2);
+});
+test("connection success never enables provider; compatibility mode must pass quality test",async()=>{
+ const f=fixture(async p=>{assert.equal(p.format,"compatible");return {status:p.kind==="connection"?"CONNECTION_OK":"PASS_BOTH_GATES",httpStatus:200}}),v=f.vault;
+ let s=await add(v,0,{format:"compatible"}),id=s.providers[0].id;
+ s=await v.test(admin,{id,confirm:true,kind:"connection",revision:s.revision});
+ assert.equal(s.providers[0].connectionTest.code,"CONNECTION_OK");assert.equal(s.providers[0].test,null);assert.equal(s.used,1);
+ await assert.rejects(v.setEnabled(admin,{id,enabled:true,revision:s.revision}),/TEST_REQUIRED/);
+ f.advance();s=await v.test(admin,{id,confirm:true,revision:s.revision});s=await v.setEnabled(admin,{id,enabled:true,revision:s.revision});s=await v.select(admin,{primary:id,revision:s.revision});
+ f.advance();s=await v.test(admin,{id,confirm:true,kind:"connection",revision:s.revision});assert.equal(s.providers[0].enabled,true);assert.equal(s.primary,id);
+ s=await v.save(admin,{id,label:"Provider",endpoint:input.endpoint,model:input.model,format:"standard",revision:s.revision});assert.equal(s.providers[0].test,null);assert.equal(s.providers[0].connectionTest,null);assert.equal(s.primary,null);
 });

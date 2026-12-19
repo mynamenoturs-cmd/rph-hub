@@ -92,7 +92,7 @@ export function createProviderManagerHandler({authenticate,vault,origin}){
     try{
       if(req.method==="GET")return json(await vault.list(actor));
       const {action,...body}=await readBody(req);
-      const fields={quota:["id","draftLimit","suggestionLimit","inherit","revision"],save:["id","label","endpoint","model","apiKey","revision"],test:["id","confirm","revision"],enable:["id","enabled","revision"],remove:["id","revision"],select:["primary","fallback","revision"]};
+      const fields={quota:["id","draftLimit","suggestionLimit","inherit","revision"],save:["id","label","endpoint","model","apiKey","format","revision"],test:["id","confirm","kind","revision"],enable:["id","enabled","revision"],remove:["id","revision"],select:["primary","fallback","revision"]};
       if(!Object.hasOwn(fields,action)||!Object.keys(body).every(k=>fields[action].includes(k)))throw Error("INVALID_BODY");
       const method={quota:"setQuota",save:"save",test:"test",enable:"setEnabled",remove:"remove",select:"select"}[action];
       return json(await vault[method](actor,body));

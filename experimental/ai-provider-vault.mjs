@@ -24,7 +24,7 @@ export const MAX_DAILY_LIMITS=Object.freeze({draft:50,curriculum:20});
 const quotaKey="pilot-generation-quota-v2",legacyQuotaKey="pilot-generation-quota-v1";
 const emptyCounts=()=>({draft:0,curriculum:0});
 const validLimit=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
-const publicProvider=p=>({id:p.id,label:p.label,endpoint:p.endpoint,model:p.model,revision:p.revision,hasKey:true,enabled:p.enabled,test:p.test});
+const publicProvider=p=>({id:p.id,label:p.label,endpoint:p.endpoint,model:p.model,revision:p.revision,hasKey:true,enabled:p.enabled,test:p.test,format:p.format??"standard",connectionTest:p.connectionTest??null});
 // Only locally generated fixed codes may cross the vault boundary; never raw provider output.
 const safeTestCodes=new Set([
   "VAULT_DECRYPT_FAILED","SMOKE_CALL_LIMIT","PILOT_PRE_REQUEST_FAILED","PILOT_PROVIDER_RUNTIME_FAILED",
@@ -36,6 +36,7 @@ const safeTestCodes=new Set([
   "PEDAGOGY_PHASE_SEQUENCE","PEDAGOGY_CORE_PRACTICE_REQUIRED","PEDAGOGY_GENERIC_MAIN_ACTIVITY","PEDAGOGY_GENERIC_OPEN_CLOSE","PEDAGOGY_SOURCE_ANCHOR_REQUIRED","PEDAGOGY_PAK21_NOT_EMBEDDED","PEDAGOGY_DIFFERENTIATION_TOO_GENERIC","PEDAGOGY_PBD_EVIDENCE_TOO_GENERIC","PEDAGOGY_UNSUPPORTED_CALCULATOR"
 ]);
 const cleanTestError=e=>safeTestCodes.has(e?.message)?e.message:"QUALITY_OR_VALIDATION_FAILED";
+const safeTransport=e=>({...(Number.isInteger(e?.httpStatus)&&e.httpStatus>=100&&e.httpStatus<=599?{httpStatus:e.httpStatus}:{}),...(["TIMEOUT","NETWORK_ERROR"].includes(e?.transport)?{transport:e.transport}:{})});
 const cleanStage=e=>["NOT_ATTEMPTED","REQUEST_STARTED","RESPONSE_RECEIVED"].includes(e?.requestStage)?e.requestStage:undefined;
 export function createProviderVault({transaction,masterKey,approvedEndpoints=DEFAULT_ENDPOINTS,runTest,runGeneration,runCurriculumSuggestion,clock=Date.now,cryptoImpl=globalThis.crypto,namespace="rph-hub-pilot"}={}){
   fail(typeof transaction==="function"&&typeof runTest==="function"&&cryptoImpl?.subtle&&typeof masterKey==="string"&&/^[a-fA-F0-9]{64}$/.test(masterKey)&&validId(namespace),"VAULT_CONFIG_INVALID");
@@ -106,12 +107,12 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
       await tx.put(requestKey(actor),{attempt,purpose,providerId:p.id,startedAt:now,status:"RUNNING"});
       return {attempt,p:structuredClone(p),revision:s.revision,used:quota.counts[purpose],limit:limits[purpose]};
     });
-    let result,failureCode=null;
+    let result,failureCode=null,diagnostics={};
     try{
       const apiKey=await open(reserved.p);
-      result=await runner({scope,endpoint:reserved.p.endpoint,model:reserved.p.model,apiKey});
+      result=await runner({scope,endpoint:reserved.p.endpoint,model:reserved.p.model,apiKey,format:reserved.p.format??"standard"});
       fail((purpose==="curriculum"?result?.status==="CURRICULUM_SUGGESTION_REVIEW_REQUIRED":result?.status==="DRAFT_REVIEW_REQUIRED")&&!JSON.stringify(result).includes(apiKey),"QUALITY_OR_VALIDATION_FAILED");
-    }catch(e){failureCode=cleanTestError(e)}
+    }catch(e){failureCode=cleanTestError(e);diagnostics=safeTransport(e)}
     const outcome=await transaction(async tx=>{
       const now=clock(),q=await readQuota(tx,now),s=await get(tx);
       const owns=q.request?.attempt===reserved.attempt,valid=owns&&q.request.expiresAt>now;
@@ -119,7 +120,7 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
       const configured=s.revision===reserved.revision&&[s.primary,s.fallback].includes(reserved.p.id)&&eligible(find(s,reserved.p.id));
       const error=failureCode??(!valid?"GENERATION_LEASE_EXPIRED":!configured?"REVISION_CONFLICT":null);
       const diagnostic=await tx.get(requestKey(actor));
-      if(diagnostic?.attempt===reserved.attempt)await tx.put(requestKey(actor),{...diagnostic,finishedAt:now,status:error?"FAILED":"SUCCEEDED",code:error??"PASS_BOTH_GATES"});
+      if(diagnostic?.attempt===reserved.attempt)await tx.put(requestKey(actor),{...diagnostic,finishedAt:now,status:error?"FAILED":"SUCCEEDED",code:error??"PASS_BOTH_GATES",...diagnostics});
       if(error)return {error};
       return {value:{...(purpose==="curriculum"?{suggestion:{objective:result.objective,criteria:result.criteria}}:{draft:result}),used:reserved.used,limit:reserved.limit,quota:quotaView(s,q,now),provider:{id:reserved.p.id,label:reserved.p.label,model:reserved.p.model}}};
     });
@@ -162,7 +163,8 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
     },
     async save(actor,input){
       admin(actor);
-      const {id,label,model,endpoint,apiKey,revision:expected}=input??{};
+      const {id,label,model,endpoint,apiKey,format,revision:expected}=input??{};
+      fail(format===undefined||["standard","compatible"].includes(format),"INVALID_PROVIDER");
       fail(id==null||validId(id),"INVALID_PROVIDER");
       fail(typeof label==="string"&&label.trim().length>=1&&label.trim().length<=60&&typeof model==="string"&&validCustomProviderCredentials(model,"placeholder"),"INVALID_PROVIDER");
       const normalized=normalizeCustomEndpoint(endpoint);
@@ -174,7 +176,7 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
         fail(old||s.providers.length<8,"PROVIDER_LIMIT");
         fail(apiKey!==undefined||(old&&old.endpoint===normalized),"NEW_KEY_REQUIRED");
         const secret=apiKey??await open(old);
-        const p={id:old?.id??cryptoImpl.randomUUID(),label:label.trim(),model,endpoint:normalized,revision:(old?.revision??0)+1,enabled:false,test:null};
+        const p={id:old?.id??cryptoImpl.randomUUID(),label:label.trim(),model,endpoint:normalized,format:format??old?.format??"standard",revision:(old?.revision??0)+1,enabled:false,test:null};
         if(old?.dailyLimits)p.dailyLimits=old.dailyLimits;
         p.secret=await seal(p,secret);
         if(old){s.providers[s.providers.indexOf(old)]=p;unselect(s,p.id)}else s.providers.push(p);
@@ -200,8 +202,9 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
         s.primary=primary;s.fallback=fallback;await save(tx,s);return view(tx,s);
       });
     },
-    async test(actor,{id,confirm,revision:expected}={}){
-      admin(actor);fail(confirm===true,"TEST_CONFIRM_REQUIRED");
+    async test(actor,{id,confirm,kind="quality",revision:expected}={}){
+      admin(actor);fail(confirm===true&&["quality","connection"].includes(kind),"TEST_CONFIRM_REQUIRED");
+      const field=kind==="connection"?"connectionTest":"test";
       // Reserve quota before network I/O; failed and interrupted attempts also count.
       const reserved=await transaction(async tx=>{
         const s=await get(tx);revision(s,expected);const p=find(s,id);const now=clock(),day=date(now);
@@ -210,22 +213,22 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
         fail(s.used<TEST_LIMIT,"TEST_DAILY_LIMIT");
         fail(!s.lastAttempt||now-s.lastAttempt>=60000,"TEST_COOLDOWN");
         const attempt=cryptoImpl.randomUUID();
-        s.used++;s.lastAttempt=now;p.enabled=false;unselect(s,id);
-        p.test={status:"RUNNING",configRevision:p.revision,attempt,at:new Date(now).toISOString()};
+        s.used++;s.lastAttempt=now;if(kind==="quality"){p.enabled=false;unselect(s,id)}
+        p[field]={status:"RUNNING",configRevision:p.revision,attempt,at:new Date(now).toISOString()};
         await save(tx,s);return structuredClone(p);
       });
       let result;
       try{
         const apiKey=await open(reserved);
-        const outcome=await runTest({endpoint:reserved.endpoint,model:reserved.model,apiKey});
-        fail(outcome?.status==="PASS_BOTH_GATES","QUALITY_OR_VALIDATION_FAILED");
-        result={status:"PASS",code:"PASS_BOTH_GATES",requestStage:"RESPONSE_RECEIVED"};
-      }catch(e){const code=cleanTestError(e),stage=cleanStage(e)??(code==="VAULT_DECRYPT_FAILED"?"NOT_ATTEMPTED":undefined);result={status:"FAIL",code,...(stage?{requestStage:stage}:{})}}
+        const outcome=await runTest({endpoint:reserved.endpoint,model:reserved.model,apiKey,format:reserved.format??"standard",kind});
+        fail(outcome?.status===(kind==="connection"?"CONNECTION_OK":"PASS_BOTH_GATES"),"QUALITY_OR_VALIDATION_FAILED");
+        result={status:"PASS",code:outcome.status,requestStage:"RESPONSE_RECEIVED",...safeTransport(outcome)};
+      }catch(e){const code=cleanTestError(e),stage=cleanStage(e)??(code==="VAULT_DECRYPT_FAILED"?"NOT_ATTEMPTED":undefined);result={status:"FAIL",code,...(stage?{requestStage:stage}:{}),...safeTransport(e)}}
       return transaction(async tx=>{
         const s=await get(tx);const p=s.providers.find(p=>p.id===id);
         // Never approve a replaced, removed, or concurrently retested configuration.
-        if(p?.revision===reserved.revision&&p.test?.attempt===reserved.test.attempt){
-          p.test={...result,configRevision:p.revision,at:new Date(clock()).toISOString()};
+        if(p?.revision===reserved.revision&&p[field]?.attempt===reserved[field].attempt){
+          p[field]={...result,configRevision:p.revision,at:new Date(clock()).toISOString()};
           await save(tx,s);
         }
         return view(tx,s);
