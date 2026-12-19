@@ -325,9 +325,11 @@ test("smart request manager blocks concurrent inference, releases on completion/
  const args={scope:{},revision:s.revision,confirm:true};
  const first=v.generate(admin,args);await started;f.advance(3000);
  assert.equal((await v.list(admin)).quota.requestBusy,true);
+ assert.equal((await v.list(admin)).lastRequest.status,"RUNNING");
+ assert.equal((await v.list({...admin,id:"admin-other"})).lastRequest,null);
  await assert.rejects(v.suggestCurriculum(admin,args),/GENERATION_BUSY/);assert.equal((await v.list(admin)).quota.global.curriculum.used,0);
- end();await first;assert.equal((await v.list(admin)).quota.requestBusy,false);
- await assert.rejects(v.generate(admin,args),/AI_RATE_LIMITED/);assert.equal((await v.list(admin)).quota.requestBusy,false);
+ end();await first;assert.equal((await v.list(admin)).quota.requestBusy,false);assert.equal((await v.list(admin)).lastRequest.status,"SUCCEEDED");
+ await assert.rejects(v.generate(admin,args),/AI_RATE_LIMITED/);assert.equal((await v.list(admin)).quota.requestBusy,false);assert.equal((await v.list(admin)).lastRequest.code,"AI_RATE_LIMITED");
  await assert.rejects(v.generate(admin,args),/GENERATION_COOLDOWN/);f.advance(2999);await assert.rejects(v.generate(admin,args),/GENERATION_COOLDOWN/);f.advance(1);
  await v.suggestCurriculum(admin,args);const immediate=await v.generate(admin,args);assert.equal(immediate.used,3);assert.equal(immediate.quota.global.curriculum.used,1);assert.equal(hits,3);
 });

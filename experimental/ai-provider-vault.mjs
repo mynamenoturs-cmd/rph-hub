@@ -76,6 +76,14 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
     try{return dec.decode(await cryptoImpl.subtle.decrypt({name:"AES-GCM",iv:hexToBytes(p.secret.iv),additionalData:aad(p),tagLength:128},await key,hexToBytes(p.secret.ciphertext)))}
     catch{throw Error("VAULT_DECRYPT_FAILED")}
   }
+  // One minimal diagnostic per authorised actor; no curriculum, output, credential or prompt.
+  const requestKey=actor=>"pilot-last-request-v1:"+actor.id;
+  async function lastRequest(tx,actor,now){
+    const r=await tx.get(requestKey(actor));if(!r||now-r.startedAt>86400000)return null;
+    const {attempt,...summary}=r;
+    if(summary.status==="RUNNING"&&summary.startedAt+INFERENCE_LEASE_MS<=now)return {...summary,status:"FAILED",code:"GENERATION_LEASE_EXPIRED"};
+    return summary;
+  }
   // Separate daily pools, one durable inference lease, explicit selected primary or fallback.
   // No automatic retry, fallback or extra requests; manual review consumes no quota.
   async function inference(actor,{scope,revision:expected,confirm,providerId}={},purpose){
@@ -95,26 +103,28 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
       fail(!quota.lastAttempt||now-quota.lastAttempt>=INFERENCE_COOLDOWN_MS||(quota.lastPurpose==="curriculum"&&purpose==="draft"),"GENERATION_COOLDOWN");
       const attempt=cryptoImpl.randomUUID();
       quota.counts[purpose]++;counts[purpose]++;quota.providers[p.id]=counts;quota.lastAttempt=now;quota.lastPurpose=purpose;quota.request={attempt,expiresAt:now+INFERENCE_LEASE_MS};await tx.put(quotaKey,quota);
+      await tx.put(requestKey(actor),{attempt,purpose,providerId:p.id,startedAt:now,status:"RUNNING"});
       return {attempt,p:structuredClone(p),revision:s.revision,used:quota.counts[purpose],limit:limits[purpose]};
     });
-    let result,owned=false;
+    let result,failureCode=null;
     try{
       const apiKey=await open(reserved.p);
       result=await runner({scope,endpoint:reserved.p.endpoint,model:reserved.p.model,apiKey});
       fail((purpose==="curriculum"?result?.status==="CURRICULUM_SUGGESTION_REVIEW_REQUIRED":result?.status==="DRAFT_REVIEW_REQUIRED")&&!JSON.stringify(result).includes(apiKey),"QUALITY_OR_VALIDATION_FAILED");
-    }catch(e){throw Error(cleanTestError(e))}
-    finally{
-      // Release only our reservation, including failure and interrupted response paths.
-      // A later reservation after lease expiry must never be released by an old request.
-      owned=await transaction(async tx=>{const q=await readQuota(tx,clock());if(q.request?.attempt!==reserved.attempt)return false;const valid=q.request.expiresAt>clock();delete q.request;await tx.put(quotaKey,q);return valid});
-    }
-    return transaction(async tx=>{
-      const s=await get(tx);
-      fail(owned,"GENERATION_LEASE_EXPIRED");
-      fail(s.revision===reserved.revision&&[s.primary,s.fallback].includes(reserved.p.id)&&eligible(find(s,reserved.p.id)),"REVISION_CONFLICT");
-      const now=clock();
-      return {...(purpose==="curriculum"?{suggestion:{objective:result.objective,criteria:result.criteria}}:{draft:result}),used:reserved.used,limit:reserved.limit,quota:quotaView(s,await readQuota(tx,now),now),provider:{id:reserved.p.id,label:reserved.p.label,model:reserved.p.model}};
+    }catch(e){failureCode=cleanTestError(e)}
+    const outcome=await transaction(async tx=>{
+      const now=clock(),q=await readQuota(tx,now),s=await get(tx);
+      const owns=q.request?.attempt===reserved.attempt,valid=owns&&q.request.expiresAt>now;
+      if(owns){delete q.request;await tx.put(quotaKey,q)}
+      const configured=s.revision===reserved.revision&&[s.primary,s.fallback].includes(reserved.p.id)&&eligible(find(s,reserved.p.id));
+      const error=failureCode??(!valid?"GENERATION_LEASE_EXPIRED":!configured?"REVISION_CONFLICT":null);
+      const diagnostic=await tx.get(requestKey(actor));
+      if(diagnostic?.attempt===reserved.attempt)await tx.put(requestKey(actor),{...diagnostic,finishedAt:now,status:error?"FAILED":"SUCCEEDED",code:error??"PASS_BOTH_GATES"});
+      if(error)return {error};
+      return {value:{...(purpose==="curriculum"?{suggestion:{objective:result.objective,criteria:result.criteria}}:{draft:result}),used:reserved.used,limit:reserved.limit,quota:quotaView(s,q,now),provider:{id:reserved.p.id,label:reserved.p.label,model:reserved.p.model}}};
     });
+    if(outcome.error)throw Error(outcome.error);
+    return outcome.value;
   }
   const reviewKey=actor=>"pilot-curriculum-review-v1:"+actor.id;
   const activeReviews=async(tx,actor)=>(await tx.get(reviewKey(actor))??[]).filter(r=>r.expiresAt>clock());
@@ -137,7 +147,7 @@ export function createProviderVault({transaction,masterKey,approvedEndpoints=DEF
       fail((id===undefined||validId(id))&&(fingerprint===undefined||/^[a-f0-9]{64}$/.test(fingerprint))&&(id||fingerprint),"CURRICULUM_APPROVAL_REQUIRED");
       return transaction(async tx=>(await activeReviews(tx,actor)).find(r=>(!id||r.id===id)&&(!fingerprint||r.fingerprint===fingerprint))??null);
     },
-    async list(actor){admin(actor);return transaction(async tx=>view(tx,await get(tx)))},
+    async list(actor){admin(actor);return transaction(async tx=>({...await view(tx,await get(tx)),lastRequest:await lastRequest(tx,actor,clock())}))},
     async setQuota(actor,{id=null,draftLimit,suggestionLimit,inherit=false,revision:expected}={}){
       admin(actor);
       fail(typeof inherit==="boolean"&&(inherit?(id!==null&&draftLimit===undefined&&suggestionLimit===undefined):

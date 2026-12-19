@@ -19,7 +19,8 @@ jobs:
       startsWith(github.event.head_commit.message, 'fix(pilot): verify curriculum deployment') ||
       startsWith(github.event.head_commit.message, 'feat(pilot): quota manager') ||
       startsWith(github.event.head_commit.message, 'feat(pilot): smart lesson mapping') ||
-      startsWith(github.event.head_commit.message, 'feat(pilot): smart ai request manager'))
+      startsWith(github.event.head_commit.message, 'feat(pilot): smart ai request manager') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): generation response visibility'))
     concurrency:
       group: rph-ai-vault-pilot-bootstrap
       cancel-in-progress: false
@@ -121,7 +122,7 @@ jobs:
           fi
           # Deploy guarded pilot maintenance only. Do not rotate secrets,
           # upload new credentials, change routes, or touch Pages. Retain existing variables.
-          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* ]]; then
+          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* ]]; then
             npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
           fi
           echo "Checking post-maintenance configuration"
@@ -142,7 +143,7 @@ jobs:
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"slots","date":"2026-08-17"}' -o "$tmp/generation-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/generation-denied.json" >/dev/null
           fi
-          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* ]]; then
+          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* ]]; then
             echo "Checking live asset markers"
             for attempt in 1 2 3 4 5 6; do
               if curl --silent --show-error --fail --max-time 30 -H 'Cache-Control: no-cache' -o "$tmp/pilot.js" "$origin/pilot.js?verify=$GITHUB_SHA-$attempt" &&
@@ -150,7 +151,8 @@ jobs:
                  { [[ "$maintenance" != "feat(pilot): curriculum review center"* && "$maintenance" != "fix(pilot): verify curriculum deployment"* && "$maintenance" != "feat(pilot): quota manager"* && "$maintenance" != "feat(pilot): smart lesson mapping"* && "$maintenance" != "feat(pilot): smart ai request manager"* ]] || grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"; } &&
                  { [[ "$maintenance" != "feat(pilot): quota manager"* && "$maintenance" != "feat(pilot): smart lesson mapping"* && "$maintenance" != "feat(pilot): smart ai request manager"* ]] || grep -Fq 'AI Usage & Quota Manager' "$tmp/pilot.js"; } &&
                  { [[ "$maintenance" != "feat(pilot): smart lesson mapping"* && "$maintenance" != "feat(pilot): smart ai request manager"* ]] || grep -Fq 'Smart Lesson Mapping 2.0' "$tmp/pilot.js"; } &&
-                 { [[ "$maintenance" != "feat(pilot): smart ai request manager"* ]] || grep -Fq 'Provider untuk permintaan ini' "$tmp/pilot.js"; }; then
+                 { [[ "$maintenance" != "feat(pilot): smart ai request manager"* ]] || grep -Fq 'Provider untuk permintaan ini' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "fix(pilot): generation response visibility"* ]] || grep -Fq 'Status penjanaan' "$tmp/pilot.js"; }; then
                 echo "Live asset verified"
                 break
               fi
@@ -163,7 +165,7 @@ jobs:
               jq -e '.error=="ADMIN_REQUIRED"' "$tmp/editor-denied.json" >/dev/null
             done
           fi
-          if [[ "$maintenance" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* ]]; then
+          if [[ "$maintenance" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* ]]; then
             echo "Checking curriculum review anonymous rejection"
             grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"
             for action in inspectMap suggestMap approveMap; do
@@ -182,7 +184,7 @@ jobs:
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"mappingOptions"}' -o "$tmp/mapping-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/mapping-denied.json" >/dev/null
           fi
-          if [[ "$maintenance" == "feat(pilot): smart ai request manager"* ]]; then
+          if [[ "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* ]]; then
             echo "Checking anonymous request status denial"
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"requestStatus"}' -o "$tmp/request-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/request-denied.json" >/dev/null

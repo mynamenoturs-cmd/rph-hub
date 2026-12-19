@@ -47,6 +47,17 @@ const errorLabels={
   GENERATION_PROVIDER_NOT_SELECTED:"Provider tidak lagi tersedia. Semak tetapan dan sumber semula.",
   ADMIN_REQUIRED:"Sesi pentadbir tamat. Sila log masuk semula.",
   AI_RATE_LIMITED:"Kuota provider dicapai.",AI_PROVIDER_AUTH_FAILED:"Sambungan provider ditolak. Semak tetapan provider.",
+  AI_PROVIDER_UNAVAILABLE:"Provider tidak memberikan respons atau sambungan tamat tempoh.",
+  AI_RESPONSE_INCOMPLETE:"Provider memulangkan jawapan tidak lengkap. Draf tidak diluluskan.",
+  AI_RESPONSE_INVALID_JSON:"Format jawapan provider tidak sah. Draf tidak diluluskan.",
+  AI_SCHEMA_INVALID:"Struktur jawapan AI tidak memenuhi format RPH.",
+  QUALITY_OR_VALIDATION_FAILED:"Jawapan AI tidak lulus semakan. Draf tidak dipaparkan.",
+  GENERATION_PRECHECK_TIMEOUT:"Semakan sumber atau sesi mengambil masa terlalu lama. Tiada panggilan AI dibuat. Semak sumber semula.",
+  SOURCE_READ_FAILED:"Sambungan sumber kurikulum tidak berjaya. Semak ketepatan sumber semula.",
+  GENERATION_CLIENT_TIMEOUT:"Sambungan tamat tempoh. AI mungkin masih memproses atau kuota mungkin sudah digunakan. Semak status sebelum mencuba semula.",
+  GENERATION_NETWORK_ERROR:"Sambungan terputus. Semak status permintaan sebelum mencuba lagi.",
+  GENERATION_RESPONSE_INVALID:"Respons server tidak dapat dibaca. Semak status sebelum mencuba lagi.",
+  GENERATION_DISPLAY_FAILED:"Respons diterima tetapi draf tidak dapat dipaparkan. Tiada penjanaan automatik semula.",
   GENERATION_FAILED:"Penjanaan tidak berjaya. Tiada RPH disimpan."
 };
 export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>{}}){
@@ -77,11 +88,28 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
   const stopRequestTimer=()=>{if(requestTimer!==null)clearTimeout(requestTimer);requestTimer=null;requestUpdate=null;panelVersion++};
   const clear=()=>{stopRequestTimer();verified=null;preview.replaceChildren();draft.replaceChildren()};
   const selection=()=>({date:date.value,slotId:slot.value,week:Number(week.value),language:language.value,teachingPreferences:{mode:style.value,length:length.value,activities:[...(pak.checked?["pak21"]:[]),...(game.checked?["game"]:[]),...(hands.checked?["hands"]:[]),"diff"]}});
+  const errorCode=e=>/^[A-Z_]{1,65}$/.test(e?.message??"")?e.message:"GENERATION_FAILED";
+  const describe=e=>(errorLabels[errorCode(e)]??"Penjanaan tidak berjaya. Semak baki kuota sebelum mencuba semula.")+" ("+errorCode(e)+")";
+  // A broken browser connection or token refresh must not leave controls disabled forever.
+  // Aborting the browser request does NOT guarantee the upstream inference is cancelled.
   async function call(body){
-    const token=await getAccessToken();
-    if(!token||!active())throw Error("ADMIN_REQUIRED");
-    try{const r=await fetch("/api/pilot/generation",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify(body),credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"strict-origin"});
-    const out=await r.json().catch(()=>({}));if(!r.ok){const e=Error(typeof out.error==="string"&&/^[A-Z_]{1,65}$/.test(out.error)?out.error:"GENERATION_FAILED");if(e.message==="MAP_REVIEW_REQUIRED")e.readiness=out.readiness;throw e}return out;}finally{if(active()&&["suggestMap","generate"].includes(body.action))void Promise.resolve(refreshUsage()).catch(()=>{});}
+    const inference=["suggestMap","generate"].includes(body.action),controller=new AbortController();
+    let timer;
+    const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error("GENERATION_CLIENT_TIMEOUT"));controller.abort()},inference?125000:body.action==="requestStatus"?12000:45000)});
+    const work=async()=>{
+      const token=await getAccessToken();
+      if(controller.signal.aborted)throw Error("GENERATION_CLIENT_TIMEOUT");
+      if(!token||!active())throw Error("ADMIN_REQUIRED");
+      let r;
+      try{r=await fetch("/api/pilot/generation",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify(body),credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"strict-origin",signal:controller.signal})}
+      catch{throw Error(controller.signal.aborted?"GENERATION_CLIENT_TIMEOUT":"GENERATION_NETWORK_ERROR")}
+      let out;try{out=await r.json()}catch{throw Error("GENERATION_RESPONSE_INVALID")}
+      if(!out||typeof out!=="object"||Array.isArray(out))throw Error("GENERATION_RESPONSE_INVALID");
+      if(!r.ok){const e=Error(typeof out.error==="string"&&/^[A-Z_]{1,65}$/.test(out.error)?out.error:"GENERATION_FAILED");if(e.message==="MAP_REVIEW_REQUIRED")e.readiness=out.readiness;throw e}
+      return out;
+    };
+    try{return await Promise.race([deadline,work()])}
+    finally{clearTimeout(timer);if(active()&&inference)void Promise.resolve().then(refreshUsage).catch(()=>{});}
   }
   const readinessLabels={MAP_NOT_VERIFIED:"Lesson Map belum disahkan guru.",CONFIDENCE_BELOW_THRESHOLD:"Skor sumber belum mencapai ambang pilot 95%.",SESSION_NOT_PROVEN:"Padanan sesi atau SK/SP belum dapat disahkan.",WEEK_COVERAGE_NOT_PROVEN:"Liputan sesi RPT berbanding jadual belum dibuktikan.",TEXTBOOK_ROUTE_NOT_PROVEN:"Padanan halaman buku teks belum lengkap.",SOURCE_REVIEW_PENDING:"Rekod pengesahan silang masih menunggu semakan.",OBJECTIVE_MISSING_OR_INVALID:"Objektif pembelajaran belum lengkap.",CRITERIA_MISSING_OR_INVALID:"Kriteria kejayaan belum lengkap."};
   const fail=e=>{
@@ -242,12 +270,12 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
   function requestControls(out,purpose,consent,button,container){
     stopRequestTimer();const version=panelVersion;
     const choices=out.providers?.length?out.providers:(out.provider?[out.provider]:[]);
-    let selected=choices.find(p=>p.role==="primary")??choices[0],snapshot=out.quota,received=Date.now(),invalid=false,finished=false,polling=false;
+    let selected=choices.find(p=>p.role==="primary")??choices[0],snapshot=out.quota,received=Date.now(),invalid=false,finished=false,polling=false,statusFailed=false;
     const selector=choices.length>1?makeSelect(choices.map(p=>[p.id,p.label+" · "+p.model+(p.role==="fallback"?" (Sandaran)":" (Utama)")])):null;
     if(selector)selector.value=selected?.id??"";
-    const summary=el("p","",{class:"muted"}),wait=el("p","",{"aria-live":"polite",class:"muted"});
+    const summary=el("p","",{class:"muted"}),wait=el("p","",{"aria-live":"polite",class:"muted"}),diagnostic=el("p","",{class:"muted","aria-live":"polite"});
     if(selector)container.append(field("Provider untuk permintaan ini",selector));
-    container.append(summary,wait);
+    container.append(summary,wait,diagnostic);
     const live=()=>active()&&version===panelVersion;
     const remaining=()=>snapshot?.providers?.find(p=>p.id===selected?.id)?.available[purpose];
     const leftMs=()=>Math.max(0,(Date.parse(purpose==="draft"?snapshot?.draftCooldownUntil:snapshot?.cooldownUntil)||0)-(Date.parse(snapshot?.serverTime)||received)-(Date.now()-received));
@@ -255,7 +283,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
       if(!live())return;
       const seconds=Math.ceil(leftMs()/1000),working=!!snapshot?.requestBusy;
       summary.textContent=selected?"Provider: "+selected.label+" · "+selected.model+(selected.endpoint?" · "+selected.endpoint:"")+(remaining()===undefined?"":" · Baki: "+remaining()):"Tiada provider yang aktif.";
-      wait.textContent=invalid?"Tetapan berubah. Semak ketepatan sumber semula.":finished?"Permintaan selesai.":working?"AI sedang memproses permintaan lain. Status disemak secara automatik.":seconds?"Tunggu "+seconds+" saat.":remaining()===0?"Kuota provider ini habis. Pilih sandaran jika tersedia.":"";
+      wait.textContent=statusFailed?"Status AI tidak dapat disemak. Semak ketepatan sumber semula sebelum mencuba.":invalid?"Tetapan berubah. Semak ketepatan sumber semula.":finished?"Permintaan selesai.":working?"AI sedang memproses permintaan lain. Status disemak secara automatik.":seconds?"Tunggu "+seconds+" saat.":remaining()===0?"Kuota provider ini habis. Pilih sandaran jika tersedia.":"";
       button.disabled=busy||invalid||finished||!selected||!consent.checked||working||seconds>0||remaining()===0;
       if(selector)selector.disabled=busy||invalid||finished;
       if(requestTimer!==null)clearTimeout(requestTimer);requestTimer=null;
@@ -263,8 +291,14 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
     };
     async function refresh(){
       if(!live()||polling)return;polling=true;
-      try{const r=await call({action:"requestStatus"});if(!live())return;if(r.revision!==out.revision){invalid=true;return}snapshot=r.quota;received=Date.now();out.quota=snapshot}
-      catch{if(live()){invalid=true;wait.textContent="Status AI tidak dapat disemak. Semak ketepatan sumber semula."}}
+      try{const r=await call({action:"requestStatus"});if(!live())return;if(r.revision!==out.revision){invalid=true;return}snapshot=r.quota;received=Date.now();out.quota=snapshot;
+        const last=r.lastRequest;
+        if(last&&last.purpose===purpose&&Number.isFinite(last.startedAt)){
+          const code=errorCode({message:last.code}),when=new Date(last.startedAt).toLocaleTimeString("ms-MY",{timeZone:"Asia/Kuching"});
+          diagnostic.textContent="Permintaan terakhir ("+when+"): "+(last.status==="RUNNING"?"Masih diproses.":last.status==="SUCCEEDED"?"Lulus di server. Jika draf tidak dipaparkan, respons mungkin terputus; draf tidak disimpan.":(errorLabels[code]??"Gagal semakan.")+" ("+code+")");
+        }else diagnostic.textContent="Tiada rekod penjanaan terkini untuk jenis permintaan ini.";
+      }
+      catch{if(live()){invalid=true;statusFailed=true}}
       finally{polling=false;if(live())update()}
     }
     if(selector)selector.onchange=()=>{selected=choices.find(p=>p.id===selector.value);consent.checked=false;update()};
@@ -324,12 +358,31 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
     const confirm=el("input",null,{type:"checkbox"}),label=el("label",null,{class:"check-label"}),go=el("button","Jana draf RPH",{type:"button",disabled:""});
     label.append(confirm,document.createTextNode("Saya telah menyemak semua petikan RPT, DSKP dan Buku Teks. Benarkan petikan kurikulum ini dihantar ke provider yang dipilih (mungkin menggunakan kuota)."));
     const controls=requestControls(out,"draft",confirm,go,card);
-    card.append(label,go);
+    const progress=el("p","Status penjanaan: Sedia selepas pengesahan.",{class:"notice","role":"status","aria-live":"polite"}),elapsed=el("p","",{class:"muted"});
+    card.append(label,go,progress,elapsed);
     go.onclick=async()=>{
-      if(busy||go.disabled||!confirm.checked||verified!==out)return;setBusy(true);go.disabled=true;confirm.disabled=true;say("Menjana satu draf melalui provider dipilih…");
-      try{const result=await call({action:"generate",...input,...controls.body(),confirm:true,fingerprint:out.fingerprint,revision:out.revision});if(!active())return;controls.setQuota(result.quota);renderDraft(result,input,out.fingerprint);verified=null;controls.finish();say("Draf tersedia untuk semakan guru.");}
-      catch(e){if(active()){say((errorLabels[e.message]??"Penjanaan tidak berjaya. Semak baki kuota sebelum mencuba semula.")+" ("+e.message+")");if(["SOURCE_CHANGED","REVISION_CONFLICT","CURRICULUM_APPROVAL_REQUIRED","GENERATION_PROVIDER_NOT_SELECTED"].includes(e.message)){verified=null;controls.finish()}else await controls.refresh()}}
-      finally{if(active()){setBusy(false);confirm.disabled=!verified;controls.update()}}
+      if(busy||go.disabled||!confirm.checked||verified!==out)return;
+      setBusy(true);go.disabled=true;confirm.disabled=true;go.textContent="Sedang menjana RPH…";
+      say("Menjana satu draf melalui provider dipilih…");
+      const started=Date.now();let ticker;
+      const tick=()=>{if(!active())return;const sec=Math.floor((Date.now()-started)/1000);elapsed.textContent="Masa menunggu: "+sec+" saat"+(sec>=45?" · Respons mengambil masa lebih lama daripada biasa.":"");};
+      progress.className="notice";progress.textContent="Status penjanaan: Menyemak sumber dan menunggu jawapan AI. Jangan tekan semula.";
+      tick();ticker=setInterval(tick,1000);
+      try{
+        const result=await call({action:"generate",...input,...controls.body(),confirm:true,fingerprint:out.fingerprint,revision:out.revision});
+        if(!active())return;
+        controls.setQuota(result.quota);
+        try{renderDraft(result,input,out.fingerprint)}catch{draft.replaceChildren();throw Error("GENERATION_DISPLAY_FAILED")}
+        verified=null;controls.finish();go.textContent="Draf RPH tersedia";
+        progress.textContent="Status penjanaan: Berjaya. Draf lulus kedua-dua gate dan tersedia di bawah.";
+        say("Draf tersedia untuk semakan guru.");draft.scrollIntoView?.({block:"start",behavior:"smooth"});
+      }
+      catch(e){if(active()){
+        const code=errorCode(e),msg=describe(e);progress.textContent="Status penjanaan: "+msg;progress.className="notice error-text";say(msg);
+        if(["SOURCE_CHANGED","REVISION_CONFLICT","CURRICULUM_APPROVAL_REQUIRED","GENERATION_PROVIDER_NOT_SELECTED","GENERATION_PRECHECK_TIMEOUT"].includes(code)){verified=null;controls.finish()}
+        else{go.textContent="Menyemak status AI…";await controls.refresh()}
+      }}
+      finally{clearInterval(ticker);if(active()){tick();if(verified)go.textContent="Jana draf RPH";else if(go.textContent!=="Draf RPH tersedia")go.textContent="Semak sumber semula";setBusy(false);confirm.disabled=!verified;controls.update()}}
     };
     preview.append(card);controls.update();
   }

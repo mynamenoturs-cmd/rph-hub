@@ -11,6 +11,7 @@ class StubElement{
   addEventListener(k,v){this.listeners[k]=v}
   querySelectorAll(tag){return all(this).filter(e=>e.tagName===tag)}
   checkValidity(){return this.value!==""&&Number(this.value)>=Number(this.min)&&Number(this.value)<=Number(this.max)}
+  scrollIntoView(){this.scrolled=true}
   focus(){}
   select(){}
 }
@@ -40,6 +41,8 @@ test("UI chooses week automatically and validates manual edits without another g
   await byText(root,"button","Semak ketepatan sumber").onclick();
   const confirmation=all(root).find(e=>e.tagName==="label"&&e.children.some(c=>c.textContent.startsWith("Saya telah menyemak"))).children[0];confirmation.checked=true;confirmation.onchange();
   await byText(root,"button","Jana draf RPH").onclick();
+  assert.ok(all(root).some(e=>e.scrolled));
+  assert.ok(all(root).some(e=>e.textContent.startsWith("Status penjanaan: Berjaya")));
   byText(root,"button","Sunting draf").onclick();
   const editor=all(root).find(e=>e.tagName==="fieldset");
   const phase=editor.children[1],mins=all(phase).find(e=>e.attrs.type==="number");
@@ -189,4 +192,32 @@ test("countdown automatically enables generation without another source check or
   consent.checked=true;consent.onchange();assert.equal(go.disabled,true);assert.ok(all(root).some(n=>n.textContent==="Tunggu 3 saat."));
   now+=3000;timer();assert.equal(go.disabled,false);assert.deepEqual(actions,["slots","match","prepare"]);
  }finally{Date.now=oldNow;globalThis.setTimeout=oldSet;globalThis.clearTimeout=oldClear;globalThis.document=previousDocument;globalThis.fetch=previousFetch}
+});
+
+test("hung generation shows pending status, aborts at deadline, refreshes quota and never retries AI automatically",async()=>{
+ const previousDocument=globalThis.document,previousFetch=globalThis.fetch,oldSet=globalThis.setTimeout;
+ globalThis.document={createElement:t=>new StubElement(t),createTextNode:t=>Object.assign(new StubElement("#text"),{textContent:t})};
+ const root=new StubElement("div"),actions=[],provider={id:"a",label:"Test",model:"test"},quota={requestBusy:false,providers:[{id:"a",available:{draft:2}}]};
+ let deadline,signal,started;const ready=new Promise(r=>started=r);
+ globalThis.setTimeout=(fn,ms,...rest)=>{if(ms===125000){deadline=fn;return -42}return oldSet(fn,ms,...rest)};
+ globalThis.fetch=async(url,opts)=>{
+  const b=JSON.parse(opts.body);actions.push(b.action);
+  if(b.action==="slots")return Response.json({slots:[{id:"slot",subjectLabel:"BM",classLabel:"2 Sapphire",duration:30,session:1}]});
+  if(b.action==="match")return Response.json({match:{week:3,start:"2027-01-18",end:"2027-01-22",session:1}});
+  if(b.action==="prepare")return Response.json({preview:{subject:"Bahasa Melayu",year:2,week:3,session:1,duration:30,rptRange:{start:"2027-01-18",end:"2027-01-22"},curriculum,coreTask:task.text,checks:[],sources:[]},provider,quota,fingerprint:"a".repeat(64),revision:1});
+  if(b.action==="generate"){signal=opts.signal;started();return new Promise(()=>{})}
+  if(b.action==="requestStatus")return Response.json({revision:1,quota,lastRequest:{purpose:"draft",status:"FAILED",code:"AI_PROVIDER_UNAVAILABLE",startedAt:Date.now()}});
+  throw Error("unexpected");
+ };
+ try{
+  mountGeneration(root,{getAccessToken:async()=>"fake",isCurrent:()=>true});
+  await byText(root,"button","Semak jadual").onclick();await byText(root,"button","Semak ketepatan sumber").onclick();
+  const consent=all(root).find(e=>e.tagName==="label"&&e.children.some(c=>c.textContent.startsWith("Saya telah menyemak"))).children[0],go=byText(root,"button","Jana draf RPH");
+  consent.checked=true;consent.onchange();const pending=go.onclick();await ready;
+  assert.equal(go.disabled,true);assert.equal(go.textContent,"Sedang menjana RPH…");assert.ok(all(root).some(e=>e.textContent.includes("Status penjanaan: Menyemak")));
+  deadline();await pending;
+  assert.ok(signal.aborted);assert.equal(go.disabled,false);assert.equal(go.textContent,"Jana draf RPH");
+  assert.ok(all(root).some(e=>e.textContent.includes("GENERATION_CLIENT_TIMEOUT")));assert.ok(all(root).some(e=>e.textContent.includes("AI_PROVIDER_UNAVAILABLE")));
+  assert.deepEqual(actions,["slots","match","prepare","generate","requestStatus"]);
+ }finally{globalThis.document=previousDocument;globalThis.fetch=previousFetch;globalThis.setTimeout=oldSet}
 });
