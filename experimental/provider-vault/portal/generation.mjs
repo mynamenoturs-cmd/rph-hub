@@ -49,7 +49,8 @@ const errorLabels={
   AI_RATE_LIMITED:"Kuota provider dicapai.",AI_PROVIDER_AUTH_FAILED:"Sambungan provider ditolak. Semak tetapan provider.",
   AI_PROVIDER_UNAVAILABLE:"Provider tidak memberikan respons atau sambungan tamat tempoh.",
   AI_RESPONSE_INCOMPLETE:"Provider memulangkan jawapan tidak lengkap. Draf tidak diluluskan.",
-  AI_RESPONSE_INVALID_JSON:"Format jawapan provider tidak sah. Draf tidak diluluskan.",
+  AI_GATEWAY_INVALID_JSON:"Respons API provider tidak dapat dibaca sebagai JSON. Semak status provider atau pilih alternatif yang sudah lulus.",
+  AI_RESPONSE_INVALID_JSON:"Kandungan draf bukan satu objek JSON yang sah. Draf ditolak. Jika berulang, pilih provider alternatif yang sudah lulus.",
   AI_SCHEMA_INVALID:"Struktur jawapan AI tidak memenuhi format RPH.",
   QUALITY_OR_VALIDATION_FAILED:"Jawapan AI tidak lulus semakan. Draf tidak dipaparkan.",
   GENERATION_PRECHECK_TIMEOUT:"Semakan sumber atau sesi mengambil masa terlalu lama. Tiada panggilan AI dibuat. Semak sumber semula.",
@@ -382,7 +383,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
         if(["SOURCE_CHANGED","REVISION_CONFLICT","CURRICULUM_APPROVAL_REQUIRED","GENERATION_PROVIDER_NOT_SELECTED","GENERATION_PRECHECK_TIMEOUT"].includes(code)){verified=null;controls.finish()}
         else{go.textContent="Menyemak status AI…";await controls.refresh()}
       }}
-      finally{clearInterval(ticker);if(active()){tick();if(verified)go.textContent="Jana draf RPH";else if(go.textContent!=="Draf RPH tersedia")go.textContent="Semak sumber semula";setBusy(false);confirm.disabled=!verified;controls.update()}}
+      finally{clearInterval(ticker);if(active()){elapsed.textContent="Tempoh permintaan: "+Math.floor((Date.now()-started)/1000)+" saat.";if(verified)go.textContent="Jana draf RPH";else if(go.textContent!=="Draf RPH tersedia")go.textContent="Semak sumber semula";setBusy(false);confirm.disabled=!verified;controls.update()}}
     };
     preview.append(card);controls.update();
   }

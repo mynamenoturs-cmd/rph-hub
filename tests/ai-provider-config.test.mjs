@@ -46,5 +46,20 @@ const fenced=await engine.generate(scope,fencedProvider(fence+"json"+nl+JSON.str
 check("A single exact JSON fence is normalized and both gates still run",fenced.status==="DRAFT_REVIEW_REQUIRED");
 await assert.rejects(engine.generate(scope,fencedProvider("Extra commentary "+fence+nl+JSON.stringify(good)+nl+fence)),/AI_RESPONSE_INVALID_JSON/);
 check("No arbitrary JSON extraction or semantic repair",true);
-console.log(checks+" custom provider configuration checks passed");
 
+const valid=JSON.stringify(good);
+for(const content of [JSON.stringify(valid),fence+"JSON "+valid+fence,valid.replace('["t1"]','["t1",]').slice(0,-1)+",}",valid.replace("Show two","Show"+nl+"two")]){
+ const draft=await engine.generate(scope,fencedProvider(content));
+ check("Complete object normalized, then both gates pass",draft.status==="DRAFT_REVIEW_REQUIRED");
+}
+for(const content of [valid.slice(0,-1),valid+valid,valid+" extra",valid.replace("[]","[,]"),valid.replace("[]","[1,,]"),'{"x":"bad"quote"}']){
+ await assert.rejects(engine.generate(scope,fencedProvider(content)),/AI_RESPONSE_INVALID_JSON/);
+ check("Ambiguous or broken response rejected",true);
+}
+await assert.rejects(engine.generate(scope,fencedProvider(JSON.stringify(JSON.stringify({...good,pbd:{...good.pbd,criterion:"altered"}})))),/PBD_CRITERION_MISMATCH/);
+check("Wrapped object cannot change the criterion",true);
+let gatewayCalls=0;
+const malformed=createConfiguredCustomProvider({env:env("https://api.example.com/v1"),fetcher:async()=>{gatewayCalls++;return new Response("<html>private gateway error</html>")}}).provider;
+await assert.rejects(engine.generate(scope,malformed),e=>e.message==="AI_GATEWAY_INVALID_JSON"&&e.httpStatus===200);
+check("Gateway error is distinct, no retry or provider body exposed",gatewayCalls===1);
+console.log(checks+" custom provider configuration checks passed");
