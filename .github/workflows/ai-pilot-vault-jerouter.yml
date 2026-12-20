@@ -26,7 +26,8 @@ jobs:
       startsWith(github.event.head_commit.message, 'fix(pilot): show provider test progress') ||
       startsWith(github.event.head_commit.message, 'feat(pilot): split provider test quotas') ||
       startsWith(github.event.head_commit.message, 'fix(pilot): validate provider JSON responses') ||
-      startsWith(github.event.head_commit.message, 'fix(pilot): compact provider draft transport'))
+      startsWith(github.event.head_commit.message, 'fix(pilot): compact provider draft transport') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): verified reading draft without AI'))
     concurrency:
       group: rph-ai-vault-pilot-bootstrap
       cancel-in-progress: false
@@ -128,7 +129,7 @@ jobs:
           fi
           # Deploy guarded pilot maintenance only. Do not rotate secrets,
           # upload new credentials, change routes, or touch Pages. Retain existing variables.
-          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* ]]; then
+          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* || "$maintenance" == "feat(pilot): verified reading draft without AI"* ]]; then
             npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
           fi
           echo "Checking post-maintenance configuration"
@@ -149,7 +150,7 @@ jobs:
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"slots","date":"2026-08-17"}' -o "$tmp/generation-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/generation-denied.json" >/dev/null
           fi
-          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* ]]; then
+          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* || "$maintenance" == "feat(pilot): verified reading draft without AI"* ]]; then
             echo "Checking live asset markers"
             for attempt in 1 2 3 4 5 6; do
               if curl --silent --show-error --fail --max-time 30 -H 'Cache-Control: no-cache' -o "$tmp/pilot.js" "$origin/pilot.js?verify=$GITHUB_SHA-$attempt" &&
@@ -164,7 +165,8 @@ jobs:
                  { [[ "$maintenance" != "fix(pilot): show provider test progress"* ]] || grep -Fq 'Semak status ujian' "$tmp/pilot.js"; } &&
                  { [[ "$maintenance" != "feat(pilot): split provider test quotas"* ]] || grep -Fq 'Urus kuota ujian' "$tmp/pilot.js"; } &&
                  { [[ "$maintenance" != "fix(pilot): validate provider JSON responses"* ]] || grep -Fq 'AI_GATEWAY_INVALID_JSON' "$tmp/pilot.js"; } &&
-                 { [[ "$maintenance" != "fix(pilot): compact provider draft transport"* ]] || grep -Fq 'AI_COMPACT_FIELDS_INVALID' "$tmp/pilot.js"; }; then
+                 { [[ "$maintenance" != "fix(pilot): compact provider draft transport"* ]] || grep -Fq 'AI_COMPACT_FIELDS_INVALID' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "feat(pilot): verified reading draft without AI"* ]] || grep -Fq 'Bina draf tanpa AI' "$tmp/pilot.js"; }; then
                 echo "Live asset verified"
                 break
               fi
@@ -177,7 +179,7 @@ jobs:
               jq -e '.error=="ADMIN_REQUIRED"' "$tmp/editor-denied.json" >/dev/null
             done
           fi
-          if [[ "$maintenance" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* ]]; then
+          if [[ "$maintenance" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* || "$maintenance" == "feat(pilot): verified reading draft without AI"* ]]; then
             echo "Checking curriculum review anonymous rejection"
             grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"
             for action in inspectMap suggestMap approveMap; do
@@ -186,7 +188,7 @@ jobs:
               jq -e '.error=="ADMIN_REQUIRED"' "$tmp/review-denied.json" >/dev/null
             done
           fi
-          if [[ "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* ]]; then
+          if [[ "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* || "$maintenance" == "feat(pilot): verified reading draft without AI"* ]]; then
             echo "Checking anonymous quota update denial"
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"testQuota"}' -o "$tmp/quota-denied.json" -w '%{http_code}' "$origin/api/ai/admin/providers")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/quota-denied.json" >/dev/null
@@ -201,7 +203,7 @@ jobs:
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"mappingOptions"}' -o "$tmp/mapping-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/mapping-denied.json" >/dev/null
           fi
-          if [[ "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* ]]; then
+          if [[ "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* || "$maintenance" == "feat(pilot): verified reading draft without AI"* ]]; then
             echo "Checking anonymous request status denial"
             [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"requestStatus"}' -o "$tmp/request-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
             jq -e '.error=="ADMIN_REQUIRED"' "$tmp/request-denied.json" >/dev/null

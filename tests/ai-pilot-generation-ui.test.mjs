@@ -276,3 +276,42 @@ test("only exhausted test button locks, admin can edit independent limits",async
   assert.deepEqual(calls[1],["testQuota",{reset:"connection",confirm:true,revision:1}]);
  }finally{globalThis.confirm=previous}
 });
+
+test("verified BM reading scaffold uses only review after a new source check, no inference consent or quota",async()=>{
+ const {createGroundedEngine}=await import("../experimental/ai-source-grounded.mjs");
+ const {syntheticProviderScope}=await import("../scripts/ai-provider-smoke-fixture.mjs");
+ const s=syntheticProviderScope(),root=new StubElement("div"),actions=[];
+ Object.assign(s.curriculum,{title:"Budaya Sekolah Elis",sk:"2.3",sp:"2.3.2",objective:"Baca dengan sebutan yang betul dan intonasi yang sesuai.",criteria:"Jawab sekurang-kurangnya empat daripada lima soalan dengan tepat."});
+ s.language="ms";s.coreTasks[0].id="task-1";s.coreTasks[0].text="Baca dan fahami teks, kemudian jawab soalan di bawah.";
+ s.sources[0].excerpt=s.curriculum.title;s.sources[1].excerpt="2.3 dan 2.3.2";
+ const book=s.sources[2];book.page=41;book.excerpt=s.coreTasks[0].text+" 1. Siapa? 2. Bila? 3. Apakah tindakan mereka? 4. Mengapakah mereka bekerjasama? 5. Bagaimanakah kamu menjaga kebersihan kawasan sekolah?";
+ const previousDocument=globalThis.document,previousFetch=globalThis.fetch;
+ globalThis.document={createElement:t=>new StubElement(t),createTextNode:t=>Object.assign(new StubElement("#text"),{textContent:t})};
+ let ready=false,stale=true;
+ globalThis.fetch=async(url,opts)=>{
+  const b=JSON.parse(opts.body);actions.push(b.action);
+  if(b.action==="slots")return Response.json({slots:[{id:"slot",subjectLabel:"BM",classLabel:"2 Sapphire",duration:30,session:1}]});
+  if(b.action==="match")return Response.json({match:{week:3,start:"2027-01-18",end:"2027-01-22",session:1}});
+  if(b.action==="prepare")return Response.json({preview:{subject:"Bahasa Melayu",year:2,week:3,session:1,duration:30,rptRange:{start:"2027-01-18",end:"2027-01-22"},curriculum:s.curriculum,coreTask:s.coreTasks[0].text,checks:[],sources:ready?s.sources:[]},provider:{label:"Test",model:"test"},fingerprint:"a".repeat(64),revision:1});
+  assert.equal(b.action,"review");assert.equal(b.fingerprint,"a".repeat(64));assert.equal(b.confirm,undefined);
+  if(stale)return Response.json({error:"SOURCE_CHANGED"},{status:409});
+  const draft=createGroundedEngine().reviewPilotEdits(s,b.edits);
+  return Response.json({draft,reviewStatus:"PASS_BOTH_GATES"});
+ };
+ try{
+  mountGeneration(root,{getAccessToken:async()=>"fake",isCurrent:()=>true});
+  all(root).find(e=>e.attrs.type==="date").value="2027-01-18";
+  await byText(root,"button","Semak jadual").onclick();
+  const prepare=byText(root,"button","Semak ketepatan sumber");
+  await prepare.onclick();
+  assert.equal(byText(root,"button","Bina draf tanpa AI"),undefined);
+  ready=true;await prepare.onclick();
+  await byText(root,"button","Bina draf tanpa AI").onclick();
+  assert.equal(byText(root,"button","Salin draf"),undefined);
+  stale=false;await prepare.onclick();
+  await byText(root,"button","Bina draf tanpa AI").onclick();
+  assert.ok(byText(root,"button","Salin draf"));assert.ok(byText(root,"button","Sunting draf"));
+  assert.ok(all(root).some(e=>e.textContent.includes("menjaga kebersihan kawasan sekolah bagi soalan kelima")));
+  assert.deepEqual(actions,["slots","match","prepare","prepare","review","prepare","review"]);
+ }finally{globalThis.document=previousDocument;globalThis.fetch=previousFetch}
+});

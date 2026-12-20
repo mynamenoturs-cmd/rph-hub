@@ -63,6 +63,25 @@ const errorLabels={
   GENERATION_DISPLAY_FAILED:"Respons diterima tetapi draf tidak dapat dipaparkan. Tiada penjanaan automatik semula.",
   GENERATION_FAILED:"Penjanaan tidak berjaya. Tiada RPH disimpan."
 };
+// Only offer the reading scaffold when the verified evidence supports the
+// question sequence. The review endpoint re-resolves all sources and both gates.
+function readingScaffold(p,input){
+  const c=p.curriculum,prefs=input.teachingPreferences;
+  if(input.language!=="ms"||p.year!==2||p.duration!==30||prefs?.length!=="compact"||prefs.mode!=="balanced"||
+    !prefs.activities.includes("pak21")||prefs.activities.some(k=>!["pak21","diff"].includes(k))||
+    !/\b2\.3\.2\b/.test(c.sp)||!/^baca dan fahami teks/i.test(p.coreTask.trim())||
+    !/sebutan/i.test(c.objective)||!/intonasi/i.test(c.objective)||!/(?:lima|5)\s+soalan/i.test(c.criteria))return null;
+  const book=p.sources.find(s=>s.kind==="textbook"),text=book?.excerpt?.replace(/\s+/g," ")??"";
+  if(!book?.page||!c.title||c.title.length>80||!(/siapa\s*\?.{0,150}bila\s*\?.{0,20}apakah[^?]+\?.{0,20}mengapakah[^?]+\?.{0,20}bagaimanakah[^?]+\?/i.test(text)))return null;
+  const topic=/kebersihan kawasan sekolah/i.test(text)?"menjaga kebersihan kawasan sekolah":"mengamalkan perkara yang dibaca";
+  const guided=p.reviewInfo?.teachingPurpose==="remediation";
+  return {phases:[
+    {name:"Set induksi",minutes:4,coreTaskIds:[],teacher:"Paparkan tajuk “"+c.title+"” pada halaman "+book.page+". Minta murid meramal satu tindakan watak.",pupils:"Kongsi ramalan dengan pasangan dan nyatakan petunjuk daripada tajuk.",assessment:"Dengar alasan bagi ramalan murid."},
+    {name:"Bacaan berpasangan dan pemahaman",minutes:21,coreTaskIds:["task-1"],teacher:"Modelkan sebutan dan jeda pada ayat pertama “"+c.title+"”. "+(guided?"Bimbing bacaan gema mengikut frasa. ":"")+"Tunjukkan cara mencari bukti bagi soalan siapa.",pupils:"Baca bergilir dan semak intonasi rakan. Jawab lima soalan sendiri. Bandingkan bukti bagi siapa, bila dan apa. Bincangkan sebab bagi soalan keempat dan cadangkan cara "+topic+" bagi soalan kelima.",assessment:"Catat sebutan dan intonasi setiap pembaca. Semak jawapan 1–4 berpandukan teks dan kesesuaian cadangan bagi soalan 5."},
+    {name:"Penutup",minutes:5,coreTaskIds:[],teacher:"Minta murid membaca ayat yang menyokong jawapan keempat.",pupils:"Bacakan ayat bukti dan jelaskan sebab pilihan.",assessment:"Semak kaitan bukti dengan jawapan."}
+  ],suggestions:[],differentiation:{support:"Tandakan jeda dan gunakan kad siapa, bila dan apa sebelum menjawab kelima-lima soalan.",core:"Garis bukti dalam petikan dan lengkapkan lima jawapan secara kendiri.",challenge:"Jelaskan perbezaan antara bukti daripada teks dan cadangan sendiri bagi soalan kelima."},
+  pbd:{method:"Bacaan lisan dan respons bertulis",evidence:"Senarai semak sebutan dan intonasi serta skor lima jawapan individu.",criterion:c.criteria}};
+}
 export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>{}}){
   root.replaceChildren();
   const makeSelect=(options)=>{const n=el("select");for(const [v,l] of options)n.append(option(v,l));return n};
@@ -267,7 +286,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
       catch{const t=el("textarea",null,{readonly:"",rows:"8","aria-label":"Salin draf"});t.value=text;actions.append(t);t.focus();t.select();say("Pilih dan salin teks draf secara manual.")}
     };
     if(result.provider)draft.append(el("p","Dijana melalui "+result.provider.label+" · "+result.provider.model,{class:"muted"}));
-    draft.append(content,editor,el("p","Percubaan penjanaan hari ini: "+result.used+" / "+result.limit+". Suntingan manual tidak menggunakan kuota AI. Draf pilot sahaja; tidak disimpan atau dihantar ke Classroom.",{class:"notice"}));
+    draft.append(content,editor,el("p",result.local?"Draf berpandukan sumber tanpa AI. Salin draf sebelum keluar. Tiada simpanan atau penghantaran automatik.":"Percubaan penjanaan hari ini: "+result.used+" / "+result.limit+". Suntingan manual tidak menggunakan kuota AI. Draf pilot sahaja; tidak disimpan atau dihantar ke Classroom.",{class:"notice"}));
   };
   // Server is the authority. The timer only updates the UI; no automatic inference.
   function requestControls(out,purpose,consent,button,container){
@@ -360,12 +379,32 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
     for(const source of p.sources){const details=el("details");details.append(el("summary",source.kind==="textbook"?"Buku Teks m/s "+source.page:source.kind.toUpperCase()),el("p",source.excerpt));card.append(details)}
     const confirm=el("input",null,{type:"checkbox"}),label=el("label",null,{class:"check-label"}),go=el("button","Jana draf RPH",{type:"button",disabled:""});
     label.append(confirm,document.createTextNode("Saya telah menyemak semua petikan RPT, DSKP dan Buku Teks. Benarkan petikan kurikulum ini dihantar ke provider yang dipilih (mungkin menggunakan kuota)."));
+    const localEdits=readingScaffold(p,input);
+    const local=el("button","Bina draf tanpa AI",{type:"button",class:"secondary"});
+    if(localEdits){
+      card.append(el("p","Aktiviti bacaan berpasangan berdasarkan petikan dan lima soalan. Tiada penggunaan kuota AI.",{class:"muted"}),local);
+      local.onclick=async()=>{
+        if(busy||verified!==out)return;
+        setBusy(true);local.disabled=true;confirm.disabled=true;
+        progress.className="notice";progress.textContent="Menyemak semula sumber dan aktiviti bacaan…";elapsed.textContent="";
+        try{
+          const result=await call({action:"review",...input,fingerprint:out.fingerprint,edits:localEdits});
+          if(!active()||verified!==out)return;
+          if(result.reviewStatus!=="PASS_BOTH_GATES"||!result.draft)throw Error("GENERATION_RESPONSE_INVALID");
+          renderDraft({...result,local:true},input,out.fingerprint);
+          verified=null;controls.finish();local.textContent="Draf tanpa AI tersedia";
+          progress.textContent="Draf tanpa AI lulus kedua-dua semakan. Sila semak sebelum digunakan.";
+          say(progress.textContent);draft.scrollIntoView?.({block:"start",behavior:"smooth"});
+        }catch(e){if(active()){progress.className="notice error-text";progress.textContent=describe(e);say(progress.textContent)}}
+        finally{if(active()){setBusy(false);local.disabled=confirm.disabled=verified!==out;controls.update()}}
+      };
+    }
     const controls=requestControls(out,"draft",confirm,go,card);
     const progress=el("p","Status penjanaan: Sedia selepas pengesahan.",{class:"notice","role":"status","aria-live":"polite"}),elapsed=el("p","",{class:"muted"});
     card.append(label,go,progress,elapsed);
     go.onclick=async()=>{
       if(busy||go.disabled||!confirm.checked||verified!==out)return;
-      setBusy(true);go.disabled=true;confirm.disabled=true;go.textContent="Sedang menjana RPH…";
+      setBusy(true);local.disabled=true;go.disabled=true;confirm.disabled=true;go.textContent="Sedang menjana RPH…";
       say("Menjana satu draf melalui provider dipilih…");
       const started=Date.now();let ticker;
       const tick=()=>{if(!active())return;const sec=Math.floor((Date.now()-started)/1000);elapsed.textContent="Masa menunggu: "+sec+" saat"+(sec>=45?" · Respons mengambil masa lebih lama daripada biasa.":"");};
@@ -385,7 +424,7 @@ export function mountGeneration(root,{getAccessToken,isCurrent,refreshUsage=()=>
         if(["SOURCE_CHANGED","REVISION_CONFLICT","CURRICULUM_APPROVAL_REQUIRED","GENERATION_PROVIDER_NOT_SELECTED","GENERATION_PRECHECK_TIMEOUT"].includes(code)){verified=null;controls.finish()}
         else{go.textContent="Menyemak status AI…";await controls.refresh()}
       }}
-      finally{clearInterval(ticker);if(active()){elapsed.textContent="Tempoh permintaan: "+Math.floor((Date.now()-started)/1000)+" saat.";if(verified)go.textContent="Jana draf RPH";else if(go.textContent!=="Draf RPH tersedia")go.textContent="Semak sumber semula";setBusy(false);confirm.disabled=!verified;controls.update()}}
+      finally{clearInterval(ticker);if(active()){elapsed.textContent="Tempoh permintaan: "+Math.floor((Date.now()-started)/1000)+" saat.";if(verified)go.textContent="Jana draf RPH";else if(go.textContent!=="Draf RPH tersedia")go.textContent="Semak sumber semula";setBusy(false);local.disabled=confirm.disabled=!verified;controls.update()}}
     };
     preview.append(card);controls.update();
   }
