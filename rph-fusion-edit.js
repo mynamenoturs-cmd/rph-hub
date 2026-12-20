@@ -111,7 +111,7 @@
     bar=document.createElement('div');
     bar.id='fusionBar';
     bar.className='fusion-bar';
-    bar.innerHTML='<button type="button" id="fusionOpen" class="ghost">🧠 Sunting dengan Fusion</button>';
+    bar.innerHTML='<div class="fusion-next"><b>Langkah 3</b><span>RPH sudah dijana. Beri arahan kepada AI jika mahu kemaskan kandungan.</span></div><button type="button" id="fusionOpen" class="primary">🧠 Kemaskan dengan AI</button>';
     const preview=document.getElementById('rphPreview');
     if(preview&&preview.parentElement)preview.parentElement.insertBefore(bar,preview);
     return bar;
@@ -276,7 +276,8 @@
 
   const style=document.createElement('style');
   style.textContent=`
-  .fusion-bar{display:flex;gap:8px;margin:10px 0;justify-content:flex-end}
+  .fusion-bar{display:flex;gap:12px;margin:14px 0;justify-content:space-between;align-items:center;padding:12px 14px;background:#ecfdf5;border:1px solid #bbf7d0;border-radius:14px}
+  .fusion-next{display:flex;gap:9px;align-items:center;font-size:12px;color:#166534}.fusion-next b{white-space:nowrap}.fusion-next span{color:#35645a}
   .fusion-panel{position:fixed;inset:auto 12px 12px 12px;max-height:78vh;overflow:auto;background:#fff;color:#111;border:1px solid #c9d3e0;border-radius:14px;box-shadow:0 18px 48px rgba(9,20,38,.28);padding:14px;z-index:9999}
   .fusion-panel.hidden{display:none}
   .fusion-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
@@ -298,6 +299,7 @@
   .fusion-diff th,.fusion-diff td{border:1px solid #d6dee8;padding:6px;vertical-align:top;text-align:left}
   .fusion-diff th{background:#f1f5f9}
   .fusion-ok{color:#046c4e;font-size:12px}.fusion-bad{color:#a1121b;font-size:12px}
+  @media(max-width:560px){.fusion-bar{align-items:stretch;flex-direction:column}.fusion-bar button{width:100%}}
   @media(min-width:760px){.fusion-panel{left:50%;transform:translateX(-50%);width:720px}}`;
   document.head.appendChild(style);
 })();

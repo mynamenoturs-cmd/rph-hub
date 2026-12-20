@@ -253,7 +253,13 @@
     </section>
 
     <section id="rph" class="view">
-      <div class="section-head"><div><div class="eyebrow">SOURCE-FIRST RPH ENGINE</div><h2>RPH tepat, berasaskan halaman & tidak berulang</h2><p>RPH hanya dijana daripada Lesson Map yang telah disahkan. Aktiviti PdP, PAK-21 dan PdP Terbeza dibina daripada tugasan sebenar pada halaman Buku Teks. Buku Aktiviti hanya digunakan jika guru menguploadnya; ia bukan syarat RPH.</p></div></div>
+      <div class="section-head"><div><div class="eyebrow">RPH DENGAN AI</div><h2>Jana, kemaskan dan simpan RPH</h2><p>Aliran ringkas: sahkan sumber, jana draf berasaskan Buku Teks, minta AI mengemas kini ayat atau langkah, kemudian semak dan simpan.</p></div></div>
+      <ol class="rph-flow" aria-label="Langkah menjana RPH">
+        <li><b>1</b><span><strong>Sahkan sumber</strong><small>RPT · DSKP · Buku Teks</small></span></li>
+        <li><b>2</b><span><strong>Jana draf RPH</strong><small>Lesson Map yang disahkan</small></span></li>
+        <li><b>3</b><span><strong>Kemaskan dengan AI</strong><small>Arahan guru, kekalkan SK/SP</small></span></li>
+        <li><b>4</b><span><strong>Semak & simpan</strong><small>Guru kekal sebagai pelulus</small></span></li>
+      </ol>
       <div class="card filters rph-filter">
         <label>Tarikh<input id="rphDate" type="date"></label>
         <label>Sesi Jadual Guru<select id="rphSchedule"><option value="">Auto ikut tarikh guru</option></select><small class="field-note">Tarikh → jadual guru login → kelas/subjek/masa diisi automatik.</small></label>
@@ -268,7 +274,7 @@
         <label>Subjek<select id="rphSubject"></select></label>
         <label>Minggu RPT<input id="rphWeek" type="number" min="1" max="53" value="1"><small id="rphWeekHint" class="field-note">Minggu ditentukan daripada julat tarikh RPT, bukan ISO/calendar week.</small></label>
         <label>Lesson / Sesi<select id="rphLessonMap"><option value="">Auto ikut minggu</option></select></label>
-        <button id="generateRph" class="primary align-end">Generate Accurate RPH</button>
+        <button id="generateRph" class="primary align-end">2 · Jana Draf RPH</button>
       </div>
       <div id="rphSourceBadges" class="source-badges"></div>
       <div id="rphAccuracyGate" class="accuracy-gate card"></div>
