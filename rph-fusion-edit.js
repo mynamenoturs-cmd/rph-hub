@@ -254,29 +254,42 @@
     const visible=Boolean(preview&&!preview.classList.contains('hidden'));
     button.disabled=!visible;
     button.textContent=visible?'✨ Kemaskan dengan AI':'AI menunggu RPH dijana';
-    button.classList.toggle('hidden',!ready);
+    button.classList.remove('hidden');
   }
   function close(){ document.getElementById('fusionPanel')?.classList.add('hidden'); }
 
-  async function boot(){
-    // tunjuk butang hanya jika jambatan FUSION benar-benar bersambung
+  function wireReadyUi(){
+    if(!ready)return;
+    toolbar();
+    panel(); // ensure the hidden panel and its event handlers already exist
+    document.getElementById('fusionOpen')?.addEventListener('click',open);
+    document.getElementById('fusionQuickOpen')?.addEventListener('click',open);
+    setQuickButton();
+  }
+  async function probeReady(){
     try{
-      const r=await fetch('/api/fusion/health',{headers:{}});
+      const r=await fetch('/api/fusion/health',{cache:'no-store'});
       const j=await r.json().catch(()=>({}));
       ready=Boolean(r.ok&&j.ok);
-      if(!ready)console.log('[fusion] jambatan belum bersedia:',j?.error||r.status);
-    }catch(e){console.log('[fusion] jambatan tidak dapat dihubungi:',e.message)}
-
-    if(ready){
-      toolbar();
-      panel(); // ensure the hidden panel and its event handlers already exist
-      document.getElementById('fusionOpen')?.addEventListener('click',open);
-      document.getElementById('fusionQuickOpen')?.addEventListener('click',open);
+      if(ready)wireReadyUi();
+      else console.warn('[fusion] jambatan belum bersedia:',j?.error||r.status);
+    }catch(e){console.warn('[fusion] jambatan tidak dapat dihubungi:',e.message)}
+    return ready;
+  }
+  async function boot(){
+    // Health boleh lambat ketika Cloudflare cold start; jangan kunci UI berdasarkan satu cubaan.
+    await probeReady();
+    window.addEventListener('rph:generated',()=>{
+      if(!ready)return showError('AI Fusion belum tersambung. Cuba semula selepas beberapa saat.');
       setQuickButton();
-      window.addEventListener('rph:generated',()=>{
-        setQuickButton();
-        setTimeout(()=>run({automatic:true}),120);
-      });
+      setTimeout(()=>run({automatic:true}),120);
+    });
+    // Cuba semula supaya butang AI tidak kekal tersembunyi jika health gagal sementara.
+    if(!ready){
+      let attempts=0;
+      const retry=setInterval(async()=>{
+        if(await probeReady()||++attempts>=12)clearInterval(retry);
+      },5000);
     }
     // tunjuk bar hanya bila pratonton RPH wujud
     const preview=document.getElementById('rphPreview');
