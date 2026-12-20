@@ -5852,6 +5852,7 @@ async function generateRphContent(){
   }
   ensureRphClassroomBrowser();updateClassroomAssignmentActions();
   $('#editGeneratedRph')?.addEventListener('click',toggleGeneratedRphEdit);$('#generateRphReflection')?.addEventListener('click',generateReflectionText);$('#saveGeneratedRph')?.addEventListener('click',()=>saveGeneratedRphAndMaybeClassroom(state.currentGeneratedRph));$('#downloadRphWord')?.addEventListener('click',downloadGeneratedRph);$('#uploadRphDrive')?.addEventListener('click',uploadGeneratedRphToDrive);$('#sendRphClassroom')?.addEventListener('click',()=>sendGeneratedRphToClassroom());$('#printGeneratedRph')?.addEventListener('click',printGeneratedRph);
+  window.dispatchEvent(new CustomEvent('rph:generated'));
 }
 
 function generatedRphEditableElements(){

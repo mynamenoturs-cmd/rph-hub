@@ -55,7 +55,7 @@
     el.id='fusionPanel';
     el.className='fusion-panel hidden';
     el.innerHTML=`
-      <div class="fusion-head"><b>🧠 Sunting dengan Fusion</b><button type="button" id="fusionClose" class="icon-btn" title="Tutup">✕</button></div>
+      <div class="fusion-head"><b>✨ Kemaskan RPH dengan AI</b><button type="button" id="fusionClose" class="icon-btn" title="Tutup">✕</button></div>
       <label class="fusion-label">Arahan untuk RPH ini
         <textarea id="fusionInstruction" rows="3" placeholder="cth. Ringkaskan langkah PdP dan pastikan setiap langkah ada masanya. Kekalkan kod SK/SP."></textarea>
       </label>
@@ -136,9 +136,11 @@
     return batches;
   }
 
-  async function run(){
+  const DEFAULT_INSTRUCTION='Murnikan RPH ini dalam Bahasa Melayu Malaysia yang ringkas dan natural. Kekalkan SK, SP, tajuk, muka surat dan fakta sumber. Hadkan PdP kepada 4 atau 5 langkah berlabel masa; elakkan ayat berulang, penerangan berjela, kad atau istilah rekaan. Pastikan PAK-21 dinyatakan sekali dan PdP terbeza digabungkan terus dalam setiap aktiviti: Bimbingan, Aras teras dan Pengayaan mesti menggunakan aktiviti yang sama dengan bantuan/hasil berbeza. Jangan tambah bahagian baharu atau ubah susunan blok.';
+
+  async function run({automatic=false}={}){
     const host=document.getElementById('rphPreview');
-    const instruction=document.getElementById('fusionInstruction')?.value.trim()||'';
+    const instruction=document.getElementById('fusionInstruction')?.value.trim()||(automatic?DEFAULT_INSTRUCTION:'');
     const runButton=document.getElementById('fusionRun');
     const applyButton=document.getElementById('fusionApply');
     const result=document.getElementById('fusionResult');
@@ -188,9 +190,10 @@
       if(result)result.innerHTML=renderDiff(host,merged,nodes);
       applyButton.disabled=!merged.changed.length;
       setPhase(merged.changed.length
-        ? 'Selesai! '+merged.changed.length+' bahagian berubah. Semak dahulu, kemudian tekan Guna hasil.'
+        ? (automatic?'AI selesai memendekkan dan menyusun RPH.':'Selesai! '+merged.changed.length+' bahagian berubah. Semak dahulu, kemudian tekan Guna hasil.')
         : 'Selesai, tetapi tiada teks berubah. Cuba arahan yang lebih khusus.',
         {tone:merged.changed.length?'success':'info'});
+      if(automatic&&merged.changed.length)apply({automatic:true});
     }catch(e){
       const raw=e?.name==='TimeoutError'||e?.name==='AbortError'
         ? 'Permintaan Fusion mengambil masa terlalu lama. Cuba sunting bahagian lebih pendek.'
@@ -201,7 +204,7 @@
     }
   }
 
-  function apply(){
+  function apply({automatic=false}={}){
     if(!lastResult||!lastNodes)return;
     const host=document.getElementById('rphPreview');
     if(!host||lastNodes.some(el=>!host.contains(el))){
@@ -213,7 +216,7 @@
     // Approved library is immutable. An explicit teacher choice makes
     // an editable new draft from it, preserving the canonical library.
     if(ctx.approvedLibrary || host.hasAttribute('data-approved-rph')){
-      if(!window.confirm(
+      if(!automatic&&!window.confirm(
         'RPH asal ialah kandungan diluluskan dan dikunci. Cipta salinan DRAF baharu untuk menggunakan suntingan Fusion? RPH asal tidak berubah.'
       ))return;
       if(typeof generatedRphEditableSnapshot==='function'){
@@ -250,6 +253,7 @@
     if(!button)return;
     const visible=Boolean(preview&&!preview.classList.contains('hidden'));
     button.disabled=!visible;
+    button.textContent=visible?'✨ Kemaskan dengan AI':'AI menunggu RPH dijana';
     button.classList.toggle('hidden',!ready);
   }
   function close(){ document.getElementById('fusionPanel')?.classList.add('hidden'); }
@@ -269,6 +273,10 @@
       document.getElementById('fusionOpen')?.addEventListener('click',open);
       document.getElementById('fusionQuickOpen')?.addEventListener('click',open);
       setQuickButton();
+      window.addEventListener('rph:generated',()=>{
+        setQuickButton();
+        setTimeout(()=>run({automatic:true}),120);
+      });
     }
     // tunjuk bar hanya bila pratonton RPH wujud
     const preview=document.getElementById('rphPreview');
