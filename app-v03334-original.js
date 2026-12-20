@@ -5588,7 +5588,10 @@ async function generateRphContent(){
   $('#rphEmpty').textContent='Membaca aktiviti sebenar pada halaman Buku Teks dan membina PdP source-first...';$('#rphEmpty').classList.remove('hidden');$('#rphPreview').classList.add('hidden');
   const approvedEngine=window.RphApprovedLibrary;
   let approvedContext=null;
-  if(approvedEngine){
+  // AI mode deliberately bypasses the approved library. The library remains available
+  // for historical/export reads, but a new Generate action must send fresh source-grounded
+  // blocks through the AI path instead of replaying an accepted lesson.
+  if(false&&approvedEngine){
     const approvedOptions=approvedEngine.runtimeOptions({subjectKey:rphSubjectKey(subjectId),classId,className:cls.name,teacherName:state.profile?.full_name||state.user?.email||'',date,lessonTime});
     try{
       approvedContext=approvedEngine.currentSelection(map,approvedOptions);

@@ -136,7 +136,7 @@
     return batches;
   }
 
-  const DEFAULT_INSTRUCTION='Murnikan RPH ini dalam Bahasa Melayu Malaysia yang ringkas dan natural. Kekalkan SK, SP, tajuk, muka surat dan fakta sumber. Hadkan PdP kepada 4 atau 5 langkah berlabel masa; elakkan ayat berulang, penerangan berjela, kad atau istilah rekaan. Pastikan PAK-21 dinyatakan sekali dan PdP terbeza digabungkan terus dalam setiap aktiviti: Bimbingan, Aras teras dan Pengayaan mesti menggunakan aktiviti yang sama dengan bantuan/hasil berbeza. Jangan tambah bahagian baharu atau ubah susunan blok.';
+  const DEFAULT_INSTRUCTION='Jana semula kandungan RPH ini sebagai RPH baharu berdasarkan sumber dan maklumat sesi yang sedang dipaparkan. Jangan salin atau ulang ayat library/draf lama. Gunakan Bahasa Melayu Malaysia yang ringkas dan natural. Kekalkan SK, SP, tajuk, muka surat dan fakta sumber. Hadkan PdP kepada 4 atau 5 langkah berlabel masa; elakkan ayat berulang, penerangan berjela, kad atau istilah rekaan. Nyatakan PAK-21 sekali. Gabungkan PdP terbeza terus dalam setiap aktiviti yang sama: Bimbingan, Aras teras dan Pengayaan mesti mempunyai bantuan, arahan atau hasil murid yang berbeza. Jangan tambah bahagian baharu atau ubah susunan blok.';
 
   async function run({automatic=false}={}){
     const host=document.getElementById('rphPreview');
