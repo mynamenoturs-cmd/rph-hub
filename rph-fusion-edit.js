@@ -117,7 +117,7 @@
     return bar;
   }
 
-  let lastResult=null,lastNodes=null,ready=false;
+  let lastResult=null,lastNodes=null,ready=false,aiAutoStarted=false,generatedPending=false;
 
   function splitBatches(blocks){
     const batches=[];
@@ -280,15 +280,22 @@
     // Health boleh lambat ketika Cloudflare cold start; jangan kunci UI berdasarkan satu cubaan.
     await probeReady();
     window.addEventListener('rph:generated',()=>{
-      if(!ready)return showError('AI Fusion belum tersambung. Cuba semula selepas beberapa saat.');
+      aiAutoStarted=false;
+      generatedPending=true;
       setQuickButton();
-      setTimeout(()=>run({automatic:true}),120);
+      if(ready)startAutomaticAi();
     });
+    function startAutomaticAi(){
+      if(!generatedPending||aiAutoStarted)return;
+      aiAutoStarted=true; generatedPending=false;
+      setTimeout(()=>run({automatic:true}),120);
+    }
     // Cuba semula supaya butang AI tidak kekal tersembunyi jika health gagal sementara.
     if(!ready){
       let attempts=0;
       const retry=setInterval(async()=>{
-        if(await probeReady()||++attempts>=12)clearInterval(retry);
+        if(await probeReady())startAutomaticAi();
+        if(ready||++attempts>=12)clearInterval(retry);
       },5000);
     }
     // tunjuk bar hanya bila pratonton RPH wujud
