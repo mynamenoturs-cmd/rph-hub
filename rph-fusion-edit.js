@@ -117,7 +117,7 @@
     return bar;
   }
 
-  let lastResult=null,lastNodes=null;
+  let lastResult=null,lastNodes=null,ready=false;
 
   function splitBatches(blocks){
     const batches=[];
@@ -244,11 +244,18 @@
     const p=panel(); p.classList.remove('hidden');
     document.getElementById('fusionInstruction').focus();
   }
+  function setQuickButton(){
+    const button=document.getElementById('fusionQuickOpen');
+    const preview=document.getElementById('rphPreview');
+    if(!button)return;
+    const visible=Boolean(preview&&!preview.classList.contains('hidden'));
+    button.disabled=!visible;
+    button.classList.toggle('hidden',!ready);
+  }
   function close(){ document.getElementById('fusionPanel')?.classList.add('hidden'); }
 
   async function boot(){
     // tunjuk butang hanya jika jambatan FUSION benar-benar bersambung
-    let ready=false;
     try{
       const r=await fetch('/api/fusion/health',{headers:{}});
       const j=await r.json().catch(()=>({}));
@@ -260,6 +267,8 @@
       toolbar();
       panel(); // ensure the hidden panel and its event handlers already exist
       document.getElementById('fusionOpen')?.addEventListener('click',open);
+      document.getElementById('fusionQuickOpen')?.addEventListener('click',open);
+      setQuickButton();
     }
     // tunjuk bar hanya bila pratonton RPH wujud
     const preview=document.getElementById('rphPreview');
@@ -268,6 +277,7 @@
         const bar=document.getElementById('fusionBar');
         if(!bar)return;
         bar.style.display=preview.classList.contains('hidden')?'none':'flex';
+        setQuickButton();
       }).observe(preview,{attributes:true,attributeFilter:['class']});
     }
   }
