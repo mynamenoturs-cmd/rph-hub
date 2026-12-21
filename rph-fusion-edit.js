@@ -279,7 +279,7 @@
   async function boot(){
     // Health boleh lambat ketika Cloudflare cold start; jangan kunci UI berdasarkan satu cubaan.
     await probeReady();
-    window.addEventListener('rph:generated',()=>{
+    window.addEventListener?.('rph:generated',()=>{
       aiAutoStarted=false;
       generatedPending=true;
       setQuickButton();
