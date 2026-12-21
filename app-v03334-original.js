@@ -3324,6 +3324,13 @@ async function listClassroomTopics(token,courseId){
   do{const params=new URLSearchParams({pageSize:'100'});if(pageToken)params.set('pageToken',pageToken);const data=await googleJson(`https://classroom.googleapis.com/v1/courses/${encodeURIComponent(courseId)}/topics?${params}`,token,{method:'GET'});topics.push(...(data.topic||[]));pageToken=data.nextPageToken||''}while(pageToken);
   return topics.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ms'));
 }
+function classroomCourseOptions(courses){
+  return '<option value="">Pilih Google Classroom</option>'+courses.map(course=>{
+    const role=course.canPublish?'Teacher':'peserta sahaja';
+    const label=[course.name,course.section,role].filter(Boolean).map(escapeHtml).join(' — ');
+    return `<option value="${escapeHtml(course.id)}">${label}</option>`;
+  }).join('');
+}
 function setClassroomStatus(message='',kind=''){const el=$('#rphClassroomStatus');if(!el)return;el.textContent=message;el.dataset.kind=kind}
 async function refreshClassroomTopics(){
   const courseId=$('#rphClassroomCourse')?.value,topic=$('#rphClassroomTopic');if(!topic)return;topic.innerHTML='<option value="">Tiada topik dipilih</option>';if(!courseId)return;
@@ -3331,7 +3338,7 @@ async function refreshClassroomTopics(){
 }
 async function connectGoogleClassroom(){
   const btn=$('#loadClassrooms');if(btn)btn.disabled=true;setClassroomStatus('Menyambung ke Google Classroom…');
-  try{const token=await requestDriveToken(driveAccountMode()),[accessible,taught]=await Promise.all([listAccessibleClassrooms(token),listTeacherClassrooms(token)]),teacherIds=new Set(taught.map(x=>x.id));CLASSROOM_COURSES=accessible.map(x=>({...x,canPublish:teacherIds.has(x.id)}));ensureStudentAddWorkUi();const select=$('#rphClassroomCourse');if(!select)return;select.innerHTML='<option value="">Pilih Google Classroom</option>'+CLASSROOM_COURSES.map(x=>`<option value="${escapeHtml(x.id)}"${x.canPublish?'':' disabled'}>${escapeHtml(x.name)}${x.section?` — ${escapeHtml(x.section)}`:''}${x.canPublish?' — Teacher':' — peserta sahaja'}</option>`).join('');if(CLASSROOM_COURSES.length===1&&CLASSROOM_COURSES[0].canPublish){select.value=CLASSROOM_COURSES[0].id;await refreshClassroomTarget()}const participantCount=Math.max(0,CLASSROOM_COURSES.length-taught.length);setClassroomStatus(CLASSROOM_COURSES.length?`${CLASSROOM_COURSES.length} Classroom aktif ditemui • ${taught.length} boleh menerima RPH${participantCount?` • ${participantCount} peserta sahaja`:''}.`:'Tiada Classroom aktif ditemui.','ok')}catch(error){const admin=/access_denied|admin_policy_enforced|unauthorized_client/i.test(String(error.message));setClassroomStatus((admin?'Pentadbir DELIMa perlu meluluskan Google Classroom API. ':'')+error.message,'bad');toast('Google Classroom gagal disambungkan: '+error.message,8000)}finally{if(btn)btn.disabled=false}
+  try{const token=await requestDriveToken(driveAccountMode()),[accessible,taught]=await Promise.all([listAccessibleClassrooms(token),listTeacherClassrooms(token)]),teacherIds=new Set(taught.map(x=>x.id));CLASSROOM_COURSES=accessible.map(x=>({...x,canPublish:teacherIds.has(x.id)}));ensureStudentAddWorkUi();const select=$('#rphClassroomCourse');if(!select)return;select.innerHTML=classroomCourseOptions(CLASSROOM_COURSES);if(CLASSROOM_COURSES.length===1){select.value=CLASSROOM_COURSES[0].id;await refreshClassroomTarget()}const participantCount=Math.max(0,CLASSROOM_COURSES.length-taught.length);setClassroomStatus(CLASSROOM_COURSES.length?`${CLASSROOM_COURSES.length} Classroom aktif ditemui • ${taught.length} boleh menerima Material draf${participantCount?` • ${participantCount} peserta sahaja`:''}.`:'Tiada Classroom aktif ditemui.','ok')}catch(error){const admin=/access_denied|admin_policy_enforced|unauthorized_client/i.test(String(error.message));setClassroomStatus((admin?'Pentadbir DELIMa perlu meluluskan Google Classroom API. ':'')+error.message,'bad');toast('Google Classroom gagal disambungkan: '+error.message,8000)}finally{if(btn)btn.disabled=false}
 }
 function classroomMaterialPayload(ctx,file,topicId=''){
   const view=generatedRphExportContext(ctx),cls=getClass(view.classId),sub=getSubject(view.subjectId),title=`RPH ${sub?.name||'Subjek'} — ${cls?.name||'Kelas'} — ${view.date}`;
