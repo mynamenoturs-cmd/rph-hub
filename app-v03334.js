@@ -113,3 +113,5 @@ document.write('<script src="rph-bm1-week28-source-plans.js?v=20261009i"><\/scri
 document.write('<script src="rph-bm2-week29-card-parity.js?v=20261010b"><\/script>');
 document.write('<script src="rph-fusion-edit.js?v=fusion-ai-fresh-20261221a"><\/script>');
 document.write('<script src="rph-quick-flow.js?v=quick-rph-flow-20261022a"><\/script>');
+// Pilot-only provider manager: remains locked until the authenticated backend is configured.
+document.write('<script src="rph-ai-provider-portal-pilot.js?v=20261218a"><\/script>');
