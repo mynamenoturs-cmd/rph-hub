@@ -25,11 +25,19 @@ class FakeElement {
     };
     if(id)registry.set(id,this);
   }
+  set id(value){
+    if(this._id)registry.delete(this._id);
+    this._id=value;
+    if(value)registry.set(value,this);
+  }
+  get id(){return this._id;}
+  set className(value){this.classSet=new Set(String(value).split(/\s+/).filter(Boolean));}
   set innerHTML(value){
     this.html=String(value);
     for(const match of this.html.matchAll(/\bid="([^"]+)"/g)){
       if(registry.has(match[1]))continue;
       const child=new FakeElement(match[1]);
+      child.textContent=this.html.slice(match.index+match[0].length).match(/^[^>]*>([^<]*)/)?.[1]||'';
       this.children.push(child);
     }
   }
@@ -93,7 +101,7 @@ const context={
 };
 vm.runInNewContext(source,context,{filename:'rph-fusion-edit.js'});
 // boot() awaits health: allow the microtask and toolbar/panel initialization.
-for(let i=0;i<8;i++)await Promise.resolve();
+await new Promise(resolve=>setImmediate(resolve));
 const open=registry.get('fusionOpen');
 const run=registry.get('fusionRun');
 const apply=registry.get('fusionApply');
