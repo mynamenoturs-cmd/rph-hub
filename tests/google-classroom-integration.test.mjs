@@ -21,7 +21,13 @@ assert.ok(source.includes("teacherId:'me'"), 'A separate teacher-course query is
 assert.ok(source.includes("courseStates:'ACTIVE'"), 'Only active Classroom courses should be listed');
 assert.ok(source.includes('async function listAccessibleClassrooms'), 'All active courses visible to the account must be listed');
 assert.ok(source.includes("canPublish:teacherIds.has(x.id)"), 'Teacher courses must be distinguished from participant-only courses');
-assert.ok(source.includes("x.canPublish?'':' disabled'"), 'Participant-only courses must be visible but not selectable');
+const pickerSource = source.slice(source.indexOf('function classroomCourseOptions('), source.indexOf('function setClassroomStatus('));
+const makeOptions = new Function('escapeHtml', pickerSource + ';return classroomCourseOptions;')(value => String(value).replaceAll('<', '&lt;'));
+const markup = makeOptions([{id:'admin-erph', name:'eRPH <SKPT>', section:'2027', canPublish:false}, {id:'own', name:'Kelas sendiri', canPublish:true}]);
+assert.ok(markup.includes('<option value="admin-erph">eRPH &lt;SKPT> — 2027 — peserta sahaja</option>'), 'Participant course must be selectable to open assignments');
+assert.ok(!markup.includes('disabled'), 'Both teacher and participant courses must be selectable');
+assert.ok(source.includes('auto.disabled=!isTeacher'), 'Participants must not be able to auto-create a teacher draft');
+assert.ok(source.includes('add.hidden=true'), 'Do not expose unsupported auto-attachment for ordinary assignments');
 assert.ok(source.includes('peserta sahaja'), 'Participant-only courses must be labelled clearly');
 assert.ok(source.includes("if(!course?.canPublish)"), 'Publishing must be blocked for courses where the user is not a teacher');
 assert.ok(source.includes('/courseWorkMaterials'), 'Material creation endpoint is missing');

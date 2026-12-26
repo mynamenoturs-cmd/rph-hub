@@ -1,0 +1,107 @@
+name: AI Pilot Cloudflare Preview
+on:
+  push:
+    branches: [test/ai-erph-workflow-pilot]
+    paths:
+      - '.github/workflows/ai-pilot-cloudflare-preview.yml'
+      - 'scripts/build-ai-preview.mjs'
+      - 'scripts/ai-workers-smoke.mjs'
+      - 'experimental/ai-generation-panel.html'
+      - 'experimental/ai-control-panel.html'
+      - 'experimental/ai-provider-manager-client.mjs'
+      - 'experimental/ai-provider-endpoint.mjs'
+      - 'experimental/ai-generation-center.mjs'
+      - 'experimental/ai-generation-demo.mjs'
+      - 'experimental/ai-source-grounded.mjs'
+      - 'experimental/ai-weekly-rph.mjs'
+      - 'experimental/ai-weekly-docx.mjs'
+      - 'experimental/ai-control-center.mjs'
+      - 'experimental/ai-workers-model.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: rph-ai-isolated-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/test/ai-erph-workflow-pilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify and stage only synthetic offline assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in ai-source-grounded ai-weekly-rph ai-control-center ai-generation-center ai-weekly-docx; do
+            node "tests/$suite.test.mjs"
+          done
+          rm -rf dist-rph-ai-preview
+          node scripts/build-ai-preview.mjs
+          expected='ai-control-center.mjs ai-control-panel.html ai-generation-center.mjs ai-generation-demo.mjs ai-generation-panel.html ai-provider-endpoint.mjs ai-provider-manager-client.mjs ai-source-grounded.mjs ai-weekly-docx.mjs ai-weekly-rph.mjs index.html'
+          actual="$(find dist-rph-ai-preview -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | sort | paste -sd ' ' -)"
+          [[ "$actual" == "$expected" ]] || { echo 'Unexpected preview assets'; exit 1; }
+          [[ "$(find dist-rph-ai-preview -mindepth 1 | wc -l)" -eq 11 ]]
+          mkdir -p "$RUNNER_TEMP/rph-ai-isolated/site" "$RUNNER_TEMP/rph-ai-isolated/tools"
+          cp dist-rph-ai-preview/* "$RUNNER_TEMP/rph-ai-isolated/site/"
+          printf '/*\n  X-Robots-Tag: noindex, nofollow\n  X-Content-Type-Options: nosniff\n  Cache-Control: no-store\n' > "$RUNNER_TEMP/rph-ai-isolated/site/_headers"
+          npm install --prefix "$RUNNER_TEMP/rph-ai-isolated/tools" --no-save --no-audit --no-fund wrangler@4
+      - name: Guard project and deploy isolated preview only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PAGES_PROJECT: ${{ secrets.CF_PAGES_PROJECT }}
+          WRANGLER_SEND_METRICS: 'false'
+          CI: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          preview_branch='ai-erph-workflow-pilot-preview'
+          [[ "$GITHUB_REF" == 'refs/heads/test/ai-erph-workflow-pilot' ]]
+          [[ -n "$CLOUDFLARE_API_TOKEN" && "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ && "$CF_PAGES_PROJECT" =~ ^[a-z0-9-]+$ ]] || { echo 'Preview blocked: Pages credentials missing or invalid.'; exit 1; }
+          url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$CF_PAGES_PROJECT"
+          project="$(curl --silent --show-error --fail --max-time 30 --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$url")"
+          jq -e --arg project "$CF_PAGES_PROJECT" '.success == true and .result.name == $project and .result.production_branch == "main"' <<< "$project" >/dev/null || { echo 'Preview blocked: cannot establish main as production branch.'; exit 1; }
+          canonical="$(jq -r '.result.canonical_deployment.id // empty' <<< "$project")"
+          [[ -n "$canonical" ]] || { echo 'Preview blocked: cannot establish production deployment ID.'; exit 1; }
+          echo 'Production guard passed; deploying static synthetic assets only.'
+          cd "$RUNNER_TEMP/rph-ai-isolated"
+          ./tools/node_modules/.bin/wrangler pages deploy ./site --project-name="$CF_PAGES_PROJECT" --branch="$preview_branch" --commit-hash="$GITHUB_SHA"
+          after="$(curl --silent --show-error --fail --max-time 30 --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$url")"
+          jq -e --arg canonical "$canonical" '.success == true and .result.production_branch == "main" and .result.canonical_deployment.id == $canonical' <<< "$after" >/dev/null || { echo 'Production status changed concurrently; stop and investigate.'; exit 1; }
+          deployment="$(curl --silent --show-error --fail --max-time 30 --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$url/deployments?env=preview")"
+          jq -e --arg branch "$preview_branch" --arg sha "$GITHUB_SHA" '.success == true and any(.result[]; .environment == "preview" and .deployment_trigger.metadata.branch == $branch and .deployment_trigger.metadata.commit_hash == $sha)' <<< "$deployment" >/dev/null || { echo 'Preview deployment not yet verified.'; exit 1; }
+          echo 'Verified preview deployment; canonical production deployment unchanged.'
+          echo 'Cloudflare synthetic preview verified. Production unchanged.' >> "$GITHUB_STEP_SUMMARY"
+  inference:
+    if: >-
+      github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
+      github.run_attempt == 1 &&
+      startsWith(github.event.head_commit.message, 'test(pilot): run workers AI once')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify provider and pedagogy before inference
+        run: |
+          node tests/ai-workers-model.test.mjs
+          node tests/ai-source-grounded.test.mjs
+      - name: Install isolated Agents SDK for real teaching skills
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0
+      - name: One explicitly enabled synthetic Workers AI call
+        env:
+          RPH_AI_SMOKE: '1'
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_AI_TOKEN: ${{ secrets.CLOUDFLARE_AI_TOKEN }}
+        run: node scripts/ai-workers-smoke.mjs
+

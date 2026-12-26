@@ -1,0 +1,40 @@
+name: AI Pilot Custom Provider Smoke (explicit only)
+on:
+  push:
+    branches: [test/ai-erph-workflow-pilot]
+    paths:
+      - '.github/workflows/ai-pilot-provider-smoke.yml'
+      - 'experimental/ai-provider-smoke-request.json'
+permissions:
+  contents: read
+concurrency:
+  group: ai-pilot-custom-provider-smoke
+  cancel-in-progress: false
+jobs:
+  test-provider:
+    if: >-
+      github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
+      github.run_attempt == 1 &&
+      startsWith(github.event.head_commit.message, 'test(pilot): run custom provider once')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify provider and both gates without network
+        run: |
+          node tests/ai-provider-config.test.mjs
+          node tests/ai-source-grounded.test.mjs
+      - name: Install isolated Agents SDK
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0
+      - name: One configured custom provider call using synthetic scope
+        env:
+          RPH_CUSTOM_AI_SMOKE: '1'
+          RPH_CUSTOM_AI_ENDPOINT: ${{ vars.RPH_CUSTOM_AI_ENDPOINT || secrets.RPH_CUSTOM_AI_ENDPOINT }}
+          RPH_CUSTOM_AI_MODEL: ${{ vars.RPH_CUSTOM_AI_MODEL || secrets.RPH_CUSTOM_AI_MODEL }}
+          RPH_CUSTOM_AI_API_KEY: ${{ secrets.RPH_CUSTOM_AI_API_KEY }}
+        run: node scripts/ai-custom-smoke.mjs

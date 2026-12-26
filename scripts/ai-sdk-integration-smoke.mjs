@@ -1,0 +1,31 @@
+// Real SDK catalog + deterministic synthetic inference + reviewed Word bytes.
+import assert from "node:assert/strict";
+import {writeFile,mkdir} from "node:fs/promises";
+import {loadEducationCatalog} from "../experimental/cloudflare-education-catalog.mjs";
+import {createEducationAgent} from "../experimental/rph-education-agent.mjs";
+import {createGroundedEngine} from "../experimental/ai-source-grounded.mjs";
+import {createWeeklyGenerator} from "../experimental/ai-weekly-rph.mjs";
+import {createGenerationCenter} from "../experimental/ai-generation-center.mjs";
+import {createGenerationDemo} from "../experimental/ai-generation-demo.mjs";
+import {buildWeeklyDocx} from "../experimental/ai-weekly-docx.mjs";
+const demo=createGenerationDemo();
+const catalog=await loadEducationCatalog();
+assert.equal(catalog.diagnostics.length,0);
+let calls=0;
+const model=createEducationAgent({loadCatalog:async()=>catalog,primary:"synthetic",providers:{synthetic:async request=>{
+  assert.match(request.instruction,/pak21/);
+  assert.match(request.instruction,/differentiated-learning/);
+  assert.equal(request.context.referencePolicy,"SOURCE_ONLY");
+  calls++;return demo.model(request);
+}}});
+const grounded=createGroundedEngine(),weekly=createWeeklyGenerator({grounded,resolveScope:demo.resolveScope,model});
+const center=createGenerationCenter({...demo,grounded,weekly});
+await center.plan({academicYear:demo.academicYear,week:demo.week});
+let state=await center.generate();
+assert.equal(calls,4);assert.equal(state.counts.review,4);assert.equal(state.counts.skipped,1);
+for(const r of state.sessions.filter(x=>x.draft))state=await center.approve(r.id,r.revision,state.runRevision,{curriculum:true,pedagogy:true,timing:true});
+const bundle=await center.prepareWeekly();
+const doc=buildWeeklyDocx(bundle);
+await mkdir("preview-test-output",{recursive:true});await writeFile("preview-test-output/"+doc.filename,doc.bytes);
+assert.equal(bundle.lessons.length,4);assert.equal(bundle.canSubmit,false);
+console.log("PASS: actual SDK catalog -> synthetic inference -> teacher review -> Word");

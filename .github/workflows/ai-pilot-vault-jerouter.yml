@@ -1,0 +1,229 @@
+name: AI Pilot Vault guarded maintenance
+on:
+  push:
+    branches: [test/ai-erph-workflow-pilot]
+permissions:
+  contents: read
+jobs:
+  approve:
+    if: >-
+      github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
+      github.run_attempt == 1 &&
+      (startsWith(github.event.head_commit.message, 'test(pilot): approve exact JeRouter endpoint') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): repair pilot session') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): explain provider test failures') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): connect verified generation') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): smart matching and editor') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): explain source readiness') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): curriculum review center') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): verify curriculum deployment') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): quota manager') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): smart lesson mapping') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): smart ai request manager') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): generation response visibility') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): provider compatibility diagnostics') ||
+      startsWith(github.event.head_commit.message, 'test(pilot): approve exact Xyrus Router endpoint') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): show provider test progress') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): split provider test quotas') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): validate provider JSON responses') ||
+      startsWith(github.event.head_commit.message, 'fix(pilot): compact provider draft transport') ||
+      startsWith(github.event.head_commit.message, 'feat(pilot): verified reading draft without AI'))
+    concurrency:
+      group: rph-ai-vault-pilot-bootstrap
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Security checks and authenticated pilot asset build
+        run: |
+          set -euo pipefail
+          node --test tests/ai-provider-vault.test.mjs tests/ai-pilot-generation.test.mjs tests/ai-pilot-generation-ui.test.mjs
+          node tests/ai-provider-config.test.mjs
+          node tests/ai-source-grounded.test.mjs
+          python - <<'PY'
+          import tomllib
+          for name in ("wrangler.toml","wrangler.portal.toml"):
+              with open("experimental/provider-vault/"+name,"rb") as f: c=tomllib.load(f)
+              assert c["name"]=="rph-hub-ai-provider-vault-pilot"
+              assert c["preview_urls"] is False and c["vars"]["RPH_PROVIDER_VAULT_ENABLED"]=="0"
+              assert c["observability"]["enabled"] is False
+              assert not any(k in c for k in ("routes","route","env","services"))
+              assert c["migrations"]==[{"tag":"v1","new_sqlite_classes":["RphProviderVault"]}]
+          assert c["workers_dev"] is True and c["assets"]=={"directory":"./dist","binding":"ASSETS","run_worker_first":True}
+          PY
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0 wrangler@4 @supabase/supabase-js@2.120.1 esbuild@0.28.2
+          # Exercise the real Agents SDK plus vault inference path in a LOCAL Worker runtime.
+          # Fake provider response only: no network to AI services or real credentials.
+          npx --no-install wrangler dev --local --config scripts/wrangler.provider-vault-probe.toml --ip 127.0.0.1 --port 8799 > "$RUNNER_TEMP/provider-probe.log" 2>&1 &
+          probe=$!
+          trap 'kill "$probe" 2>/dev/null || true' EXIT
+          curl --silent --show-error --retry 12 --retry-connrefused --retry-delay 1 --max-time 10 -o "$RUNNER_TEMP/provider-probe.json" http://127.0.0.1:8799/
+          jq -e '.ok==true and .calls==1 and .gate=="PASS_BOTH_GATES"' "$RUNNER_TEMP/provider-probe.json" || { cat "$RUNNER_TEMP/provider-probe.json"; exit 1; }
+          kill "$probe" 2>/dev/null || true
+          trap - EXIT
+          node scripts/build-provider-vault-portal.mjs
+          [[ "$(find experimental/provider-vault/dist -type f -printf '%f\n' | sort | paste -sd ' ' -)" == 'index.html pilot.css pilot.js' ]]
+          npx --no-install wrangler deploy --dry-run --config experimental/provider-vault/wrangler.portal.toml --outdir "$RUNNER_TEMP/rph-vault-admin-bundle"
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Maintain the isolated pilot and retain all existing keys and endpoints
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+          CI: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == 'refs/heads/test/ai-erph-workflow-pilot' ]]
+          [[ -n "$CLOUDFLARE_API_TOKEN" && "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]]
+          worker=rph-hub-ai-provider-vault-pilot
+          origin=https://rph-hub-ai-provider-vault-pilot.mynamenoturs.workers.dev
+          approved=https://je.jerouter.web.id/v1/chat/completions,https://ai.xyrusrouter.my.id/v1/chat/completions
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
+          script="$api/scripts/$worker"
+          tmp="$(mktemp -d)"; chmod 700 "$tmp"
+          trap 'rm -rf "$tmp"' EXIT
+          get(){ curl --silent --show-error --max-time 35 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -o "$2" -w '%{http_code}' "$1"; }
+          read_settings(){
+            [[ "$(get "$script/settings" "$1")" == 200 ]]
+            jq -e --arg origin "$origin" '.success == true and any(.result.bindings[]?;.name=="RPH_PROVIDER_VAULT_ENABLED" and .type=="plain_text" and .text=="1") and any(.result.bindings[]?;.name=="RPH_PROVIDER_PORTAL_ORIGIN" and .type=="plain_text" and .text==$origin) and any(.result.bindings[]?;.name=="RPH_PROVIDER_VAULT" and .type=="durable_object_namespace" and .class_name=="RphProviderVault")' "$1" >/dev/null
+          }
+          verify_secret_names(){
+            for key in RPH_VAULT_ADMIN_EMAILS SUPABASE_URL SUPABASE_ANON_KEY RPH_PROVIDER_VAULT_MASTER_KEY; do
+              [[ "$(get "$script/secrets/$key" "$tmp/binding.json")" == 200 ]]
+              jq -e --arg name "$key" '.success == true and .result.name==$name and .result.type=="secret_text"' "$tmp/binding.json" >/dev/null
+            done
+          }
+          verify_subdomain(){
+            [[ "$(get "$script/subdomain" "$tmp/subdomain.json")" == 200 ]]
+            jq -e '.success == true and .result.enabled==true and .result.previews_enabled==false' "$tmp/subdomain.json" >/dev/null
+            [[ "$(get "$api/subdomain" "$tmp/account-subdomain.json")" == 200 ]]
+            [[ "https://$worker.$(jq -er '.result.subdomain | select(test("^[a-z0-9-]+$"))' "$tmp/account-subdomain.json").workers.dev" == "$origin" ]]
+          }
+          echo "Checking existing pilot configuration"
+          read_settings "$tmp/before.json"
+          echo "Checking existing secret names"
+          verify_secret_names
+          echo "Checking isolated subdomain"
+          verify_subdomain
+          # Refuse to overwrite an unknown binding type or any noncanonical existing endpoint.
+          prior="$(jq -er '[.result.bindings[]?|select(.name=="RPH_PROVIDER_APPROVED_ENDPOINTS")] | if length==0 then "" elif length==1 and .[0].type=="plain_text" then .[0].text else error("Unknown endpoint binding type") end' "$tmp/before.json")"
+          combined="$(PRIOR="$prior" APPROVED="$approved" node --input-type=module - <<'JS'
+          import {normalizeCustomEndpoint} from "./experimental/ai-provider-endpoint.mjs";
+          const endpoints=[...String(process.env.PRIOR).split(",").map(x=>x.trim()).filter(Boolean),...String(process.env.APPROVED).split(",")];
+          if(!endpoints.every(x=>normalizeCustomEndpoint(x)===x))throw Error("Invalid approved endpoint");
+          console.log([...new Set(endpoints)].join(","));
+          JS
+          )"
+          maintenance="$(git log -1 --format=%s)"
+          if [[ "$maintenance" == "fix(pilot): verify curriculum deployment"* ]]; then
+            [[ "$prior" == "$combined" ]] || { echo "Expected endpoint missing from pilot; refusing verification-only change"; exit 1; }
+            echo "Verification only: no deployment or configuration changes"
+          fi
+          # Deploy guarded pilot maintenance only. Do not rotate secrets,
+          # upload new credentials, change routes, or touch Pages. Retain existing variables.
+          if [[ "$prior" != "$combined" || "$(git log -1 --format=%s)" == "fix(pilot): repair pilot session"* || "$(git log -1 --format=%s)" == "fix(pilot): explain provider test failures"* || "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* || "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* || "$maintenance" == "feat(pilot): verified reading draft without AI"* ]]; then
+            npx --no-install wrangler deploy --config experimental/provider-vault/wrangler.portal.toml --keep-vars --var "RPH_PROVIDER_VAULT_ENABLED:1" --var "RPH_PROVIDER_PORTAL_ORIGIN:$origin" --var "RPH_PROVIDER_APPROVED_ENDPOINTS:$combined"
+          fi
+          echo "Checking post-maintenance configuration"
+          read_settings "$tmp/after.json"
+          verify_secret_names
+          verify_subdomain
+          jq -e --arg combined "$combined" 'any(.result.bindings[]?;.name=="RPH_PROVIDER_APPROVED_ENDPOINTS" and .type=="plain_text" and .text==$combined)' "$tmp/after.json" >/dev/null
+          # Compare binding metadata with endpoint variable omitted; no secret values are output.
+          for when in before after; do
+            jq -S '[.result.bindings[]|select(.name!="RPH_PROVIDER_APPROVED_ENDPOINTS")|{name,type,namespace_id,class_name,text}]|sort_by(.name)' "$tmp/$when.json" > "$tmp/$when-bindings.json"
+          done
+          cmp -s "$tmp/before-bindings.json" "$tmp/after-bindings.json" || { echo "Pilot binding metadata changed"; exit 1; }
+          echo "Binding metadata matches; checking public portal"
+          curl --silent --show-error --fail --retry 3 --retry-delay 2 --retry-all-errors --max-time 30 -o "$tmp/index.html" "$origin/"
+          grep -q 'Log masuk pentadbir' "$tmp/index.html"
+          if [[ "$(git log -1 --format=%s)" == "feat(pilot): connect verified generation"* ]]; then
+            grep -q 'AI Generation Center' "$tmp/index.html"
+            [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"slots","date":"2026-08-17"}' -o "$tmp/generation-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
+            jq -e '.error=="ADMIN_REQUIRED"' "$tmp/generation-denied.json" >/dev/null
+          fi
+          if [[ "$(git log -1 --format=%s)" == "feat(pilot): smart matching and editor"* || "$(git log -1 --format=%s)" == "fix(pilot): explain source readiness"* || "$(git log -1 --format=%s)" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* || "$maintenance" == "feat(pilot): verified reading draft without AI"* ]]; then
+            echo "Checking live asset markers"
+            for attempt in 1 2 3 4 5 6; do
+              if curl --silent --show-error --fail --max-time 30 -H 'Cache-Control: no-cache' -o "$tmp/pilot.js" "$origin/pilot.js?verify=$GITHUB_SHA-$attempt" &&
+                 grep -Fq 'Sunting draf' "$tmp/pilot.js" && grep -Fq 'Padanan RPT' "$tmp/pilot.js" &&
+                 { [[ "$maintenance" != "feat(pilot): curriculum review center"* && "$maintenance" != "fix(pilot): verify curriculum deployment"* && "$maintenance" != "feat(pilot): quota manager"* && "$maintenance" != "feat(pilot): smart lesson mapping"* && "$maintenance" != "feat(pilot): smart ai request manager"* ]] || grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "feat(pilot): quota manager"* && "$maintenance" != "feat(pilot): smart lesson mapping"* && "$maintenance" != "feat(pilot): smart ai request manager"* ]] || grep -Fq 'AI Usage & Quota Manager' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "feat(pilot): smart lesson mapping"* && "$maintenance" != "feat(pilot): smart ai request manager"* ]] || grep -Fq 'Smart Lesson Mapping 2.0' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "feat(pilot): smart ai request manager"* ]] || grep -Fq 'Provider untuk permintaan ini' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "fix(pilot): generation response visibility"* ]] || grep -Fq 'Status penjanaan' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "feat(pilot): provider compatibility diagnostics"* ]] || { grep -Fq 'Uji sambungan' "$tmp/pilot.js" && grep -Fq 'Compatibility Mode' "$tmp/pilot.js"; }; } &&
+                 { [[ "$maintenance" != "test(pilot): approve exact Xyrus Router endpoint"* ]] || grep -Fq 'Xyrus Router' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "fix(pilot): show provider test progress"* ]] || grep -Fq 'Semak status ujian' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "feat(pilot): split provider test quotas"* ]] || grep -Fq 'Urus kuota ujian' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "fix(pilot): validate provider JSON responses"* ]] || grep -Fq 'AI_GATEWAY_INVALID_JSON' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "fix(pilot): compact provider draft transport"* ]] || grep -Fq 'AI_COMPACT_FIELDS_INVALID' "$tmp/pilot.js"; } &&
+                 { [[ "$maintenance" != "feat(pilot): verified reading draft without AI"* ]] || grep -Fq 'Bina draf tanpa AI' "$tmp/pilot.js"; }; then
+                echo "Live asset verified"
+                break
+              fi
+              [[ "$attempt" != 6 ]] || { echo "Expected live asset markers not found"; exit 1; }
+              sleep 4
+            done
+            for action in match review; do
+              echo "Checking anonymous $action"
+              [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d "{\"action\":\"$action\"}" -o "$tmp/editor-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
+              jq -e '.error=="ADMIN_REQUIRED"' "$tmp/editor-denied.json" >/dev/null
+            done
+          fi
+          if [[ "$maintenance" == "feat(pilot): curriculum review center"* || "$maintenance" == "fix(pilot): verify curriculum deployment"* || "$maintenance" == "feat(pilot): quota manager"* || "$maintenance" == "feat(pilot): smart lesson mapping"* || "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* || "$maintenance" == "feat(pilot): verified reading draft without AI"* ]]; then
+            echo "Checking curriculum review anonymous rejection"
+            grep -Fq 'Smart Curriculum Review Center' "$tmp/pilot.js"
+            for action in inspectMap suggestMap approveMap; do
+              echo "Checking anonymous $action"
+              [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d "{\"action\":\"$action\"}" -o "$tmp/review-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
+              jq -e '.error=="ADMIN_REQUIRED"' "$tmp/review-denied.json" >/dev/null
+            done
+          fi
+          if [[ "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* || "$maintenance" == "feat(pilot): verified reading draft without AI"* ]]; then
+            echo "Checking anonymous quota update denial"
+            [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"testQuota"}' -o "$tmp/quota-denied.json" -w '%{http_code}' "$origin/api/ai/admin/providers")" == 403 ]]
+            jq -e '.error=="ADMIN_REQUIRED"' "$tmp/quota-denied.json" >/dev/null
+          fi
+          if [[ "$maintenance" == "feat(pilot): quota manager"* ]]; then
+            echo "Checking anonymous quota update denial"
+            [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"quota","draftLimit":20,"suggestionLimit":5,"revision":0}' -o "$tmp/quota-denied.json" -w '%{http_code}' "$origin/api/ai/admin/providers")" == 403 ]]
+            jq -e '.error=="ADMIN_REQUIRED"' "$tmp/quota-denied.json" >/dev/null
+          fi
+          if [[ "$maintenance" == "feat(pilot): smart lesson mapping"* ]]; then
+            echo "Checking anonymous mapping source denial"
+            [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"mappingOptions"}' -o "$tmp/mapping-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
+            jq -e '.error=="ADMIN_REQUIRED"' "$tmp/mapping-denied.json" >/dev/null
+          fi
+          if [[ "$maintenance" == "feat(pilot): smart ai request manager"* || "$maintenance" == "fix(pilot): generation response visibility"* || "$maintenance" == "feat(pilot): provider compatibility diagnostics"* || "$maintenance" == "test(pilot): approve exact Xyrus Router endpoint"* || "$maintenance" == "fix(pilot): show provider test progress"* || "$maintenance" == "feat(pilot): split provider test quotas"* || "$maintenance" == "fix(pilot): validate provider JSON responses"* || "$maintenance" == "fix(pilot): compact provider draft transport"* || "$maintenance" == "feat(pilot): verified reading draft without AI"* ]]; then
+            echo "Checking anonymous request status denial"
+            [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"requestStatus"}' -o "$tmp/request-denied.json" -w '%{http_code}' "$origin/api/pilot/generation")" == 403 ]]
+            jq -e '.error=="ADMIN_REQUIRED"' "$tmp/request-denied.json" >/dev/null
+          fi
+          echo "Checking response headers and session protection"
+          curl --silent --show-error --fail --max-time 30 -D "$tmp/headers.txt" -o /dev/null "$origin/"
+          grep -qi "^referrer-policy: strict-origin" "$tmp/headers.txt"
+          [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: null" -o "$tmp/null-origin.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]
+          jq -e '.error=="ORIGIN_DENIED"' "$tmp/null-origin.json" >/dev/null
+          [[ "$(curl --silent --show-error --max-time 30 -o "$tmp/denied.json" -w '%{http_code}' "$origin/api/ai/admin/providers")" == 403 ]]
+          jq -e '.error=="ADMIN_REQUIRED"' "$tmp/denied.json" >/dev/null
+          [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -o "$tmp/denied.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]
+          jq -e '.error=="ADMIN_REQUIRED" and .diagnostic=="PILOT_TOKEN_REQUIRED"' "$tmp/denied.json" >/dev/null
+          # Negative live handshake: a deliberately fictitious token must reach the real
+          # Supabase Auth endpoint and be rejected there. Never use an actual user token,
+          # real provider key, or inference request in CI.
+          [[ "$(curl --silent --show-error --max-time 30 -X POST -H "Origin: $origin" -H 'Authorization: Bearer synthetic.invalid.not-a-real-signature' -o "$tmp/handshake.json" -w '%{http_code}' "$origin/api/pilot/session")" == 403 ]]
+          diag="$(jq -r '.diagnostic // "MISSING"' "$tmp/handshake.json")"
+          if [[ ! "$diag" =~ ^PILOT_[A-Z_]{1,40}$ ]]; then diag=UNKNOWN; fi
+          echo "Live synthetic Auth rejection: $diag"
+          [[ "$diag" == PILOT_AUTH_REJECTED ]]
+          echo "Exact JeRouter and Xyrus Router endpoints approved; existing binding metadata unchanged; anonymous access denied."
+          echo "JeRouter and Xyrus Router chat URLs approved on the isolated pilot only. No provider request or key was used. Synthetic Auth transport check rejected the fake token." >> "$GITHUB_STEP_SUMMARY"

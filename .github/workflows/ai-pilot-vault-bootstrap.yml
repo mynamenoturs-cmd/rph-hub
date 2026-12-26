@@ -1,0 +1,100 @@
+name: AI Pilot Vault Bootstrap (isolated and locked)
+on:
+  push:
+    branches: [test/ai-erph-workflow-pilot]
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    if: >-
+      github.ref == 'refs/heads/test/ai-erph-workflow-pilot' &&
+      github.run_attempt == 1 &&
+      startsWith(github.event.head_commit.message, 'test(pilot): bootstrap locked provider vault')
+    concurrency:
+      group: rph-ai-vault-pilot-bootstrap
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate isolated configuration and security tests
+        run: |
+          set -euo pipefail
+          node --test tests/ai-provider-vault.test.mjs
+          node tests/ai-provider-config.test.mjs
+          node tests/ai-source-grounded.test.mjs
+          python - <<'PY'
+          import tomllib
+          with open("experimental/provider-vault/wrangler.toml", "rb") as f:
+              c=tomllib.load(f)
+          assert c["name"]=="rph-hub-ai-provider-vault-pilot"
+          assert c["workers_dev"] is False and c["preview_urls"] is False
+          assert c["vars"]["RPH_PROVIDER_VAULT_ENABLED"]=="0"
+          assert c["observability"]["enabled"] is False
+          assert not any(k in c for k in ("routes","route","env","services"))
+          assert c["migrations"]==[{"tag":"v1","new_sqlite_classes":["RphProviderVault"]}]
+          PY
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false agents@0.32.0 wrangler@4
+          npx --no-install wrangler deploy --dry-run --config experimental/provider-vault/wrangler.toml --outdir "$RUNNER_TEMP/rph-vault-bundle"
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Create locked pilot only and provision encryption secret once
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+          CI: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == 'refs/heads/test/ai-erph-workflow-pilot' ]]
+          [[ -n "$CLOUDFLARE_API_TOKEN" && "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]] || { echo 'Missing Worker credentials.'; exit 1; }
+          cfg=experimental/provider-vault/wrangler.toml
+          worker=rph-hub-ai-provider-vault-pilot
+          script="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$worker"
+          tmp="$(mktemp -d)"
+          chmod 700 "$tmp"
+          trap 'rm -rf "$tmp"' EXIT
+          get() {
+            curl --silent --show-error --max-time 35 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -o "$2" -w '%{http_code}' "$1"
+          }
+          status="$(get "$script/settings" "$tmp/before.json")"
+          if [[ "$status" == 404 ]]; then
+            echo 'Creating a new isolated Worker without public routes or preview URLs.'
+            npx --no-install wrangler deploy --config "$cfg"
+          elif [[ "$status" == 200 ]]; then
+            # Do not overwrite a Worker that already exists or rotate any key.
+            echo 'Worker already exists; verifying that it is the locked pilot before any further action.'
+          else
+            echo "Unable to read the isolated Worker settings (HTTP $status). Check Workers Scripts Edit/Write on the token stored in GitHub Actions."
+            exit 1
+          fi
+          locked() {
+            [[ "$(get "$script/settings" "$tmp/settings.json")" == 200 ]] || return 1
+            jq -e '.success == true and any(.result.bindings[]?; .name == "RPH_PROVIDER_VAULT_ENABLED" and .type == "plain_text" and .text == "0") and any(.result.bindings[]?; .name == "RPH_PROVIDER_VAULT" and .type == "durable_object_namespace" and .class_name == "RphProviderVault")' "$tmp/settings.json" >/dev/null || return 1
+            [[ "$(get "$script/subdomain" "$tmp/subdomain.json")" == 200 ]] || return 1
+            jq -e '.success == true and .result.enabled == false and .result.previews_enabled == false' "$tmp/subdomain.json" >/dev/null
+          }
+          locked || { echo 'Pilot lock or private subdomain could not be verified; no secret created.'; exit 1; }
+          secret_status="$(get "$script/secrets/RPH_PROVIDER_VAULT_MASTER_KEY" "$tmp/key-status.json")"
+          if [[ "$secret_status" == 404 ]]; then
+            # Never display key, place it in a workflow variable, or write it to a file.
+            # The Worker stays disabled during secret provisioning.
+            openssl rand -hex 32 | npx --no-install wrangler secret put RPH_PROVIDER_VAULT_MASTER_KEY --config "$cfg"
+          elif [[ "$secret_status" == 200 ]]; then
+            jq -e '.success == true and .result.name == "RPH_PROVIDER_VAULT_MASTER_KEY" and .result.type == "secret_text"' "$tmp/key-status.json" >/dev/null
+            echo 'Master encryption secret exists; not modified.'
+          else
+            echo "Unable to verify encryption secret binding (HTTP $secret_status)."
+            exit 1
+          fi
+          [[ "$(get "$script/secrets/RPH_PROVIDER_VAULT_MASTER_KEY" "$tmp/key-status.json")" == 200 ]]
+          jq -e '.success == true and .result.name == "RPH_PROVIDER_VAULT_MASTER_KEY" and .result.type == "secret_text"' "$tmp/key-status.json" >/dev/null
+          locked
+          echo 'Verified: isolated vault Worker exists; encryption key binding exists; public routes and AI access remain disabled.'
+          echo 'Locked provider vault bootstrapped. No API call, no Pages deployment, no secret values exposed.' >> "$GITHUB_STEP_SUMMARY"
