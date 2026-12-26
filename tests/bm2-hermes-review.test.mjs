@@ -56,7 +56,8 @@ const fake=copy();fake.lessons[0].r1.approved=true;
 assert.throws(()=>api.blocksFor(fake.lessons[0],'r1'),/BM2_HERMES_REVIEW/);
 assert.throws(()=>api.blocksFor(data.lessons[0],'nonexistent'),/BM2_HERMES_REVIEW/);
 const loader=fs.readFileSync(new URL('app-v03334.js',root),'utf8');
-assert.ok(loader.includes('rph-bm2-hermes-review.js'));
+// b926f78 deliberately removed the review panel from the main loader; the module stays standalone.
+assert.ok(!loader.includes('rph-bm2-hermes-review.js'));
 assert.ok(source.includes("/api/bm2-hermes-review"));
 assert.ok(!source.includes("data/bm2-hermes-m31-m37-candidates.json"));
 assert.ok(source.includes('updateSessionOptions(week.value,session,null)'), 'Sesi mesti tersedia sebelum API berjaya');
