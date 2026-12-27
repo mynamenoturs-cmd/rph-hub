@@ -5614,7 +5614,7 @@ async function generateRphContent(){
     if(pair)pair.ok=approvedEngine.acceptedObjectivePair(approvedContext);
     validation.checks.push({n:'Versi kandungan sepadan dengan kelulusan guru',ok:approvedEngine.acceptedObjectivePair(approvedContext)});
   }
-  if(scheduleRequired)validation.checks.push({n:'Jadual guru dipadankan',ok:!!schedule&&schedule.class_id===classId&&schedule.subject_id===subjectId&&!!String(schedule.start_time||'').trim()});
+  if(scheduleRequired)validation.checks.push({n:'Jadual guru dipadankan',ok:(!schedule&&!route.available)||(!!schedule&&schedule.class_id===classId&&schedule.subject_id===subjectId&&!!String(schedule.start_time||'').trim())});
   if(!isAdmin()&&route.available)validation.checks.push({n:`Sesi RPT ikut jadual (${route.session_no||'?'} / ${route.total})`,ok:!!route.entry&&Number(map.session_no)===Number(route.session_no)});
   validation.score=Math.round(validation.checks.filter(x=>x.ok).length/validation.checks.length*100);
   renderRphGate(validation);if(validation.checks.some(x=>!x.ok)){$('#rphEmpty').innerHTML='<b>Accuracy Gate gagal.</b><br>Semua semakan mesti lulus sebelum RPH accurate boleh dijana. Buka Lesson Map dan baiki item bertanda ✕.';return toast('RPH disekat: masih ada semakan accuracy yang gagal.',5000)}
