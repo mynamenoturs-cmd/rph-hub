@@ -45,8 +45,20 @@ for (const id of ['authGate','gateGoogleLogin','hud','toggleHud','rphPreview','d
 }
 assert.ok(html.includes('class="bottom-nav"'), 'bottom-nav kekal dalam index.html');
 
-// 6. Tema warna diselaraskan.
-assert.ok(html.includes('<meta name="theme-color" content="#0b5a54" />'), 'theme-color premium');
+// 6. Tema warna diselaraskan (Midnight & Gold).
+assert.ok(html.includes('<meta name="theme-color" content="#0d1030" />'), 'theme-color premium');
 assert.ok(html.includes('<meta name="color-scheme" content="light" />'), 'color-scheme meta');
+
+// 7. Susun atur portal: kumpulan HUD, butang HUD, portal modul.
+for (const marker of [
+  '.hud-nav-label', '.hud-foot-actions', '.portal-grid', '.portal-tile',
+  '.portal-ico', '.portal-copy', '.portal-go', '.hero-tags', '.hero-copy',
+]) {
+  assert.ok(premium.includes(marker), `style-premium.css hilang penanda: ${marker}`);
+}
+assert.ok(html.includes('class="hud-nav-label"'), 'HUD nav mesti berkumpulan');
+assert.ok(html.includes('class="hud-foot-actions"'), 'Butang HUD berkumpulan');
+assert.ok(html.includes('class="quick-grid portal-grid"'), 'Portal modul guna grid portal');
+assert.ok(!html.includes('class="quick-grid seven"'), 'Quick grid lama diganti portal grid');
 
 console.log('Premium UI layer: cascade order, PWA assets, tokens and components PASS');

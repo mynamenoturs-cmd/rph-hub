@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <meta name="theme-color" content="#0b5a54" />
+  <meta name="theme-color" content="#0d1030" />
   <meta name="color-scheme" content="light" />
   <title>e-RPH & PBD Hub Secure v0.3.3.34</title>
   <link rel="manifest" href="manifest.webmanifest" />
@@ -57,37 +57,52 @@
   <aside class="hud" id="hud">
     <div class="brand-block">
       <div class="brand-mark">R</div>
-      <div><div class="eyebrow">Guru Workspace</div><strong>e-RPH & PBD Hub</strong><small>Secure Source-First v0.3.3.34 • BUILD 20260817-2140</small></div>
+      <div><div class="eyebrow">Guru Workspace</div><strong>e-RPH & PBD Hub</strong><small>Secure Source-First v0.3.3.34<br>BUILD 20260817-2140</small></div>
     </div>
     <nav class="hud-nav">
+      <div class="hud-nav-label">Utama</div>
       <button class="active" data-go="dashboard"><svg class="nav-ico" aria-hidden="true"><use href="#ico-home"></use></svg><span>Dashboard</span></button>
-      <button data-go="sources"><svg class="nav-ico" aria-hidden="true"><use href="#ico-library"></use></svg><span>Sumber & Upload</span></button>
+      <div class="hud-nav-label">Kurikulum</div>
+      <button data-go="sources"><svg class="nav-ico" aria-hidden="true"><use href="#ico-library"></use></svg><span>Sumber &amp; Upload</span></button>
       <button data-go="lessonmap"><svg class="nav-ico" aria-hidden="true"><use href="#ico-compass"></use></svg><span>Lesson Map</span></button>
-      <button data-go="setupdata"><svg class="nav-ico" aria-hidden="true"><use href="#ico-users"></use></svg><span>Subjek / Kelas / Murid</span></button>
       <button data-go="rph"><svg class="nav-ico" aria-hidden="true"><use href="#ico-pen"></use></svg><span>RPH Generator</span></button>
+      <div class="hud-nav-label">Pentaksiran</div>
       <button data-go="transit"><svg class="nav-ico" aria-hidden="true"><use href="#ico-clipboard"></use></svg><span>Transit PBD</span></button>
       <button data-go="books"><svg class="nav-ico" aria-hidden="true"><use href="#ico-bookopen"></use></svg><span>Semakan Buku</span></button>
       <button data-go="analytics"><svg class="nav-ico" aria-hidden="true"><use href="#ico-chart"></use></svg><span>Analisis PBD</span></button>
+      <div class="hud-nav-label">Pengurusan</div>
+      <button data-go="setupdata"><svg class="nav-ico" aria-hidden="true"><use href="#ico-users"></use></svg><span>Subjek / Kelas / Murid</span></button>
       <button data-go="admin" class="admin-only hidden"><svg class="nav-ico" aria-hidden="true"><use href="#ico-shield"></use></svg><span>Admin Akses</span></button>
     </nav>
+    <div class="hud-note">
+      <b>Prinsip</b>
+      <p>Source-First: RPH hanya dijana daripada sumber yang disahkan guru.</p>
+    </div>
     <div class="hud-foot">
       <span id="connectionPill" class="pill demo">DIKUNCI</span>
       <span id="rolePill" class="pill role-pill hidden">GURU</span>
-      <button id="authButton" class="hud-small"><svg class="nav-ico" aria-hidden="true"><use href="#ico-user"></use></svg>Akaun</button>
-      <button id="openSetup" class="hud-small"><svg class="nav-ico" aria-hidden="true"><use href="#ico-settings"></use></svg>Database</button>
+      <div class="hud-foot-actions">
+        <button id="authButton" class="hud-small"><svg class="nav-ico" aria-hidden="true"><use href="#ico-user"></use></svg>Akaun</button>
+        <button id="openSetup" class="hud-small"><svg class="nav-ico" aria-hidden="true"><use href="#ico-settings"></use></svg>Database</button>
+      </div>
     </div>
   </aside>
 
   <header class="topbar">
     <button id="toggleHud" class="icon-btn" title="Tutup/Buka menu">☰</button>
-    <div><div class="eyebrow">Sistem Guru</div><h1 id="pageTitle">Dashboard</h1></div>
+    <div><div class="eyebrow">RPH HUB • PORTAL GURU</div><h1 id="pageTitle">Dashboard</h1></div>
     <div class="top-actions"><span id="topSubjectHint" class="muted">RPH • PBD • Sumber</span></div>
   </header>
 
   <main class="shell">
     <section id="dashboard" class="view active">
       <div class="hero card">
-        <div><div class="eyebrow">PUSAT KAWALAN</div><h2>Semua kerja guru dalam satu HUD</h2><p>Upload sumber kurikulum, bina RPH apa-apa subjek, rekod Transit PBD dan semak buku daripada data yang sama.</p></div>
+        <div class="hero-copy">
+          <div class="eyebrow">PUSAT KAWALAN</div>
+          <h2>Semua kerja guru dalam satu HUD</h2>
+          <p>Upload sumber kurikulum, bina RPH apa-apa subjek, rekod Transit PBD dan semak buku daripada data yang sama.</p>
+          <div class="hero-tags" aria-hidden="true"><span>RPT</span><span>DSKP</span><span>Buku Teks</span><span>Lesson Map</span><span>RPH</span></div>
+        </div>
         <div class="hero-actions"><button class="primary" data-go="sources">+ Upload Sumber</button><button class="ghost" data-go="rph">Jana RPH</button></div>
       </div>
       <div class="stats-grid">
@@ -96,6 +111,49 @@
         <article class="stat card"><span>Murid</span><strong id="statStudents">0</strong><small>dalam sistem</small></article>
         <article class="stat card"><span>TP Direkod</span><strong id="statTp">—</strong><small>median semasa</small></article>
       </div>
+      <section class="card panel quick-section portal-section">
+        <div class="panel-head">
+          <div><div class="eyebrow">PORTAL MODUL</div><h3>Aliran Kerja Guru</h3></div>
+          <span class="portal-hint">7 MODUL</span>
+        </div>
+        <div class="quick-grid portal-grid">
+          <button data-go="sources" class="portal-tile">
+            <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-upload"></use></svg></span>
+            <span class="portal-copy"><strong>Upload RPT/DSKP/Buku</strong><small>Muat naik sumber kurikulum</small></span>
+            <span class="portal-go" aria-hidden="true">→</span>
+          </button>
+          <button data-go="setupdata" class="portal-tile">
+            <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-users"></use></svg></span>
+            <span class="portal-copy"><strong>Import Murid</strong><small>Subjek, kelas &amp; senarai murid</small></span>
+            <span class="portal-go" aria-hidden="true">→</span>
+          </button>
+          <button data-go="lessonmap" class="portal-tile">
+            <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-check"></use></svg></span>
+            <span class="portal-copy"><strong>Sahkan Lesson Map</strong><small>Semak SK/SP sebelum jana</small></span>
+            <span class="portal-go" aria-hidden="true">→</span>
+          </button>
+          <button data-go="rph" class="portal-tile">
+            <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-sparkles"></use></svg></span>
+            <span class="portal-copy"><strong>Generate RPH</strong><small>Jana draf RPH dengan AI</small></span>
+            <span class="portal-go" aria-hidden="true">→</span>
+          </button>
+          <button data-go="transit" class="portal-tile">
+            <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-clipboard"></use></svg></span>
+            <span class="portal-copy"><strong>Transit PBD</strong><small>Rekod TP murid mengikut tajuk</small></span>
+            <span class="portal-go" aria-hidden="true">→</span>
+          </button>
+          <button data-go="books" class="portal-tile">
+            <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-bookcheck"></use></svg></span>
+            <span class="portal-copy"><strong>Semak Buku</strong><small>Semakan buku latihan &amp; aktiviti</small></span>
+            <span class="portal-go" aria-hidden="true">→</span>
+          </button>
+          <button data-go="analytics" class="portal-tile">
+            <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-chart"></use></svg></span>
+            <span class="portal-copy"><strong>Analisis</strong><small>Taburan TP &amp; PdP terbeza</small></span>
+            <span class="portal-go" aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
       <div class="two-col">
         <section class="card panel">
           <div class="panel-head"><div><div class="eyebrow">KESIAPAN SUMBER</div><h3>Source-First Curriculum Hub</h3></div><button class="ghost" data-go="sources">Urus sumber</button></div>
@@ -106,18 +164,6 @@
           <div id="tpBars" class="tp-bars"></div>
         </section>
       </div>
-      <section class="card panel quick-section">
-        <div class="panel-head"><div><div class="eyebrow">AKSES PANTAS</div><h3>Aliran Kerja</h3></div></div>
-        <div class="quick-grid seven">
-          <button data-go="sources"><svg class="nav-ico" aria-hidden="true"><use href="#ico-upload"></use></svg><span>Upload RPT/DSKP/Buku</span></button>
-          <button data-go="setupdata"><svg class="nav-ico" aria-hidden="true"><use href="#ico-users"></use></svg><span>Import Murid</span></button>
-          <button data-go="lessonmap"><svg class="nav-ico" aria-hidden="true"><use href="#ico-check"></use></svg><span>Sahkan Lesson Map</span></button>
-          <button data-go="rph"><svg class="nav-ico" aria-hidden="true"><use href="#ico-sparkles"></use></svg><span>Generate RPH</span></button>
-          <button data-go="transit"><svg class="nav-ico" aria-hidden="true"><use href="#ico-clipboard"></use></svg><span>Transit PBD</span></button>
-          <button data-go="books"><svg class="nav-ico" aria-hidden="true"><use href="#ico-bookcheck"></use></svg><span>Semak Buku</span></button>
-          <button data-go="analytics"><svg class="nav-ico" aria-hidden="true"><use href="#ico-chart"></use></svg><span>Analisis</span></button>
-        </div>
-      </section>
     </section>
 
     <section id="sources" class="view">
