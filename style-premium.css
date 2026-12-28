@@ -1,0 +1,661 @@
+/* ==========================================================================
+   RPH Hub — Premium UI layer
+   Dimuatkan SELEPAS style-v03334.css. Lapisan visual sahaja: tiada logik JS,
+   tiada elemen/ID baharu yang diperlukan oleh enjin RPH.
+   Perhatian: peraturan di sini datang kemudian dalam cascade, jadi apa-apa
+   property yang juga wujud dalam @media style-v03334.css direplikasi di bawah.
+   ========================================================================== */
+
+:root{
+  --bg:#edf3f1;
+  --card:#ffffff;
+  --ink:#0d1b19;
+  --muted:#54655f;
+  --line:#dde8e5;
+  --brand:#0f766e;
+  --brand2:#0b5a54;
+  --brand-deep:#07332e;
+  --brand-glow:#5eead4;
+  --gold:#c29a4a;
+  --soft:#e4f5f1;
+  --warn:#9a4d0c;
+  --danger:#b0192d;
+  --ok:#12603f;
+  --shadow:0 22px 48px -28px rgba(6,42,36,.45);
+  --shadow-lift:0 30px 60px -26px rgba(6,42,36,.5);
+  --hud:252px;
+}
+
+html{-webkit-text-size-adjust:100%}
+::selection{background:rgba(15,118,110,.18);color:#062a25}
+body{
+  font-family:Inter,"SF Pro Text",ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  background:
+    radial-gradient(1100px 620px at 112% -12%, rgba(20,184,166,.13), transparent 60%),
+    radial-gradient(900px 540px at -12% 112%, rgba(194,154,74,.10), transparent 60%),
+    var(--bg);
+  background-attachment:fixed;
+  color:var(--ink);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  letter-spacing:-.004em;
+}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(15,118,110,.22);border-radius:999px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(15,118,110,.42);background-clip:content-box}
+
+/* --------------------------------------------------------------------------
+   1. HUD (sidebar)
+   -------------------------------------------------------------------------- */
+.hud{
+  background:
+    radial-gradient(120% 55% at 0% 0%, rgba(45,212,191,.20), transparent 62%),
+    radial-gradient(80% 40% at 100% 100%, rgba(194,154,74,.10), transparent 70%),
+    linear-gradient(180deg,#061a17 0%,#0a2521 46%,#051411 100%);
+  padding:20px 14px 18px;
+  border-right:1px solid rgba(255,255,255,.06);
+  box-shadow:24px 0 60px -30px rgba(3,20,17,.55);
+}
+.brand-block{
+  padding:2px 6px 20px;
+  border-bottom:1px solid rgba(255,255,255,.08);
+}
+.brand-mark{
+  width:46px;height:46px;border-radius:15px;
+  background:linear-gradient(150deg,#e3fffa 0%,#8feadd 48%,#2bb7a4 100%);
+  color:#052b26;font-size:24px;
+  box-shadow:0 14px 30px -12px rgba(45,212,191,.65), inset 0 1px 0 rgba(255,255,255,.85);
+  border:1px solid rgba(255,255,255,.55);
+}
+.brand-block .eyebrow{color:#8feadd;letter-spacing:.16em}
+.brand-block strong{font-size:16.5px;letter-spacing:-.01em}
+.brand-block small{color:#89a9a3;letter-spacing:.01em}
+.hud-nav-label{
+  font-size:10px;font-weight:850;letter-spacing:.18em;text-transform:uppercase;
+  color:#6b8f89;padding:2px 12px 4px;
+}
+.hud-nav{gap:4px;padding:14px 0 12px;scrollbar-width:thin;scrollbar-color:rgba(94,234,212,.35) transparent}
+.hud-nav::-webkit-scrollbar{width:4px}
+.hud-nav::-webkit-scrollbar-thumb{background:rgba(94,234,212,.32);border:0;background-clip:border-box}
+.hud-nav button,.hud-small{
+  position:relative;
+  color:#a9c6c0;
+  border-radius:13px;
+  padding:11px 12px 11px 14px;
+  font-size:13.5px;
+  letter-spacing:-.005em;
+  transition:background .18s ease,color .18s ease,border-color .18s ease;
+  border:1px solid transparent;
+}
+.hud-nav button:hover{
+  background:rgba(45,212,191,.08);
+  color:#eafffb;
+  border-color:rgba(45,212,191,.14);
+}
+.hud-nav button.active{
+  background:linear-gradient(90deg, rgba(45,212,191,.22), rgba(45,212,191,.04));
+  color:#ffffff;
+  border-color:rgba(45,212,191,.30);
+  box-shadow:0 10px 24px -16px rgba(0,0,0,.8);
+}
+.hud-nav button.active::before{
+  content:"";
+  position:absolute;left:4px;top:50%;transform:translateY(-50%);
+  width:3px;height:18px;border-radius:999px;
+  background:var(--brand-glow);
+  box-shadow:0 0 12px rgba(94,234,212,.9);
+}
+.hud-nav span{margin-left:0;letter-spacing:.002em}
+.nav-ico{
+  width:18px;height:18px;flex:0 0 auto;
+  display:inline-block;
+  stroke-width:1.8;
+  transition:transform .18s ease;
+}
+.hud-nav button{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.hud-nav button.active .nav-ico,.hud-nav button:hover .nav-ico{transform:scale(1.06)}
+.hud-foot{
+  border-top:1px solid rgba(255,255,255,.08);
+  padding-top:14px;
+  gap:8px;
+}
+.hud-foot .pill{
+  justify-self:start;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5);
+}
+.hud-foot .pill.demo{background:linear-gradient(135deg,#ffedd5,#fed7aa);color:#7c3e0a}
+.hud-foot .pill:not(.demo){background:linear-gradient(135deg,#d1fae5,#a7f3d0);color:#065f46}
+.hud-small{
+  background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.10);
+  display:flex;align-items:center;gap:10px;
+  transition:background .18s ease,border-color .18s ease,color .18s ease;
+}
+.hud-small .nav-ico{width:17px;height:17px}
+.hud-small:hover{background:rgba(45,212,191,.12);border-color:rgba(45,212,191,.25);color:#fff}
+.role-pill{background:linear-gradient(135deg,#ccfbf1,#99f6e4)!important;color:#0b4f49!important}
+
+/* --------------------------------------------------------------------------
+   2. Topbar
+   -------------------------------------------------------------------------- */
+.topbar{
+  background:rgba(237,243,241,.82);
+  -webkit-backdrop-filter:blur(18px) saturate(140%);
+  backdrop-filter:blur(18px) saturate(140%);
+  border-bottom:1px solid rgba(15,118,110,.12);
+  box-shadow:0 12px 30px -22px rgba(6,42,36,.45);
+  padding:13px clamp(16px,4vw,32px);
+  justify-content:flex-start;
+  align-items:center;
+  gap:14px;
+  min-height:66px;
+}
+.topbar>div:not(.top-actions){
+  display:flex;flex-direction:column;justify-content:center;gap:1px;
+}
+.topbar .eyebrow{line-height:1.1}
+.topbar h1{line-height:1.12}
+.topbar .top-actions{margin-left:auto}
+.panel-head button,.panel-head .pill,.panel-head .muted{white-space:nowrap;flex-shrink:0}
+.topbar .eyebrow{letter-spacing:.16em;margin-bottom:3px}
+.topbar h1{font-size:23px;letter-spacing:-.025em;font-weight:850}
+.top-actions .muted{
+  font-size:12px;font-weight:750;letter-spacing:.02em;
+  color:#0b5a54;
+  background:rgba(15,118,110,.07);
+  border:1px solid rgba(15,118,110,.16);
+  border-radius:999px;
+  padding:7px 12px;
+}
+.icon-btn{
+  width:42px;height:42px;border-radius:14px;
+  background:rgba(255,255,255,.9);
+  border:1px solid rgba(15,118,110,.16);
+  color:var(--brand2);
+  box-shadow:0 10px 22px -16px rgba(6,42,36,.55);
+  transition:background .16s ease,border-color .16s ease,transform .16s ease;
+}
+.icon-btn:hover{background:#fff;border-color:rgba(15,118,110,.34)}
+.icon-btn:active{transform:scale(.94)}
+
+/* --------------------------------------------------------------------------
+   3. Kad, panel, hero, stat
+   -------------------------------------------------------------------------- */
+.card{
+  background:linear-gradient(180deg,#ffffff 0%,#fdfefd 100%);
+  border:1px solid rgba(15,118,110,.12);
+  border-radius:22px;
+  box-shadow:0 1px 0 rgba(255,255,255,.95) inset, 0 18px 40px -28px rgba(6,42,36,.42);
+  transition:border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+.panel{
+  padding:22px;
+  position:relative;
+}
+.panel-head{gap:16px;flex-wrap:wrap;align-items:flex-start}
+.panel-head>div{min-width:0;flex:1 1 180px}
+.panel-head h3{letter-spacing:-.015em;margin-bottom:0;line-height:1.25;text-wrap:balance}
+.panel:hover{border-color:rgba(15,118,110,.22)}
+.shell{max-width:1320px;margin:auto;padding:22px clamp(16px,2.4vw,30px) 34px}
+.view.active{animation:rphViewIn .26s cubic-bezier(.22,.61,.36,1) both}
+@keyframes rphViewIn{from{transform:translateY(6px)}to{transform:none}}
+.section-head{margin:14px 0 18px}
+.section-head h2{letter-spacing:-.025em;font-weight:850}
+.section-head p{line-height:1.55}
+
+.hero{
+  position:relative;
+  overflow:hidden;
+  padding:clamp(22px,3vw,34px);
+  border-radius:26px;
+  border:1px solid rgba(15,118,110,.16);
+  background:
+    radial-gradient(90% 130% at 100% 0%, rgba(45,212,191,.28), transparent 56%),
+    radial-gradient(60% 100% at 0% 100%, rgba(194,154,74,.12), transparent 60%),
+    linear-gradient(135deg,#ffffff 0%,#eefaf7 52%,#e1f6f1 100%);
+  box-shadow:0 30px 60px -34px rgba(6,42,36,.55), inset 0 1px 0 rgba(255,255,255,.95);
+}
+@media(min-width:821px){
+  .hero{align-items:center}
+  .hero>div:first-child{align-self:center}
+  .hero-actions{align-self:center;justify-content:flex-end}
+}
+.hero .eyebrow{display:flex;align-items:center;gap:7px;letter-spacing:.16em}
+.hero .eyebrow::before{
+  content:"";width:6px;height:6px;border-radius:50%;
+  background:var(--gold);box-shadow:0 0 10px rgba(194,154,74,.85);
+}
+.hero h2{
+  letter-spacing:-.03em;
+  line-height:1.06;
+  font-weight:850;
+  margin-bottom:10px;
+  text-wrap:balance;
+}
+.hero p{line-height:1.55;color:#4f615c}
+.hero-actions{gap:10px}
+.hero-actions button{min-height:44px}
+.hero .hero-actions .ghost{border-color:#a9d0c9;background:rgba(255,255,255,.92)}
+.tp-row .bar{background:#dfeae7;box-shadow:inset 0 1px 2px rgba(6,42,36,.06)}
+.tp-row .bar>i{background:linear-gradient(90deg,#14b8a6 0%,#0f766e 72%,#0b5a54 100%)}
+
+.stats-grid{gap:16px;margin:18px 0}
+.stat{
+  position:relative;
+  padding:20px;
+  overflow:hidden;
+  transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.stat:hover{transform:translateY(-2px);box-shadow:0 26px 46px -30px rgba(6,42,36,.55);border-color:rgba(15,118,110,.24)}
+.stat strong{font-variant-numeric:tabular-nums}
+.stat::before{
+  content:"";
+  position:absolute;inset:0 0 auto 0;height:3px;
+  background:linear-gradient(90deg,var(--brand) 0%,var(--brand-glow) 58%,var(--gold) 100%);
+  opacity:.9;
+}
+.stat span{
+  font-size:11.5px;font-weight:850;letter-spacing:.11em;text-transform:uppercase;
+  color:#4a5d58;
+}
+.stat small{color:#526560;font-weight:600}
+.stat strong{
+  font-size:38px;letter-spacing:-.045em;line-height:1;
+  margin:10px 0 4px;
+  background:linear-gradient(135deg,#072d28 0%,#0f766e 68%,#14b8a6 100%);
+  -webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;color:transparent;
+}
+
+/* --------------------------------------------------------------------------
+   4. Butang
+   -------------------------------------------------------------------------- */
+.primary{
+  background:linear-gradient(135deg,#0f766e 0%,#0b5a54 100%);
+  color:#fff;
+  padding:11px 18px;
+  border-radius:13px;
+  border:1px solid rgba(11,90,84,.65);
+  box-shadow:0 14px 28px -14px rgba(15,118,110,.7), inset 0 1px 0 rgba(255,255,255,.18);
+  transition:transform .16s ease, box-shadow .16s ease, filter .16s ease;
+}
+.primary:hover{
+  background:linear-gradient(135deg,#0e857b 0%,#0a4f49 100%);
+  transform:translateY(-1px);
+  box-shadow:0 20px 36px -16px rgba(15,118,110,.78), inset 0 1px 0 rgba(255,255,255,.2);
+}
+.primary:active{transform:translateY(0)}
+.primary:disabled,.ghost:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
+.ghost{
+  background:rgba(255,255,255,.78);
+  color:var(--brand2);
+  padding:10px 14px;
+  border:1px solid #d5e5e1;
+  border-radius:13px;
+  box-shadow:0 6px 14px -10px rgba(6,42,36,.45);
+  transition:background .16s ease,border-color .16s ease,transform .16s ease,box-shadow .16s ease;
+}
+.ghost:hover{
+  background:#fff;
+  border-color:#a9d0c9;
+  transform:translateY(-1px);
+  box-shadow:0 12px 22px -14px rgba(6,42,36,.5);
+}
+.ghost:active{transform:translateY(0)}
+.danger{
+  border-radius:13px;
+  background:linear-gradient(180deg,#fff5f6,#ffe9ec);
+  border:1px solid #fecdd3;
+  color:#9f1239;
+}
+.danger:hover{background:#ffe4e8}
+
+/* --------------------------------------------------------------------------
+   5. Borang & input
+   -------------------------------------------------------------------------- */
+.filters label,.panel label,.setup-card label{color:#3c4d49;font-weight:800;letter-spacing:.002em}
+.filters input,.filters select,.panel input,.panel select,.panel textarea,
+.setup-card input,.setup-card textarea{
+  border:1px solid #d5e5e1;
+  border-radius:12px;
+  padding:11px 12px;
+  background:#fff;
+  color:var(--ink);
+  box-shadow:inset 0 1px 2px rgba(6,42,36,.05);
+  transition:border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+.filters input:focus,.filters select:focus,.panel input:focus,.panel select:focus,.panel textarea:focus,
+.setup-card input:focus,.setup-card textarea:focus,
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{
+  outline:none;
+  border-color:var(--brand);
+  box-shadow:0 0 0 3px rgba(15,118,110,.16);
+}
+.filters select,.panel select{appearance:auto}
+.field-note{color:#5a6b66;line-height:1.45}
+
+/* --------------------------------------------------------------------------
+   6. Grid akses pantas & kad upload
+   -------------------------------------------------------------------------- */
+.quick-grid button{
+  border:1px solid rgba(15,118,110,.12);
+  background:linear-gradient(180deg,#ffffff 0%,#f6fbfa 100%);
+  border-radius:18px;
+  padding:18px 10px 14px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:flex-start;
+  gap:9px;
+  box-shadow:0 12px 26px -22px rgba(6,42,36,.5);
+  transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.quick-grid button:hover{
+  transform:translateY(-3px);
+  border-color:rgba(15,118,110,.30);
+  box-shadow:0 22px 34px -22px rgba(15,118,110,.55);
+}
+.quick-grid button:active{transform:translateY(-1px)}
+.quick-grid span{font-size:11.5px;font-weight:800;line-height:1.25}
+.quick-grid .nav-ico{
+  width:24px;height:24px;
+  color:var(--brand2);
+  box-sizing:content-box;
+  padding:9px;
+  border-radius:13px;
+  background:linear-gradient(145deg,#e6f7f4,#cdeee8);
+  box-shadow:inset 0 1px 0 #fff, 0 10px 18px -14px rgba(15,118,110,.7);
+}
+.quick-grid button:hover .nav-ico{color:#07332e;transform:scale(1.04)}
+
+.upload-card{
+  border:1px solid rgba(15,118,110,.12);
+  background:linear-gradient(180deg,#ffffff 0%,#fbfdfc 100%);
+  transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.upload-card:hover{
+  transform:translateY(-3px);
+  border-color:rgba(15,118,110,.28);
+  box-shadow:0 28px 42px -30px rgba(15,118,110,.6);
+}
+.upload-icon{
+  width:46px;height:46px;
+  display:grid;place-items:center;
+  border-radius:14px;
+  background:linear-gradient(145deg,#e6f7f4,#cdeee8);
+  box-shadow:inset 0 1px 0 #fff, 0 10px 20px -16px rgba(15,118,110,.7);
+  font-size:23px;
+}
+.upload-card h3{letter-spacing:-.015em}
+.upload-card input[type=file]{font-size:12px;color:#4f615c;max-width:100%}
+.upload-card input[type=file]::file-selector-button{
+  border:1px solid #cfe3df;
+  background:linear-gradient(180deg,#ffffff,#f3faf8);
+  color:#0b5a54;
+  font-weight:800;
+  font-size:12px;
+  border-radius:10px;
+  padding:8px 12px;
+  margin-right:10px;
+  cursor:pointer;
+  box-shadow:0 6px 14px -12px rgba(6,42,36,.5);
+}
+.upload-card input[type=file]::file-selector-button:hover{border-color:#a9d0c9;background:#fff}
+
+/* --------------------------------------------------------------------------
+   7. Jadual, pill, chips
+   -------------------------------------------------------------------------- */
+.table-wrap{border-radius:16px}
+th{
+  background:linear-gradient(180deg,#f6fbfa 0%,#eff7f5 100%);
+  font-size:11px;
+  font-weight:850;
+  letter-spacing:.07em;
+  text-transform:uppercase;
+  color:#4e615c;
+}
+td,th{padding:13px 14px}
+tbody tr{transition:background .12s ease}
+tbody tr:hover td{background:#f6fbfa}
+td select,td input{border-radius:10px;border-color:#d5e5e1}
+
+.pill{
+  background:linear-gradient(135deg,#d1fae5,#a7f3d0);
+  color:#065f46;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55);
+  letter-spacing:.02em;
+}
+.pill.demo{background:linear-gradient(135deg,#fff2df,#ffe1b8);color:#8a4409}
+.ready-chip{
+  background:linear-gradient(180deg,#f3f8f7,#eef5f3);
+  border:1px solid var(--line);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8);
+}
+.ready-chip.yes{background:linear-gradient(180deg,#effdf6,#dcf7e9);color:#12603f;border-color:#b6ebd2}
+.ready-chip.no{background:linear-gradient(180deg,#fff8ee,#fff0dc);color:#8a4409;border-color:#fcd9ad}
+.source-badge{border-radius:999px;background:linear-gradient(180deg,#fff,#f7fbfa)}
+.source-badge.have{background:linear-gradient(180deg,#effdf6,#dcf7e9);color:#12603f;border-color:#b6ebd2}
+.source-trace span{
+  background:linear-gradient(180deg,#effdf6,#dcf7e9);
+  color:#12603f;
+  border:1px solid #b6ebd2;
+  box-shadow:0 8px 18px -16px rgba(15,118,110,.7);
+}
+.empty-small{
+  background:linear-gradient(180deg,#f7fbfa,#f1f8f6);
+  border:1px dashed rgba(15,118,110,.22);
+  color:#566863;
+  border-radius:14px;
+}
+.empty{
+  border:1px dashed rgba(15,118,110,.22);
+  background:linear-gradient(180deg,#fbfdfc,#f4faf8);
+  color:#566863;
+  border-radius:22px;
+}
+
+/* --------------------------------------------------------------------------
+   8. Gerbang ketepatan, aliran RPH, pratonton
+   -------------------------------------------------------------------------- */
+.accuracy-gate{
+  border-radius:18px;
+  border:1px solid rgba(15,118,110,.14);
+  background:linear-gradient(135deg,#ffffff,#f4fbf9);
+  box-shadow:0 16px 36px -30px rgba(6,42,36,.5);
+}
+.gate-score strong{letter-spacing:-.03em}
+.gate-checks span{background:linear-gradient(180deg,#f7fbfa,#eff7f5);border-color:var(--line)}
+
+.rph-flow li{
+  border:1px solid rgba(15,118,110,.12);
+  border-radius:16px;
+  background:linear-gradient(180deg,#ffffff,#f8fcfb);
+  box-shadow:0 12px 26px -24px rgba(6,42,36,.45);
+  transition:transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.rph-flow li:hover{transform:translateY(-2px);border-color:rgba(15,118,110,.26);box-shadow:0 18px 30px -24px rgba(6,42,36,.5)}
+.rph-flow li>b{
+  background:linear-gradient(135deg,#0f766e,#0b5a54);
+  color:#fff;
+  box-shadow:0 10px 20px -12px rgba(15,118,110,.8);
+}
+.rph-flow strong{letter-spacing:-.005em}
+.rph-advanced-toggle{border-radius:999px}
+.rph-generate-actions{align-self:end;height:auto;grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.rph-generate-actions button{height:46px;flex:0 1 280px;min-width:210px;white-space:nowrap;font-size:14px}
+@media(max-width:560px){
+  .rph-generate-actions button{flex:1 1 100%;min-width:0;height:48px}
+}
+
+.rph-preview{
+  border-radius:26px;
+  box-shadow:0 30px 60px -36px rgba(6,42,36,.5), inset 0 1px 0 #fff;
+}
+.rph-preview .rph-title h2{letter-spacing:-.02em}
+.rph-section-num{background:linear-gradient(135deg,#0f766e,#0b5a54);box-shadow:0 8px 18px -10px rgba(15,118,110,.8)}
+.rph-section-header h3{letter-spacing:-.015em}
+.rph-step-table{box-shadow:0 14px 30px -28px rgba(6,42,36,.55)}
+.group-card{border-radius:14px;box-shadow:0 10px 22px -20px rgba(6,42,36,.5)}
+
+.week-session-card{
+  border-radius:18px;
+  border-color:rgba(15,118,110,.14);
+  box-shadow:0 12px 26px -24px rgba(6,42,36,.5);
+  transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.week-session-card:hover{transform:translateY(-2px);border-color:rgba(15,118,110,.3);box-shadow:0 18px 30px -24px rgba(6,42,36,.55)}
+.week-session-card.active{outline:2px solid var(--brand);outline-offset:2px;box-shadow:0 18px 30px -22px rgba(15,118,110,.55)}
+.evidence-card{border-radius:16px;background:linear-gradient(180deg,#ffffff,#f9fcfb)}
+.transit-meta-card{
+  background:linear-gradient(135deg,#effcf8,#e8fbf7);
+  border:1px solid #c8efe6;
+  border-radius:20px;
+}
+
+/* --------------------------------------------------------------------------
+   9. Navigasi bawah (mobile), toast, dialog
+   -------------------------------------------------------------------------- */
+.toast{
+  background:linear-gradient(135deg,rgba(6,38,33,.97),rgba(8,52,46,.97));
+  border:1px solid rgba(94,234,212,.28);
+  border-radius:16px;
+  padding:13px 18px;
+  font-weight:650;
+  letter-spacing:.005em;
+  box-shadow:0 26px 60px -22px rgba(3,20,17,.75);
+}
+dialog::backdrop{background:rgba(3,20,17,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.setup-card{
+  background:linear-gradient(180deg,#ffffff 0%,#f7fbfa 100%);
+  border:1px solid rgba(15,118,110,.16);
+  border-radius:26px;
+  padding:26px;
+  box-shadow:0 40px 100px -24px rgba(3,20,17,.62);
+}
+.setup-card h3{letter-spacing:-.02em}
+.account-box>div{background:linear-gradient(180deg,#f7fbfa,#f1f8f6);border:1px solid rgba(15,118,110,.12);border-radius:14px}
+
+/* --------------------------------------------------------------------------
+   10. Panel Fusion (style disuntik oleh rph-fusion-edit.js selepas fail ini,
+       jadi guna pemilih lebih spesifik "body .fusion-*")
+   -------------------------------------------------------------------------- */
+body .fusion-bar{
+  background:linear-gradient(135deg,#ecfdf7,#dcf8f1);
+  border:1px solid rgba(15,118,110,.22);
+  border-radius:18px;
+  box-shadow:0 18px 38px -26px rgba(6,42,36,.55);
+}
+body .fusion-panel{
+  background:linear-gradient(180deg,#ffffff 0%,#f8fbfa 100%);
+  border:1px solid rgba(15,118,110,.22);
+  border-radius:22px;
+  box-shadow:0 34px 90px -22px rgba(3,20,17,.62);
+  padding:18px;
+}
+body .fusion-panel .fusion-head b{font-size:15px;letter-spacing:-.01em;color:#0b3b36}
+body .fusion-panel .fusion-head .icon-btn{width:36px;height:36px;border-radius:12px}
+body .fusion-panel .fusion-label{color:#3c4d49}
+body .fusion-panel .fusion-label textarea{
+  border:1px solid #d5e5e1;border-radius:12px;padding:10px 12px;
+  box-shadow:inset 0 1px 2px rgba(6,42,36,.05);
+}
+body .fusion-panel .fusion-progress{border-radius:12px;font-weight:600}
+body .fusion-panel .fusion-progress-bar{height:8px;accent-color:#0f766e}
+
+/* --------------------------------------------------------------------------
+   11. Auth gate premium
+   -------------------------------------------------------------------------- */
+.auth-gate-card{
+  border:1px solid rgba(255,255,255,.65);
+  background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(247,252,251,.97));
+  -webkit-backdrop-filter:blur(18px);
+  backdrop-filter:blur(18px);
+}
+.auth-gate-card .eyebrow{color:#0b5a54;letter-spacing:.16em}
+.auth-logo{
+  background:linear-gradient(150deg,#e3fffa 0%,#8feadd 48%,#2bb7a4 100%);
+  color:#052b26;
+  box-shadow:0 18px 36px -16px rgba(45,212,191,.7), inset 0 1px 0 rgba(255,255,255,.85);
+  border:1px solid rgba(255,255,255,.6);
+}
+.auth-gate-card h1{letter-spacing:-.03em;font-weight:850}
+.google-login{
+  border-radius:14px;
+  border:1.5px solid #9cc3bc;
+  min-height:52px;
+  font-weight:800;
+  font-size:14.5px;
+  white-space:nowrap;
+  box-shadow:0 16px 32px -20px rgba(6,42,36,.55);
+  transition:border-color .16s ease, box-shadow .16s ease, background .16s ease, transform .16s ease;
+}
+.google-login:hover{border-color:rgba(15,118,110,.42);box-shadow:0 20px 36px -18px rgba(6,42,36,.6);transform:translateY(-1px)}
+.auth-status{border-radius:14px;border:1px solid rgba(15,118,110,.08)}
+.auth-hero{box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),0 22px 70px rgba(0,0,0,.32)}
+.auth-gate-card{padding-bottom:max(24px,env(safe-area-inset-bottom))}
+
+/* --------------------------------------------------------------------------
+   12. Responsif
+   -------------------------------------------------------------------------- */
+@media(max-width:820px){
+  .topbar{padding:12px 14px}
+  .topbar h1{font-size:21px}
+  .stat strong{font-size:32px}
+  body{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+  .bottom-nav{
+    left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));
+    height:66px;
+    border-radius:20px;
+    padding:6px;
+    background:rgba(255,255,255,.9);
+    -webkit-backdrop-filter:blur(18px) saturate(150%);
+    backdrop-filter:blur(18px) saturate(150%);
+    border:1px solid rgba(15,118,110,.16);
+    box-shadow:0 22px 44px -22px rgba(6,42,36,.6);
+  }
+  .bottom-nav button{
+    border-radius:15px;
+    font-size:19px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    min-width:0;
+    transition:background .16s ease,color .16s ease;
+  }
+  .bottom-nav .nav-ico{width:21px;height:21px}
+  .bottom-nav span{margin-top:0}
+  .bottom-nav button.active{
+    background:linear-gradient(135deg,#0f766e,#0b5a54);
+    color:#fff;
+    box-shadow:0 12px 22px -14px rgba(15,118,110,.85);
+  }
+  .bottom-nav span{font-size:9.5px;letter-spacing:.02em;font-weight:800}
+}
+@media(max-width:560px){
+  .stat{padding:14px}
+  .stat strong{font-size:28px}
+  .quick-grid button{padding:15px 8px}
+  .hero h2{letter-spacing:-.025em}
+  .hero-actions{flex-direction:column;align-items:stretch}
+  .hero-actions button{width:100%;white-space:nowrap}
+  .panel-head{gap:10px}
+  .panel-head>div{min-width:0}
+  .panel-head h3{font-size:16px;line-height:1.25}
+  .panel-head button,.panel-head .pill{padding:9px 12px;font-size:12.5px;min-height:40px}
+  .shell{padding:16px 12px 30px}
+}
+
+/* --------------------------------------------------------------------------
+   13. Kebolehcapaian & cetakan
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{
+    animation-duration:.001ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:.001ms!important;
+    scroll-behavior:auto!important;
+  }
+}
+@media print{
+  body{background:#fff}
+  .card{box-shadow:none;border-color:#ccc}
+}

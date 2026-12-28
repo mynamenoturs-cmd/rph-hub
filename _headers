@@ -9,5 +9,7 @@
   Cache-Control: no-store, max-age=0
 /style-v03334.css
   Cache-Control: no-store, max-age=0
+/style-premium.css
+  Cache-Control: no-store, max-age=0
 /manifest.webmanifest
   Cache-Control: no-cache
