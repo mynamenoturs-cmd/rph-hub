@@ -5587,6 +5587,7 @@ async function generateRphContent(){
   const disposition=lessonMapWeekDisposition(map);if(disposition.blocked){state.currentGeneratedRph=null;renderRphGate(null);$('#rphEmpty').innerHTML=`<b>RPH biasa tidak dijana.</b><br>Minggu ${week} ialah ${escapeHtml(disposition.reason||'minggu bukan PdP biasa')} berdasarkan RPT.`;$('#rphEmpty').classList.remove('hidden');$('#rphPreview').classList.add('hidden');return toast(`Minggu ${week}: RPH biasa tidak diperlukan.`,5500)}
   $('#rphEmpty').textContent='Membaca aktiviti sebenar pada halaman Buku Teks dan membina PdP source-first...';$('#rphEmpty').classList.remove('hidden');$('#rphPreview').classList.add('hidden');
   const approvedEngine=window.RphApprovedLibrary;
+  const freshAI=window.__RPH_FRESH_AI__?.enabled===true;
   let approvedContext=null;
   // AI mode deliberately bypasses the approved library. The library remains available
   // for historical/export reads, but a new Generate action must send fresh source-grounded
@@ -5607,7 +5608,7 @@ async function generateRphContent(){
     }
   }
   const ev=await lessonPageEvidence(map);const built=buildSourceActivities(map,ev,classId);
-  map=approvedContext?approvedContext.map:effectiveRphLessonMap(map,ev,built);
+  map=approvedContext?approvedContext.map:((freshAI&&window.rphFreshAiEffectiveMap)?window.rphFreshAiEffectiveMap(map,ev,built):effectiveRphLessonMap(map,ev,built));
   const validation=validateRphMap(map,ev,built);
   if(approvedContext){
     const pair=validation.checks.find(c=>c.n==='Objektif & kriteria khusus dan boleh ukur');
@@ -5622,10 +5623,10 @@ async function generateRphContent(){
   // pengenal subjek/sesi/halaman dan 60 minit padan. Lesson Map asal tidak diubah.
   const reviewedBm1=window.BmYear1W29S2Reference;
   const subjectRoute=rphSubjectKey(subjectId);
-  const wordSessionSelected=subjectRoute==='bm'
+  const wordSessionSelected=!freshAI&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026
     &&Number(map.week_no)===29&&Number(map.session_no)===2;
-  const exactWordSession=!approvedContext&&Boolean(reviewedBm1?.applies(map,{subjectKey:subjectRoute,lessonTime}));
+  const exactWordSession=!freshAI&&!approvedContext&&Boolean(reviewedBm1?.applies(map,{subjectKey:subjectRoute,lessonTime}));
   // A mismatched or unloaded Word module must NEVER quietly show generic content
   // while the user has selected the exact reference lesson. Do not alter the Lesson Map.
   if(wordSessionSelected&&!approvedContext&&!exactWordSession){
@@ -5645,12 +5646,12 @@ async function generateRphContent(){
     return toast(msg,9000);
   }
   if(exactWordSession)map=reviewedBm1.mapForPreview(map);
-  const uiEn=lessonLanguage(subjectId)==='en';const btRef=map.textbook_page_start?`${uiEn?'p.':'m/s'} ${map.textbook_page_start}${map.textbook_page_end&&map.textbook_page_end!==map.textbook_page_start?'–'+map.textbook_page_end:''}`:'—';let activities=built.activities.length?built.activities:(map.source_activities?[map.source_activities].filter(Boolean):[]);if(!activities.length&&map.source_evidence?.meta?.rpt_activity){activities=map.source_evidence.meta.rpt_activity.split(/[|;\n]/).map(s=>s.trim()).filter(s=>s.length>5)}let pedagogy=approvedContext?approvedContext.pedagogy:buildSourceAwarePedagogy(map,activities,btRef,uiEn,classId);if(!approvedContext&&window.BmYear1CanonicalRph?.applies(map,{subjectKey:rphSubjectKey(subjectId)})){pedagogy=window.BmYear1CanonicalRph.build(map,{activities,btRef,lessonTime,classId});}
+  const uiEn=lessonLanguage(subjectId)==='en';const btRef=map.textbook_page_start?`${uiEn?'p.':'m/s'} ${map.textbook_page_start}${map.textbook_page_end&&map.textbook_page_end!==map.textbook_page_start?'–'+map.textbook_page_end:''}`:'—';let activities=built.activities.length?built.activities:(map.source_activities?[map.source_activities].filter(Boolean):[]);if(!activities.length&&map.source_evidence?.meta?.rpt_activity){activities=map.source_evidence.meta.rpt_activity.split(/[|;\n]/).map(s=>s.trim()).filter(s=>s.length>5)}let pedagogy=approvedContext?approvedContext.pedagogy:((freshAI&&window.rphFreshAiBuildPedagogy)?window.rphFreshAiBuildPedagogy(map,activities,btRef,uiEn,classId):buildSourceAwarePedagogy(map,activities,btRef,uiEn,classId));if(!freshAI&&!approvedContext&&window.BmYear1CanonicalRph?.applies(map,{subjectKey:rphSubjectKey(subjectId)})){pedagogy=window.BmYear1CanonicalRph.build(map,{activities,btRef,lessonTime,classId});}
   if(exactWordSession)pedagogy=reviewedBm1.build(map,{activities,btRef,lessonTime,classId,subjectKey:rphSubjectKey(subjectId)});
   // Pakej sumber berstruktur untuk sesi BM1 Minggu 29 yang lain.
   // Jangan menandakan pelan berpandukan Lesson Map sebagai Word diluluskan.
   const w29Plans=window.BmYear1Week29SourcePlans;
-  const needsW29Plan=!approvedContext&&!exactWordSession&&subjectRoute==='bm'
+  const needsW29Plan=!freshAI&&!approvedContext&&!exactWordSession&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026
     &&Number(map.week_no)===29&&[1,3,4].includes(Number(map.session_no));
   if(needsW29Plan&&!w29Plans?.applies(map,{subjectKey:subjectRoute,lessonTime})){
@@ -5666,7 +5667,7 @@ async function generateRphContent(){
   // Minggu 30 ialah ulang kaji berasaskan sumber, bukan mengulangi langkah M29.
   // S3 ditangguh kerana label SP pada Buku Teks berbeza dengan RPT/DSKP.
   const w30Review=window.BmYear1Week30SourceReview;
-  const needsW30Review=!approvedContext&&subjectRoute==='bm'
+  const needsW30Review=!freshAI&&!approvedContext&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026
     &&Number(map.week_no)===30&&[1,2].includes(Number(map.session_no));
   if(needsW30Review&&!w30Review?.applies(map,{subjectKey:subjectRoute,lessonTime})){
@@ -5682,7 +5683,7 @@ async function generateRphContent(){
   // Minggu 31: sumber Buku Teks yang disahkan + langkah PdP khusus untuk S1-S5.
   // Bertahan pada Accuracy Gate asal, dan jangan fallback senyap ke pelan generik.
   const w31Plans=window.BmYear1Week31SourcePlans;
-  const needsW31Plan=!approvedContext&&subjectRoute==='bm'
+  const needsW31Plan=!freshAI&&!approvedContext&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026
     &&Number(map.week_no)===31&&[1,2,3,4,5].includes(Number(map.session_no));
   if(needsW31Plan&&!w31Plans?.applies(map,{subjectKey:subjectRoute,lessonTime})){
@@ -5698,7 +5699,7 @@ async function generateRphContent(){
   // Minggu 32 BM1: pelan sumber bagi S1-S4; metadata masih perlukan semakan guru.
   // Jangan lepas laluan umum jika sumber tidak lagi sepadan dengan Lesson Map.
   const w32Plans=window.BmYear1Week32SourcePlans;
-  const needsW32Plan=!approvedContext&&subjectRoute==='bm'
+  const needsW32Plan=!freshAI&&!approvedContext&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026
     &&Number(map.week_no)===32&&[1,2,3,4].includes(Number(map.session_no));
   if(needsW32Plan&&!w32Plans?.applies(map,{subjectKey:subjectRoute,lessonTime})){
@@ -5712,7 +5713,7 @@ async function generateRphContent(){
   if(needsW32Plan)pedagogy=w32Plans.build(map,{activities,btRef,lessonTime,classId,subjectKey:subjectRoute});
 
   const w33Plans=window.BmYear1Week33SourcePlans;
-  const needsW33Plan=!approvedContext&&subjectRoute==='bm'
+  const needsW33Plan=!freshAI&&!approvedContext&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026
     &&Number(map.week_no)===33&&[1,2,3,4,5].includes(Number(map.session_no));
   if(needsW33Plan&&!w33Plans?.applies(map,{subjectKey:subjectRoute,lessonTime})){
@@ -5726,7 +5727,7 @@ async function generateRphContent(){
 
   // Minggu 34: hanya tiga sesi yang disahkan pada RPT/DSKP/Buku Teks.
   const w34Plans=window.BmYear1Week34SourcePlans;
-  const needsW34Plan=!approvedContext&&subjectRoute==='bm'
+  const needsW34Plan=!freshAI&&!approvedContext&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026
     &&Number(map.week_no)===34&&[1,2,3].includes(Number(map.session_no));
   if(needsW34Plan&&!w34Plans?.applies(map,{subjectKey:subjectRoute,lessonTime})){
@@ -5741,7 +5742,7 @@ async function generateRphContent(){
   // Minggu 35: lima sesi RPT verified, setiap satu bertugas berbeza.
   // Jangan fallback ke pelan generik atau anggap draft ini Word diluluskan.
   const w35Plans=window.BmYear1Week35SourcePlans;
-  const needsW35Plan=!approvedContext&&subjectRoute==='bm'
+  const needsW35Plan=!freshAI&&!approvedContext&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026
     &&Number(map.week_no)===35&&[1,2,3,4,5].includes(Number(map.session_no));
   if(needsW35Plan&&!w35Plans?.applies(map,{subjectKey:subjectRoute,lessonTime})){
@@ -5756,7 +5757,7 @@ async function generateRphContent(){
   // BM1 M36: sesi 4 dan 5 berkongsi sumber m/s 146 tetapi
   // fasa PdP/hasil individu berbeza; semak sesi sebenar sebelum memilih.
   const w36Plans=window.BmYear1Week36SourcePlans;
-  const needsW36Plan=!approvedContext&&subjectRoute==='bm'
+  const needsW36Plan=!freshAI&&!approvedContext&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026
     &&Number(map.week_no)===36&&[1,2,3,4,5].includes(Number(map.session_no));
   if(needsW36Plan&&!w36Plans?.applies(map,{subjectKey:subjectRoute,lessonTime})){
@@ -5771,7 +5772,7 @@ async function generateRphContent(){
   // BM1 Minggu 37 S1–S3: sumber Buku Teks 147–149, enam fasa khusus.
   // S4 dipisahkan kerana RPT/DSKP (5.3.2) != label Buku Teks 150 (5.3.3 i,ii).
   const w37Plans=window.BmYear1Week37SourcePlans;
-  const isBm1W37=!approvedContext&&subjectRoute==='bm'
+  const isBm1W37=!freshAI&&!approvedContext&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026&&Number(map.week_no)===37;
   if(isBm1W37&&Number(map.session_no)===4){
     const message='Semakan kurikulum diperlukan untuk BM1 Minggu 37 Sesi 4: RPT/DSKP menyatakan SP 5.3.2 tetapi Buku Teks m/s 150 mencetak SP 5.3.3 (i)(ii). RPH belum boleh dijana sebagai kandungan khusus.';
@@ -5792,7 +5793,7 @@ async function generateRphContent(){
 
   // Minggu 28: aktiviti khusus buku m/s 103-108. PKJR S3 tidak direka.
   const w28Plans=window.BmYear1Week28SourcePlans;
-  const needsW28Plan=!approvedContext&&subjectRoute==='bm'
+  const needsW28Plan=!freshAI&&!approvedContext&&subjectRoute==='bm'
     &&Number(map.year)===1&&Number(map.academic_year)===2026
     &&Number(map.week_no)===28&&[1,2,3,4,5].includes(Number(map.session_no));
   if(needsW28Plan&&!w28Plans?.applies(map,{subjectKey:subjectRoute,lessonTime})){

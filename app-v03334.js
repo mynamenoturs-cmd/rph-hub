@@ -3,6 +3,7 @@
 document.write('<script src="rph-record-versions.js?v=safe-history-20261009j"><\/script>');
 document.write('<script src="rph-approved-library.js?v=safe-history-20261009j"><\/script>');
 document.write('<script src="app-v03334-original.js?v=safe-history-20261009j"><\/script>');
+document.write('<script src="rph-fresh-ai.js?v=fresh-ai-20261228a"><\/script>');
 document.write('<script src="rph-record-history-ui.js?v=safe-history-20261009j"><\/script>');
 document.write('<script src="rph-week-routing-hotfix.js?v=20261009i"><\/script>');
 document.write('<script src="lessonmap-review-hotfix.js?v=20260904a"><\/script>');

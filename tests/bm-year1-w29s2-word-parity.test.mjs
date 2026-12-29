@@ -83,10 +83,10 @@ assert.ok(source.indexOf('const validation=validateRphMap(map,ev,built)')<
   source.indexOf('const exactWordSession='),'Exact content may only be applied after original map validation');
 assert.ok(source.indexOf('if(exactWordSession)map=reviewedBm1.mapForPreview(map)')<
   source.indexOf('if(exactWordSession)pedagogy=reviewedBm1.build('));
-assert.ok(source.includes('if(!approvedContext&&window.BmYear1CanonicalRph?.applies'),'Canonical fallback must remain');
+assert.ok(source.includes('if(!freshAI&&!approvedContext&&window.BmYear1CanonicalRph?.applies'),'Canonical fallback must remain');
 assert.ok(source.includes('if(exactWordSession)pedagogy=reviewedBm1.build('),'Word content must override generic canonical for exact match');
 assert.ok(source.includes('data-rph-renderer="ag-v1"'),'RPH Hub A-G original cards must be kept');
-assert.ok(source.includes("const wordSessionSelected=subjectRoute==='bm'"),'Selection is checked against the actual BM route');
+assert.ok(source.includes("const wordSessionSelected=!freshAI&&subjectRoute==='bm'"),'Selection is checked against the actual BM route');
 assert.ok(source.includes('if(wordSessionSelected&&!approvedContext&&!exactWordSession)'), 'A matching BM1 W29 S2 must not silently fall back to generic');
 assert.ok(source.includes("Sesi dipilih: "),'Actual selected timetable/lesson-map session must be visible');
 assert.ok(source.includes("✓ PADAN WORD BM1 W29 S2"),'Word session route must have visible evidence on successful preview');

@@ -564,6 +564,7 @@ td select,td input{border-radius:10px;border-color:#ddd9cb}
 /* --------------------------------------------------------------------------
    8. Gerbang ketepatan, aliran RPH, pratonton
    -------------------------------------------------------------------------- */
+.accuracy-gate:empty{display:none}
 .accuracy-gate{
   border-radius:18px;
   border:1px solid rgba(13,16,48,.08);
@@ -594,6 +595,17 @@ td select,td input{border-radius:10px;border-color:#ddd9cb}
 @media(max-width:560px){
   .rph-generate-actions button{flex:1 1 100%;min-width:0;height:48px}
 }
+
+.rph-fresh-toggle{
+  display:flex;align-items:flex-start;gap:10px;
+  margin:0 0 14px;padding:14px 16px;
+  border:1px solid rgba(13,16,48,.08);border-radius:14px;
+  background:linear-gradient(180deg,#ffffff,#faf8f1);
+  color:#3f4260;font-size:12.5px;line-height:1.45;cursor:pointer;
+  box-shadow:0 12px 26px -24px rgba(13,16,48,.45);
+}
+.rph-fresh-toggle input{width:18px;height:18px;margin:1px 0 0;accent-color:var(--brand);flex:0 0 auto}
+.rph-fresh-toggle b{color:var(--ink)}
 
 .rph-preview{
   border-radius:26px;
