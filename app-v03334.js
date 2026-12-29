@@ -2,8 +2,8 @@
 // Keeps the canonical app blob unchanged while loading small patches after it.
 document.write('<script src="rph-record-versions.js?v=safe-history-20261009j"><\/script>');
 document.write('<script src="rph-approved-library.js?v=safe-history-20261009j"><\/script>');
-document.write('<script src="app-v03334-original.js?v=fusion-20261229c-safe-history-20261009j"><\/script>');
-document.write('<script src="rph-fresh-ai.js?v=fusion-20261229c-fresh-ai-20261228a"><\/script>');
+document.write('<script src="app-v03334-original.js?v=fusion-20261229d-safe-history-20261009j"><\/script>');
+document.write('<script src="rph-fresh-ai.js?v=fusion-20261229d-fresh-ai-20261228a"><\/script>');
 document.write('<script src="rph-record-history-ui.js?v=safe-history-20261009j"><\/script>');
 document.write('<script src="rph-week-routing-hotfix.js?v=20261009i"><\/script>');
 document.write('<script src="lessonmap-review-hotfix.js?v=20260904a"><\/script>');
@@ -112,6 +112,6 @@ document.write('<script src="rph-bm1-week37-source-plans.js?v=20261009i"><\/scri
 document.write('<script src="rph-bm1-week28-source-plans.js?v=20261009i"><\/script>');
 // Last-stage parity for BM2 W29 source-specific cards; no generator approval bypass.
 document.write('<script src="rph-bm2-week29-card-parity.js?v=20261010b"><\/script>');
-document.write('<script src="rph-fusion-edit.js?v=fusion-20261229c-fusion-ai-fresh-20261221a"><\/script>');
+document.write('<script src="rph-fusion-edit.js?v=fusion-20261229d-fusion-ai-fresh-20261221a"><\/script>');
 document.write('<script src="rph-quick-flow.js?v=quick-rph-flow-20261022a"><\/script>');
 document.write('<script src="rph-open-generation.js?v=open-gen-20261227a"><\/script>');

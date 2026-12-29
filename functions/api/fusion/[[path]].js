@@ -61,6 +61,38 @@ async function teacherFromBearer(request, env) {
   }
 }
 
+// Never forward raw model or gateway errors, tokens or lesson content.
+const failures = new Map([
+  ['INVALID_BLOCKS','Bilangan bahagian RPH tidak sah.'],
+  ['INVALID_BLOCK_FORMAT','Format bahagian RPH tidak sah.'],
+  ['INVALID_JSON','Format permintaan Fusion tidak sah.'],
+  ['INVALID_INSTRUCTION','Arahan kosong atau melebihi 2,000 aksara.'],
+  ['BLOCKS_TOO_LARGE','Kandungan RPH terlalu panjang.'],
+  ['UNAUTHORIZED','Sambungan pelayan RPH Hub ke Fusion tidak dibenarkan.'],
+  ['FUSION_SERVICE_TOKEN_NOT_CONFIGURED','Sambungan pelayan Fusion belum dikonfigurasi.'],
+  ['FUSION_MODEL_GATEWAY_NOT_CONFIGURED','Sambungan model Fusion belum dikonfigurasi.'],
+  ['MODEL_UNREACHABLE','Fusion tidak dapat menghubungi model dalam tempoh ditetapkan.'],
+  ['MODEL_REQUEST_FAILED','Penyedia model menolak atau gagal memproses permintaan.'],
+  ['INVALID_MODEL_RESPONSE','Model tidak memulangkan JSON yang sah.'],
+  ['INVALID_MODEL_BLOCKS','Bilangan atau format bahagian jawapan model tidak sepadan.'],
+  ['FUSION_TIMEOUT','Masa menunggu pelayan Fusion tamat.'],
+  ['FUSION_NETWORK','Pelayan Fusion tidak dapat dihubungi.'],
+  ['FUSION_RESPONSE','Respons pelayan Fusion tidak sah.']
+]);
+function failure(status, payload) {
+  const code = failures.has(payload?.error) ? payload.error : 'FUSION_RESPONSE';
+  const provider = code === 'MODEL_REQUEST_FAILED' && Number.isInteger(payload.status)
+    && payload.status >= 400 && payload.status <= 599 ? payload.status : null;
+  const hint = new Map([
+    [401,'Penyedia model menolak pengesahan pelayan.'],
+    [403,'Penyedia tidak membenarkan akses kepada model.'],
+    [404,'Semak alamat API dan model yang dipilih.'],
+    [429,'Had permintaan atau kuota penyedia dicapai. Cuba kemudian.']
+  ]).get(provider) || failures.get(code);
+  const http = [400,413,422,429,503,504].includes(status) ? status : 502;
+  return json({ok:false,error:code,detail:hint,fusionStatus:status,providerStatus:provider},http);
+}
+
 export async function bridge(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api\/fusion\/?/, '') || 'health';
@@ -119,13 +151,10 @@ export async function bridge(request, env) {
         workspace_id: body.workspace_id || null,
       }),
       signal: AbortSignal.timeout(300_000),
-    }).catch((e) => ({ ok: false, status: 502, text: async () => String(e?.message || e) }));
-
-    if (!r.ok) {
-      const detail = typeof r.text === 'function' ? await r.text() : '';
-      return json({ ok: false, error: 'FUSION gagal', status: r.status, detail: String(detail).slice(0, 800) }, 502);
-    }
-    const out = await r.json().catch(() => ({}));
+    }).catch(e => ({networkError:e?.name==='TimeoutError'?'FUSION_TIMEOUT':'FUSION_NETWORK'}));
+    if(r.networkError)return failure(r.networkError==='FUSION_TIMEOUT'?504:502,{error:r.networkError});
+    const out = await r.json().catch(() => null);
+    if(!r.ok || out?.ok!==true)return failure(r.status,out);
     return json({ ...out, teacher: teacher.email }, out.ok ? 200 : 422);
   }
 
