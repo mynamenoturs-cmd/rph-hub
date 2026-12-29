@@ -267,6 +267,12 @@ function setPill(){
   else{p.textContent=state.connected?'DIKUNCI • LOGIN':'OFFLINE';p.classList.add('demo');role.classList.add('hidden');$('#authButton').textContent='👤 Login'}
 }
 function clearProtectedState(){
+  resetDriveToken();
+  CLASSROOM_ASSIGNMENTS=[];
+  $('#rphClassroomBrowser')?.remove();
+  $('#rphPreview')?.replaceChildren();
+  $('#rphPreview')?.classList.add('hidden');
+  window.hubDisplay?.phase('idle');
   R2_AUTH_TICKET='';R2_AUTH_TICKET_EXP=0;
   clearSourceReadCache();
   referenceLibrariesLoaded=false;
@@ -420,6 +426,7 @@ function latestTpRows(classId,subjectId){
 function tpCounts(rows){const c=[0,0,0,0,0,0];rows.forEach(x=>{if(x.tp>=1&&x.tp<=6)c[x.tp-1]++});return c}
 function barsHtml(counts){const max=Math.max(1,...counts);return counts.map((n,i)=>`<div class="tp-row"><b>TP${i+1}</b><div class="bar"><i style="width:${Math.round(n/max*100)}%"></i></div><span>${n}</span></div>`).join('')}
 function renderDashboard(){
+  window.hubDisplay?.refresh();
   $('#statSubjects').textContent=state.subjects.length;$('#statSources').textContent=state.sources.length;$('#statStudents').textContent=state.students.length;
   const rows=latestTpRows();const med=median(rows.map(x=>Number(x.tp)));$('#statTp').textContent=med?`TP${med}`:'—';$('#tpBars').innerHTML=barsHtml(tpCounts(rows));
   const counts={};Object.keys(SOURCE_TYPES).forEach(k=>counts[k]=state.sources.filter(x=>x.source_type===k).length);
@@ -2731,7 +2738,9 @@ async function downloadGeneratedRph(){const ctx=state.currentGeneratedRph;if(!ct
 function printGeneratedRph(){const ctx=state.currentGeneratedRph;if(!ctx)return toast('Generate RPH dahulu.');syncGeneratedRphEdits();const preview=$('#rphPreview')?.cloneNode(true);if(!preview)return;preview.querySelectorAll('.no-print-export,.setup-actions,button,input,select,textarea').forEach(el=>el.remove());preview.querySelectorAll('[data-rph-edit]').forEach(el=>{el.removeAttribute('contenteditable');el.style.outline='';el.style.outlineOffset='';el.style.background='';});const reflection=currentReflectionData().text;if(reflection){const h=document.createElement('h3');h.textContent=ctx.uiEn?'Post-lesson Reflection':'Refleksi Selepas PdP';const p=document.createElement('p');p.textContent=reflection;preview.append(h,p)}const w=window.open('','_blank');if(!w)return toast(ctx.uiEn?'Print window was blocked. Allow pop-ups and try again.':'Tetingkap print disekat. Benarkan pop-up dan cuba lagi.');w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(generatedRphFileName(ctx).replace(/\.docx$/,''))}</title><style>body{font-family:Arial,sans-serif;color:#111;padding:28px;line-height:1.45}h1,h2,h3{margin:16px 0 8px}.rph-grid{display:grid;grid-template-columns:220px 1fr;border:1px solid #bbb}.rph-grid>div{padding:8px;border-bottom:1px solid #ddd}.rph-grid>div:nth-child(odd){font-weight:700;background:#f3f3f3}.source-trace{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.source-trace span{border:1px solid #bbb;padding:5px 8px;border-radius:12px}.group-card,.activity,.source-proof{border:1px solid #ccc;padding:10px;margin:8px 0;border-radius:8px}.rph-step-table{width:100%;border-collapse:collapse;margin:8px 0}.rph-step-table th,.rph-step-table td{border:1px solid #aaa;padding:8px;vertical-align:top;text-align:left}.rph-step-table th{width:29%;background:#f3f3f3}.rph-step-table th small{display:block;margin-top:3px}.rph-step-meta{margin-top:7px;padding-top:7px;border-top:1px dashed #aaa}details{display:none}@page{size:A4;margin:12mm}</style></head><body>${preview.innerHTML}</body></html>`);w.document.close();w.focus();setTimeout(()=>w.print(),350)}
 function loadGoogleIdentity(){if(window.google?.accounts?.oauth2)return Promise.resolve();return new Promise((resolve,reject)=>{let s=document.querySelector('script[data-drive-gis]');if(s){s.addEventListener('load',()=>resolve(),{once:true});s.addEventListener('error',()=>reject(new Error('Google Identity Services gagal dimuatkan.')),{once:true});return}s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.defer=true;s.dataset.driveGis='1';s.onload=()=>resolve();s.onerror=()=>reject(new Error('Google Identity Services gagal dimuatkan.'));document.head.appendChild(s)})}
 function driveAccountMode(){return $('#rphDriveAccountMode')?.value||'current'}
-function resetDriveToken(){DRIVE_ACCESS_TOKEN='';DRIVE_TOKEN_EXPIRES_AT=0;CLASSROOM_COURSES=[];const course=$('#rphClassroomCourse'),topic=$('#rphClassroomTopic');if(course)course.innerHTML='<option value="">Hubungkan Classroom dahulu</option>';if(topic)topic.innerHTML='<option value="">Tiada topik dipilih</option>'}
+function resetDriveToken(){
+  for(const id of ['hubDriveAuto','rphClassroomAuto']){const option=document.getElementById(id);if(option)option.checked=false;}
+DRIVE_ACCESS_TOKEN='';DRIVE_TOKEN_EXPIRES_AT=0;CLASSROOM_COURSES=[];const course=$('#rphClassroomCourse'),topic=$('#rphClassroomTopic');if(course)course.innerHTML='<option value="">Hubungkan Classroom dahulu</option>';if(topic)topic.innerHTML='<option value="">Tiada topik dipilih</option>'}
 async function requestDriveToken(mode='current'){
   if(mode==='current'&&DRIVE_ACCESS_TOKEN&&Date.now()<DRIVE_TOKEN_EXPIRES_AT-60000)return DRIVE_ACCESS_TOKEN;
   if(mode!=='current')resetDriveToken();
@@ -2747,6 +2756,7 @@ async function requestDriveToken(mode='current'){
         settled=true;
         if(resp?.error)return reject(new Error(resp.error_description||resp.error));
         if(!resp?.access_token)return reject(new Error('Google tidak memulangkan access token.'));
+        if(!state.user||state.user.email!==email||mode!==driveAccountMode())return reject(new Error('Akaun berubah. Sambung semula Google.'));
         DRIVE_ACCESS_TOKEN=resp.access_token;
         DRIVE_TOKEN_EXPIRES_AT=Date.now()+(Number(resp.expires_in||3600)*1000);
         resolve(DRIVE_ACCESS_TOKEN)
@@ -2791,11 +2801,22 @@ function showDriveSuccess(ctx,file,route){
   dlg.showModal();
 }
 async function ensureGeneratedRphDriveFile(ctx,token){
-  const edited=syncGeneratedRphEdits()||ctx.edited||{};const cacheKey=`${generatedRphFileName(ctx)}|${JSON.stringify(edited)}|${currentReflectionData().text||''}`;
-  if(ctx.googleDriveFile&&ctx.googleDriveFileCacheKey===cacheKey)return {file:ctx.googleDriveFile,route:ctx.googleDriveRoute||''};
+  if(ctx!==state.currentGeneratedRph||token!==DRIVE_ACCESS_TOKEN)throw Error('Sesi Drive berubah.');
+  if(ctx._drivePending)throw Error('Muat naik sedang berjalan.');
+  ctx._drivePending=true;
+  try{
+  const snapshot=()=>JSON.stringify([generatedRphEditableSnapshot(),currentReflectionData()]);
+  const before=snapshot();
+  const edited=syncGeneratedRphEdits()||ctx.edited||{};const cacheKey=`${generatedRphFileName(ctx)}|${JSON.stringify(edited)}|${before}`;
+  if(ctx.googleDriveFile&&ctx.googleDriveFileCacheKey===cacheKey&&driveOwners.get(ctx)===token)return {file:ctx.googleDriveFile,route:ctx.googleDriveRoute||''};
   const blob=await buildDocxBlob(ctx);let parent='root';const parts=driveFolderParts(ctx);for(const part of parts)parent=await ensureDriveFolder(token,part,parent);
-  const file=await uploadBlobToDrive(token,blob,generatedRphFileName(ctx),parent);ctx.googleDriveFile=file;ctx.googleDriveFileCacheKey=cacheKey;ctx.googleDriveRoute=parts.join(' / ');return {file,route:ctx.googleDriveRoute};
+  if(ctx!==state.currentGeneratedRph||token!==DRIVE_ACCESS_TOKEN)throw Error('Sesi Drive berubah.');
+  if(before!==snapshot())throw Error('Draf berubah sebelum muat naik. Semak semula.');
+  const file=await uploadBlobToDrive(token,blob,generatedRphFileName(ctx),parent);
+  driveOwners.set(ctx,token);ctx.googleDriveFile=file;ctx.googleDriveFileCacheKey=cacheKey;ctx.googleDriveRoute=parts.join(' / ');return {file,route:ctx.googleDriveRoute};
+  }finally{ctx._drivePending=false;}
 }
+const driveOwners=new WeakMap();
 async function uploadGeneratedRphToDrive(){const ctx=state.currentGeneratedRph;if(!ctx)return toast('Generate RPH dahulu.');const btn=$('#uploadRphDrive');if(btn)btn.disabled=true;try{const mode=driveAccountMode();const current=String(state.user?.email||'').trim();toast(ctx.uiEn?(mode==='current'?`Connecting as ${current||'signed-in account'}…`:'Choose a Google account…'):(mode==='current'?`Menyambung sebagai ${current||'akaun login semasa'}…`:'Pilih akaun Google…'),5000);const token=await requestDriveToken(mode),{file,route}=await ensureGeneratedRphDriveFile(ctx,token);showDriveSuccess(ctx,file,route)}catch(e){const raw=String(e?.message||'');const origin=/origin_mismatch/i.test(raw)?(ctx.uiEn?' Add this site to Google OAuth Authorized JavaScript origins.':' Tambahkan laman ini pada Google OAuth Authorized JavaScript origins.') : '';toast((ctx.uiEn?'Google Drive upload failed: ':'Upload Google Drive gagal: ')+raw+origin,8000)}finally{if(btn)btn.disabled=false}}
 
 async function listTeacherClassrooms(token){
@@ -2868,8 +2889,13 @@ function ensureRphClassroomBrowser(){
     </div>
 
     <label class="classroom-auto">
+      <input id="hubDriveAuto" type="checkbox">
+      <span>Simpan Word ke Google Drive selepas saya tekan Simpan RPH</span>
+    </label>
+    <small>Hubungkan akaun DELIMa dahulu. Draf Classroom turut menyimpan fail Word ke Drive. Tugasan pentadbir perlu dilampirkan dan dihantar sendiri.</small>
+    <label class="classroom-auto">
       <input id="rphClassroomAuto" type="checkbox">
-      <span>Auto cipta draf selepas Simpan RPH</span>
+      <span>Cipta draf bahan Classroom selepas Simpan RPH</span>
     </label>
 
     <div id="rphStudentAddWork"
@@ -3342,8 +3368,14 @@ async function createClassroomDraft(token,courseId,ctx,file,topicId=''){
 }
 async function sendGeneratedRphToClassroom({auto=false}={}){
   const ctx=state.currentGeneratedRph;if(!ctx)return toast('Generate RPH dahulu.');const courseId=$('#rphClassroomCourse')?.value,topicId=$('#rphClassroomTopic')?.value||'',course=CLASSROOM_COURSES.find(x=>x.id===courseId);if(!courseId){toast(auto?'Auto hantar belum dijalankan. Hubungkan dan pilih Google Classroom dahulu.':'Hubungkan dan pilih Google Classroom dahulu.',6000);return false}if(!course?.canPublish){toast('RPH hanya boleh dihantar ke Classroom yang anda ajar sebagai guru.',6000);return false}if(ctx.classroomDraftCourses?.includes(courseId)){toast('RPH ini sudah dihantar sebagai draf ke Classroom yang dipilih.',5000);return true}
+  if(ctx._classBusy||(!auto&&ctx._saveFlowBusy))return false;
+  ctx._classBusy=true;
+  const draftRevision=()=>JSON.stringify([generatedRphEditableSnapshot(),currentReflectionData()]);
+  const initialRevision=draftRevision();
   const btn=$('#sendRphClassroom');if(btn)btn.disabled=true;setClassroomStatus('Upload RPH dan cipta Material draf…');
-  try{const token=await requestDriveToken(driveAccountMode()),{file}=await ensureGeneratedRphDriveFile(ctx,token),material=await createClassroomDraft(token,courseId,ctx,file,topicId);ctx.classroomDraftCourses=[...(ctx.classroomDraftCourses||[]),courseId];setClassroomStatus(`Draf berjaya dihantar ke ${course?.name||'Google Classroom'}.`,'ok');toast(`Draf Google Classroom berjaya: ${course?.name||material.title}`,7000);return true}catch(error){setClassroomStatus(`Hantar gagal: ${error.message}`,'bad');toast('Google Classroom gagal: '+error.message,8000);return false}finally{if(btn)btn.disabled=false}
+  try{const token=await requestDriveToken(driveAccountMode()),{file}=await ensureGeneratedRphDriveFile(ctx,token);
+    if(initialRevision!==draftRevision()||ctx!==state.currentGeneratedRph||courseId!==$('#rphClassroomCourse')?.value||topicId!==($('#rphClassroomTopic')?.value||'')||token!==DRIVE_ACCESS_TOKEN||(auto&&!$('#rphClassroomAuto')?.checked))throw Error('Pilihan Classroom berubah. Semak semula.');
+    const material=await createClassroomDraft(token,courseId,ctx,file,topicId);ctx.classroomDraftCourses=[...(ctx.classroomDraftCourses||[]),courseId];setClassroomStatus(`Draf berjaya dihantar ke ${course?.name||'Google Classroom'}.`,'ok');toast(`Draf Google Classroom berjaya: ${course?.name||material.title}`,7000);return true}catch(error){setClassroomStatus(`Hantar gagal: ${error.message}`,'bad');toast('Google Classroom gagal: '+error.message,8000);return false}finally{ctx._classBusy=false;if(btn)btn.disabled=false}
 }
 
 function cleanSourceAnchor(v=''){return String(v||'').replace(/^\s*(?:RPT|BT|BA|Student['’]s Book|Workbook)\s*(?:m\/s|p\.)?\s*\d*\s*[:•-]?\s*/i,'').replace(/\s+/g,' ').trim()}
@@ -5567,6 +5599,9 @@ async function generateRph(){
   const btn=$('#generateRph'),box=$('#rphRoute')||$('#rphFreshAi');
   if(btn?.disabled)return;
   const job=new AbortController();
+  const hud=window.hubDisplay;
+  hud?.phase('session');
+  hud?.lock(true);
   if(btn)btn.disabled=true;
   if(box)box.disabled=true;
   state.currentGeneratedRph=null;
@@ -5577,8 +5612,12 @@ async function generateRph(){
   try{
     await withTimeout(generateRphContent(job.signal),150000,'Penjanaan RPH');
     const preview=$('#rphPreview');
-    if(preview&&!preview.classList.contains('hidden'))preview.scrollIntoView({behavior:'smooth',block:'start'});
+    if(preview&&!preview.classList.contains('hidden')){
+      hud?.phase('done');
+      preview.scrollIntoView({behavior:'smooth',block:'start'});
+    }else hud?.phase('blocked');
   }catch(error){
+    hud?.phase('error');
     console.error('Generate RPH failed:',error);
     state.currentGeneratedRph=null;
     clearSourceReadCache();
@@ -5590,7 +5629,7 @@ async function generateRph(){
     if(preview)preview.classList.add('hidden');
     $('#retryGenerateRph')?.addEventListener('click',generateRph,{once:true});
     toast('Jana RPH gagal: '+raw,8000);
-  }finally{job.abort();if(btn)btn.disabled=false;if(box)box.disabled=false}
+  }finally{hud?.lock(false);job.abort();if(btn)btn.disabled=false;if(box)box.disabled=false}
 }
 async function generateRphContent(signal=new AbortController().signal){
   const selection=()=>JSON.stringify(['rphClass','rphSubject','rphWeek','rphDate','rphSchedule','rphLessonMap','rphTime'].map(id=>document.getElementById(id)?.value).concat(state.user?.id));
@@ -5621,12 +5660,21 @@ async function generateRphContent(signal=new AbortController().signal){
       }
     }
   }
+  window.hubDisplay?.phase('source');
   const ev=await withTimeout(lessonPageEvidence(map),25000,'Bacaan sumber');
   signal.throwIfAborted();
   if(selected!==selection())throw Error('Pilihan sesi berubah. Jana semula.');
   const built=buildSourceActivities(map,ev,classId);
   map=approvedContext?approvedContext.map:(freshAI?ai.effectiveMap(map,ev,built):effectiveRphLessonMap(map,ev,built));
   const validation=validateRphMap(map,ev,built);
+  if(freshAI){
+    const strict=[['Lesson Map disahkan',map.verification_status==='verified'&&!map.__rphOpenDraft],
+      ['Tugasan Buku Teks sebenar dikesan',Number(built.exactTextbookCount)>0]];
+    for(const [n,ok] of strict){
+      const check=validation.checks.find(c=>c.n===n);
+      if(check)check.ok=Boolean(check.ok&&ok);else validation.checks.push({n,ok});
+    }
+  }
   if(approvedContext){
     const pair=validation.checks.find(c=>c.n==='Objektif & kriteria khusus dan boleh ukur');
     if(pair)pair.ok=approvedEngine.acceptedObjectivePair(approvedContext);
@@ -5669,6 +5717,7 @@ async function generateRphContent(signal=new AbortController().signal){
     $('#rphEmpty').textContent='AI Fusion sedang menjana RPH daripada sumber sesi ini…';
     let result;
     try{
+      window.hubDisplay?.phase('model');
       result=await ai.generate({map,activities,btRef,uiEn,lessonTime,subject:sub.name,signal});
     }catch(error){
       const msg=error.name==='TimeoutError'?'Masa menunggu melebihi 105 saat.':error.message;
@@ -5676,6 +5725,7 @@ async function generateRphContent(signal=new AbortController().signal){
     }
     signal.throwIfAborted();
     if(selected!==selection())throw Error('Pilihan sesi berubah. Jana semula.');
+    window.hubDisplay?.phase('verify');
     map=result.map;
     pedagogy=result.pedagogy;
     const after=validateRphMap(map,ev,built);
@@ -5999,9 +6049,41 @@ async function saveGeneratedRphRecord(ctx){
 }
 
 async function saveGeneratedRphAndMaybeClassroom(ctx){
-  const auto=Boolean($('#rphClassroomAuto')?.checked),saved=await saveGeneratedRphRecord(ctx);if(!saved||!auto)return saved;
-  if(!DRIVE_ACCESS_TOKEN||Date.now()>=DRIVE_TOKEN_EXPIRES_AT-60000){toast('RPH sudah disimpan. Hubungkan Google Classroom dahulu untuk mengaktifkan auto hantar.',6500);return true}
-  await sendGeneratedRphToClassroom({auto:true});return true;
+  if(!ctx||ctx._saveFlowBusy||ctx._classBusy)return false;
+  const save=$('#saveGeneratedRph');
+  const drive=$('#hubDriveAuto'),classroom=$('#rphClassroomAuto');
+  const auto=!!classroom?.checked,word=!!drive?.checked;
+  const target=()=>JSON.stringify([state.user?.id,driveAccountMode(),$('#rphClassroomCourse')?.value,$('#rphClassroomTopic')?.value]);
+  const snapshot=()=>JSON.stringify([generatedRphEditableSnapshot(),currentReflectionData()]);
+  const before=target(),revision=snapshot(),token=DRIVE_ACCESS_TOKEN;
+  ctx._saveFlowBusy=true;
+  if(save)save.disabled=true;
+  let saved=false;
+  try{
+    saved=await saveGeneratedRphRecord(ctx);
+    if(!saved||(!auto&&!word))return saved;
+    const notice=msg=>{setClassroomStatus(msg,'bad');toast(msg,7500);return true};
+    if(state.currentGeneratedRph!==ctx||before!==target()||revision!==snapshot()||auto!==!!classroom?.checked||word!==!!drive?.checked)
+      return notice('RPH disimpan. Pilihan atau draf berubah. Semak sebelum muat naik.');
+    if(!token||token!==DRIVE_ACCESS_TOKEN||Date.now()>=DRIVE_TOKEN_EXPIRES_AT-60000||driveAccountMode()!=='current')
+      return notice('RPH disimpan. Hubungkan akaun DELIMa dan tekan Muat naik Drive untuk salinan Word.');
+    const account=await driveJson('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',token,{signal:AbortSignal.timeout(12000)});
+    if(!account?.user?.emailAddress||normEmail(account.user.emailAddress)!==normEmail(state.user?.email))
+      return notice('RPH disimpan. Akaun Drive tidak sepadan dengan DELIMa. Sambung semula Google.');
+    if(ctx!==state.currentGeneratedRph||token!==DRIVE_ACCESS_TOKEN||before!==target()||revision!==snapshot()||word!==!!drive?.checked||auto!==!!classroom?.checked)
+      return notice('RPH disimpan. Pilihan berubah, muat naik dibatalkan.');
+    if(word){
+      await ensureGeneratedRphDriveFile(ctx,token);
+      setClassroomStatus('Salinan Word tersedia di Google Drive.','ok');
+      toast('RPH disimpan bersama salinan Word di Drive.',5500);
+    }
+    if(auto&&classroom.checked&&state.currentGeneratedRph===ctx&&before===target()&&revision===snapshot()&&token===DRIVE_ACCESS_TOKEN)
+      await sendGeneratedRphToClassroom({auto:true});
+    return true;
+  }catch(error){
+    const msg=saved?'RPH disimpan, tetapi muat naik Google gagal. Semak sambungan.':'Simpanan RPH gagal.';
+    setClassroomStatus(msg,'bad');toast(msg,7500);return saved;
+  }finally{ctx._saveFlowBusy=false;if(save)save.disabled=false;}
 }
 
 async function detectStandards(){if(!requireAuth())return;
@@ -6122,7 +6204,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261229g';
+const RPH_RUNTIME_RELEASE='20261230a';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

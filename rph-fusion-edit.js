@@ -104,6 +104,7 @@
   }
 
   function showError(message){
+    window.hubDisplay?.phase('editError');
     setPhase('Gagal: '+message,{tone:'error'});
     const result=document.getElementById('fusionResult');
     if(result)result.textContent='';
@@ -160,6 +161,7 @@
     catch(e){return showError(e.message||String(e));}
 
     // Visible immediately, before checking the teacher session or any network call.
+    window.hubDisplay?.phase('edit');
     runButton.disabled=true;
     applyButton.disabled=true;
     lastResult=null;lastNodes=null;
@@ -204,6 +206,7 @@
       lastResult={...merged,unchanged,previous};lastNodes=nodes;
       if(result)result.innerHTML=renderDiff(host,merged,nodes);
       applyButton.disabled=!merged.changed.length;
+      window.hubDisplay?.phase(merged.changed.length?'edited':'done');
       setPhase(merged.changed.length
         ? 'Selesai! '+merged.changed.length+' bahagian berubah. Semak dahulu, kemudian tekan Guna hasil.'
         : 'Selesai, tetapi tiada teks berubah. Cuba arahan yang lebih khusus.',
@@ -255,6 +258,7 @@
     });
     if(typeof syncGeneratedRphEdits==='function')syncGeneratedRphEdits();
     document.getElementById('fusionApply').disabled=true;
+    window.hubDisplay?.phase('done');
     toast('Suntingan digunakan pada DRAF. Semak dan tekan Simpan untuk rekod versi baharu.',6000);
   }
 

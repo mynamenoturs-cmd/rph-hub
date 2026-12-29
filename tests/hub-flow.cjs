@@ -1,0 +1,47 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const read=name=>fs.readFileSync(name,'utf8');
+const nodes={},el=id=>nodes[id]??={id,addEventListener(k,f){this[k]=f},setAttribute(){},dataset:{},parentElement:{style:{setProperty(){}}},classList:{toggle(){},contains(){return false}},querySelectorAll:()=>[]};
+const controls=['prefStyle','prefLength','game','pak','hands','diff'].map(el);
+controls.forEach((c,i)=>i<2?c.options=[{value:'default'},{value:'custom'}]:Object.assign(c,{type:'checkbox',defaultChecked:true}));
+el('hubPrefs').querySelectorAll=()=>controls;
+el('rphFreshAi').checked=true;
+const state={user:{id:'one',email:'teacher@example.invalid'},lessonMaps:[{verification_status:'verified'},{}]};
+const window={addEventListener(){}},data=new Map();
+vm.runInNewContext(read('hub-display.js'),{state,window,document:{getElementById:el,body:el('body'),addEventListener(){}},navigator:{},matchMedia:()=>({}),localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)}});
+const hud=window.hubDisplay;
+assert.equal(el('mapPercent').textContent,'50%');
+controls[0].value='custom';controls[2].checked=false;el('hubPrefs').change();
+assert.doesNotMatch(hud.instruction(),/Permainan/);
+state.user.id='two';assert.match(hud.instruction(),/default.*Permainan/);
+state.user.id='one';assert.match(hud.instruction(),/custom/);
+hud.lock(true);assert.ok(controls.every(c=>c.disabled));hud.lock(false);
+hud.phase('model');assert.match(el('hubPhase').textContent,/AI/);
+el('rphFreshAi').checked=false;el('rphRoute').change();assert.ok(el('hubCore').hidden);
+const app=read('app-v03334-original.js'),part=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
+const source=part('async function ensureGeneratedRphDriveFile','async function uploadGeneratedRphToDrive')+
+part('async function sendGeneratedRphToClassroom','function cleanSourceAnchor')+
+part('async function saveGeneratedRphAndMaybeClassroom','async function detectStandards');
+let uploads=0,drafts=0,saves=0;
+const ctx=state.currentGeneratedRph={};
+el('#rphClassroomCourse').value='abc';
+const env={state,$:el,AbortSignal,DRIVE_ACCESS_TOKEN:'mock',DRIVE_TOKEN_EXPIRES_AT:0,CLASSROOM_COURSES:[{id:'abc',canPublish:true}],driveAccountMode:()=>'current',requestDriveToken:async()=>'mock',normEmail:x=>x,driveJson:async()=>({user:{emailAddress:state.user.email}}),saveGeneratedRphRecord:async()=>!!++saves,generatedRphEditableSnapshot:()=>1,currentReflectionData:()=>2,syncGeneratedRphEdits:()=>({}),generatedRphFileName:()=>'test.docx',buildDocxBlob:async()=>({}),driveFolderParts:()=>[],uploadBlobToDrive:async()=>({id:++uploads}),createClassroomDraft:async()=>({title:String(++drafts)}),setClassroomStatus(){},toast(){}};
+vm.runInNewContext(source,env);
+(async()=>{
+const save=()=>env.saveGeneratedRphAndMaybeClassroom(ctx);
+await save();assert.equal(uploads,0);
+el('#hubDriveAuto').checked=el('#rphClassroomAuto').checked=true;
+await save();assert.equal(uploads,0);
+env.DRIVE_TOKEN_EXPIRES_AT=Date.now()+360000;
+const account=env.driveJson;env.driveJson=async()=>({user:{emailAddress:'other'}});
+await save();assert.equal(uploads,0);
+env.driveJson=account;
+const record=env.saveGeneratedRphRecord;
+env.saveGeneratedRphRecord=async()=>false;assert.equal(await save(),false);assert.equal(uploads,0);
+env.saveGeneratedRphRecord=async()=>{el('#rphClassroomCourse').value='other';return true};
+await save();assert.equal(uploads,0);
+el('#rphClassroomCourse').value='abc';env.saveGeneratedRphRecord=record;
+const n=saves;assert.deepEqual(await Promise.all([save(),save()]),[true,false]);assert.equal(saves,n+1);
+await save();assert.deepEqual([uploads,drafts],[1,1]);
+ctx.classroomDraftCourses=[];env.CLASSROOM_COURSES[0].canPublish=false;await save();assert.equal(drafts,1);
+console.log('HUD, preferences, Google opt-in, account, expiry, role and duplicate checks passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -27,10 +27,10 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  let mode='ok',calls=0,localCalls=0,payload;
  const requireAuth=()=>true,getClass=()=>({name:'Sample',year:1}),getSubject=()=>({name:'BM'}),
  selectedRphSchedule=()=>null,timetableLessonRoute=()=>({}),isAdmin=()=>true,
- selectVerifiedLessonMap=()=>({title:'Buah',sk:'1.1',sp:'1.1.1',week_no:1,year:1,session_no:1,textbook_page_start:8,objective:'OLD',source_evidence:{meta:{main_sp:'1.1.1'}}}),
+ selectVerifiedLessonMap=()=>({verification_status:mode==='draft'?'needs_review':'verified',title:'Buah',sk:'1.1',sp:'1.1.1',week_no:1,year:1,session_no:1,textbook_page_start:8,objective:'OLD',source_evidence:{meta:{main_sp:'1.1.1'}}}),
  rphResolvedLessonTime=()=> '60 minit',lessonMapWeekDisposition=()=>({}),
  lessonPageEvidence=async()=>({bt:[{page_no:8,content:'Buah'}],ba:[]}),
- buildSourceActivities=()=>({activities:['BT: Baca nama buah.']}),
+ buildSourceActivities=()=>({exactTextbookCount:mode==='missing'?0:1,activities:['BT: Baca nama buah.']}),
  windowMap=window.effectiveRphLessonMap=m=>m,validateRphMap=()=>({checks:[{ok:mode!=='gate'}]}),
  renderRphGate=()=>{},rphSubjectKey=()=>'bm',lessonLanguage=()=>'ms',
  buildSourceAwarePedagogy=()=>{localCalls++;return {penutup:'LOCAL'}},
@@ -66,10 +66,10 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  assert.match(ok.text,/AI Fusion.*sample/);assert.match(ok.text,/Hasil buah 11/);
  assert.doesNotMatch(ok.payload,/OLD|LOCAL|fake|Balas JSON/);assert.ok(ok.payload.includes("[[12]]"));assert.match(ok.payload,/Baca nama buah/);
  assert.equal(ok.calls,1);assert.equal(ok.localCalls,0);
- for(const m of ['auth','partial','echo','timeout','violation','change','gate']){
+ for(const m of ['auth','partial','echo','timeout','violation','change','gate','draft','missing']){
    const r=await run(m);
    assert.ok(r.hidden&&!r.active&&!r.text&&!r.localCalls,m);
-   assert.equal(r.retry,m!=='gate',m);
+   assert.equal(r.retry,!['gate','draft','missing'].includes(m),m);
  }
  elements.rphFreshAi.checked=false;
  const local=await run('ok');
