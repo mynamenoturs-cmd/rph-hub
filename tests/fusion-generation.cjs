@@ -1,0 +1,79 @@
+// Run from repository root with Node 24. No network or real session.
+const vm=require('node:vm');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const app=fs.readFileSync('app-v03334-original.js','utf8');
+const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf(start)));
+(async()=>{
+ const elements={};
+ function element(){
+   const flags=new Set();
+   return {value:'1',checked:true,addEventListener(){},scrollIntoView(){},removeAttribute(){},
+     classList:{add:k=>flags.add(k),remove:k=>flags.delete(k),contains:k=>flags.has(k)},
+     replaceChildren(){this.textContent=''},
+     set innerHTML(html){this.textContent=html;elements.retryGenerateRph=html.includes('retryGenerateRph')?element():null}};
+ }
+ for(const id of ['generateRph','rphFreshAi','rphClass','rphSubject','rphDate','rphWeek','rphTime','rphPreview','rphEmpty'])elements[id]=element();
+ const ctx=vm.createContext({performance,AbortSignal,AbortController,Response,DOMException,CustomEvent,
+   console:{error(){},warn(){}},setTimeout,clearTimeout,addEventListener(){},dispatchEvent(){},
+   document:{getElementById:id=>elements[id],querySelector:s=>elements[s.slice(1)],createElement:element,head:{appendChild(){}}}});
+ ctx.window=ctx;
+ const evaluate=(fn,arg)=>vm.runInContext('('+fn+')('+JSON.stringify(arg)+')',ctx);
+ vm.runInContext([
+ part('function withTimeout','// PostgREST'),part('function isLogicalObjectiveText','function measurableObjective'),
+ part('function rphContentStatusLabel','function rphBuildClosure'),
+ part('async function generateRph()','function generatedRphEditableElements'),
+ `const $=s=>document.querySelector(s),state={students:[],user:{id:'test'},client:{auth:{getSession:async()=>({data:{session:{access_token:'fake'}}})}}};
+ let mode='ok',calls=0,localCalls=0,payload;
+ const requireAuth=()=>true,getClass=()=>({name:'Sample',year:1}),getSubject=()=>({name:'BM'}),
+ selectedRphSchedule=()=>null,timetableLessonRoute=()=>({}),isAdmin=()=>true,
+ selectVerifiedLessonMap=()=>({title:'Buah',sk:'1.1',sp:'1.1.1',week_no:1,year:1,session_no:1,textbook_page_start:8,objective:'OLD',source_evidence:{meta:{main_sp:'1.1.1'}}}),
+ rphResolvedLessonTime=()=> '60 minit',lessonMapWeekDisposition=()=>({}),
+ lessonPageEvidence=async()=>({bt:[{page_no:8,content:'Buah'}],ba:[]}),
+ buildSourceActivities=()=>({activities:['BT: Baca nama buah.']}),
+ windowMap=window.effectiveRphLessonMap=m=>m,validateRphMap=()=>({checks:[{ok:mode!=='gate'}]}),
+ renderRphGate=()=>{},rphSubjectKey=()=>'bm',lessonLanguage=()=>'ms',
+ buildSourceAwarePedagogy=()=>{localCalls++;return {penutup:'LOCAL'}},
+ escapeHtml=s=>String(s??'').replaceAll('<','&lt;'),stageLabel=()=>'',snippet=()=>'',reflectionLabels=()=>({}),
+ rphAdditionalRowsHtml=()=>'',rphAssessmentDetailRows=()=>[],rphClosureDetailRows=()=>[],
+ rphLaneDetailsHtml=()=>'',rphInductionExtraHtml=()=>'',ensureRphClassroomBrowser=()=>{},
+ updateClassroomAssignmentActions=()=>{},toggleGeneratedRphEdit=()=>{},generateReflectionText=()=>{},
+ clearSourceReadCache=()=>{},toast=()=>{};
+ window.fetch=async(url,opts)=>{
+ if(url.endsWith('health'))return new Promise(()=>{});
+ calls++;payload=opts.body;
+ if(mode==='timeout')throw new DOMException('timeout','TimeoutError');
+ if(mode==='change')$('#rphClass').value='2';
+ if(mode==='pending')await new Promise(resolve=>window.finish=resolve);
+ const {blocks}=JSON.parse(payload);
+ if(mode!=='echo')blocks.forEach((b,i)=>b.text=i===0?'Murid dapat membaca 3 nama buah dengan tepat.':i===1?'Murid menyebut 3 nama buah dengan betul.':'Hasil buah '+i);
+ if(mode==='partial')blocks.pop();
+ return Response.json({ok:true,blocks,model:'sample',violations:mode==='violation'?['SP']:[]},{status:mode==='auth'?401:200});
+ };`].join('\n'),ctx);
+ vm.runInContext(fs.readFileSync('rph-fresh-ai.js','utf8'),ctx);
+ vm.runInContext(fs.readFileSync('rph-fusion-edit.js','utf8'),ctx);
+ const run=mode=>evaluate(async m=>{
+   mode=m;await generateRph();
+   return {calls,localCalls,payload,hidden:$('#rphPreview').classList.contains('hidden'),text:$('#rphPreview').textContent,error:$('#rphEmpty').textContent,active:!!state.currentGeneratedRph,retry:!!$('#retryGenerateRph')};
+ },mode);
+ const pending=run('pending');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.ok(ctx.finish, elements.rphEmpty.textContent);
+ assert.equal(await evaluate(()=>!state.currentGeneratedRph&&$('#rphPreview').classList.contains('hidden')&&$('#generateRph').disabled),true);
+ await evaluate(()=>finish());
+ const ok=await pending;
+ assert.ok(ok.active&&!ok.hidden,ok.error);
+ assert.match(ok.text,/AI Fusion.*sample/);assert.match(ok.text,/Hasil buah 11/);
+ assert.doesNotMatch(ok.payload,/OLD|LOCAL|fake/);assert.match(ok.payload,/Baca nama buah/);
+ assert.equal(ok.calls,1);assert.equal(ok.localCalls,0);
+ for(const m of ['auth','partial','echo','timeout','violation','change','gate']){
+   const r=await run(m);
+   assert.ok(r.hidden&&!r.active&&!r.text&&!r.localCalls,m);
+   assert.equal(r.retry,m!=='gate',m);
+ }
+ elements.rphFreshAi.checked=false;
+ const local=await run('ok');
+ assert.equal(local.calls,7);assert.equal(local.localCalls,1);assert.match(local.text,/LOCAL/);
+ console.log('PASS pending, success before health, authorization, incomplete, echo, timeout, violation, stale selection, gate, Library');
+
+})().catch(e=>{console.error(e);process.exitCode=1});

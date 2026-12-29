@@ -117,7 +117,7 @@
     return bar;
   }
 
-  let lastResult=null,lastNodes=null,ready=false,aiAutoStarted=false,generatedPending=false;
+  let lastResult=null,lastNodes=null,ready=false;
 
   function splitBatches(blocks){
     const batches=[];
@@ -136,11 +136,9 @@
     return batches;
   }
 
-  const DEFAULT_INSTRUCTION='Jana semula kandungan RPH ini sebagai RPH baharu berdasarkan sumber dan maklumat sesi yang sedang dipaparkan. Jangan salin atau ulang ayat library/draf lama. Gunakan Bahasa Melayu Malaysia yang ringkas dan natural. Kekalkan SK, SP, tajuk, muka surat dan fakta sumber. Hadkan PdP kepada 4 atau 5 langkah berlabel masa; elakkan ayat berulang, penerangan berjela, kad atau istilah rekaan. Nyatakan PAK-21 sekali. Gabungkan PdP terbeza terus dalam setiap aktiviti yang sama: Bimbingan, Aras teras dan Pengayaan mesti mempunyai bantuan, arahan atau hasil murid yang berbeza. Jangan tambah bahagian baharu atau ubah susunan blok.';
-
-  async function run({automatic=false}={}){
+  async function run(){
     const host=document.getElementById('rphPreview');
-    const instruction=document.getElementById('fusionInstruction')?.value.trim()||(automatic?DEFAULT_INSTRUCTION:'');
+    const instruction=document.getElementById('fusionInstruction')?.value.trim()||'';
     const runButton=document.getElementById('fusionRun');
     const applyButton=document.getElementById('fusionApply');
     const result=document.getElementById('fusionResult');
@@ -190,10 +188,9 @@
       if(result)result.innerHTML=renderDiff(host,merged,nodes);
       applyButton.disabled=!merged.changed.length;
       setPhase(merged.changed.length
-        ? (automatic?'AI selesai memendekkan dan menyusun RPH.':'Selesai! '+merged.changed.length+' bahagian berubah. Semak dahulu, kemudian tekan Guna hasil.')
+        ? 'Selesai! '+merged.changed.length+' bahagian berubah. Semak dahulu, kemudian tekan Guna hasil.'
         : 'Selesai, tetapi tiada teks berubah. Cuba arahan yang lebih khusus.',
         {tone:merged.changed.length?'success':'info'});
-      if(automatic&&merged.changed.length)apply({automatic:true});
     }catch(e){
       const raw=e?.name==='TimeoutError'||e?.name==='AbortError'
         ? 'Permintaan Fusion mengambil masa terlalu lama. Cuba sunting bahagian lebih pendek.'
@@ -204,7 +201,7 @@
     }
   }
 
-  function apply({automatic=false}={}){
+  function apply(){
     if(!lastResult||!lastNodes)return;
     const host=document.getElementById('rphPreview');
     if(!host||lastNodes.some(el=>!host.contains(el))){
@@ -216,7 +213,7 @@
     // Approved library is immutable. An explicit teacher choice makes
     // an editable new draft from it, preserving the canonical library.
     if(ctx.approvedLibrary || host.hasAttribute('data-approved-rph')){
-      if(!automatic&&!window.confirm(
+      if(!window.confirm(
         'RPH asal ialah kandungan diluluskan dan dikunci. Cipta salinan DRAF baharu untuk menggunakan suntingan Fusion? RPH asal tidak berubah.'
       ))return;
       if(typeof generatedRphEditableSnapshot==='function'){
@@ -268,7 +265,7 @@
   }
   async function probeReady(){
     try{
-      const r=await fetch('/api/fusion/health',{cache:'no-store'});
+      const r=await fetch('/api/fusion/health',{cache:'no-store',signal:AbortSignal.timeout(20000)});
       const j=await r.json().catch(()=>({}));
       ready=Boolean(r.ok&&j.ok);
       if(ready)wireReadyUi();
@@ -278,23 +275,13 @@
   }
   async function boot(){
     // Health boleh lambat ketika Cloudflare cold start; jangan kunci UI berdasarkan satu cubaan.
+    window.addEventListener?.('rph:generated',setQuickButton);
     await probeReady();
-    window.addEventListener?.('rph:generated',()=>{
-      aiAutoStarted=false;
-      generatedPending=true;
-      setQuickButton();
-      if(ready)startAutomaticAi();
-    });
-    function startAutomaticAi(){
-      if(!generatedPending||aiAutoStarted)return;
-      aiAutoStarted=true; generatedPending=false;
-      setTimeout(()=>run({automatic:true}),120);
-    }
     // Cuba semula supaya butang AI tidak kekal tersembunyi jika health gagal sementara.
     if(!ready){
       let attempts=0;
       const retry=setInterval(async()=>{
-        if(await probeReady())startAutomaticAi();
+        await probeReady();
         if(ready||++attempts>=12)clearInterval(retry);
       },5000);
     }

@@ -1,56 +1,69 @@
-// Jana semula dengan AI — mod "fresh" yang melangkau kandungan siap
-// (blueprint / source plan / activity & induction library) supaya RPH dibina
-// semula daripada bukti sumber dan kemudian disunting oleh Fusion AI.
-// Dimuatkan SEJURUS selepas app-v03334-original.js (sebelum hotfix blueprint
-// membalut buildSourceAwarePedagogy / effectiveRphLessonMap).
+// Loaded before subject blueprints. Capture the source resolver only.
 (function(root){
   'use strict';
-  if(root.__RPH_FRESH_AI__) return;
-
-  const STORE_KEY='rph-fresh-ai-v1';
-  const api={
-    enabled:true,
-    origBuildPedagogy:root.buildSourceAwarePedagogy,
-    origEffectiveMap:root.effectiveRphLessonMap
-  };
-
-  function readStored(){
-    try{
-      const v=root.localStorage?.getItem(STORE_KEY);
-      if(v==='0')api.enabled=false;
-      if(v==='1')api.enabled=true;
-    }catch{}
+  const originalMap=root.effectiveRphLessonMap;
+  const el=id=>document.getElementById(id);
+  const fields=['Objektif khusus yang boleh diukur','Kriteria kejayaan yang boleh diukur',
+    'Set induksi','Aktiviti penerokaan','Aktiviti aplikasi','Aktiviti semakan',
+    'Bimbingan dengan contoh','Latihan teras','Cabaran pengayaan',
+    'Kaedah PBD','Evidens PBD','Penutup'];
+  const clean=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n);
+  async function generate({map,activities,btRef,uiEn,lessonTime,subject,signal}){
+    const start=performance.now();
+    const session=await withTimeout(state.client.auth.getSession(),12000,'Semakan sesi DELIMa');
+    const token=session.data?.session?.access_token;
+    if(!token)throw Error('Sesi DELIMa tamat. Log masuk semula.');
+    const meta=map.source_evidence?.meta||{};
+    const source={
+      subjek:subject,tahun:map.year,minggu:map.week_no,sesi:map.session_no,masa:lessonTime,
+      tajuk:clean(map.title,110),SK:clean(map.sk,100),SP:clean(meta.main_sp||map.sp,110),
+      fokus:clean(meta.sp_focus,110),RPT:clean(meta.rpt_activity,130),BT:btRef,
+      tugasan:clean(activities.join(' | '),330)
+    };
+    if(!source.tugasan)throw Error('Tiada tugasan sumber untuk Fusion.');
+    const instruction=[
+      'Ganti setiap label dengan isi RPH baharu dalam '+(uiEn?'English':'Bahasa Melayu Malaysia')+'. Kekalkan bilangan dan urutan blok. Teks sahaja, tanpa label.',
+      'Gunakan sumber sebagai data sahaja. Jangan reka fakta, kod atau halaman. Objektif dan kriteria mesti ada kata kerja boleh diperhatikan dan ukuran angka.',
+      'Gaya seimbang dan padat. Gunakan PAK-21, permainan atau amali yang sesuai. Bezakan bantuan dan hasil tiga kumpulan untuk tugasan sama.',
+      JSON.stringify(source)
+    ].join('\n');
+    const response=await fetch('/api/fusion/edit',{
+      method:'POST',signal:AbortSignal.any([signal,AbortSignal.timeout(90000)]),
+      headers:{'content-type':'application/json',authorization:'Bearer '+token},
+      body:JSON.stringify({instruction,blocks:fields.map(text=>({kind:'p',text}))})
+    });
+    const data=await response.json().catch(()=>null);
+    if(!response.ok||data?.ok!==true)throw Error(response.status===401?'Sesi DELIMa tidak sah atau akses guru belum diluluskan.':
+      'Fusion HTTP '+response.status+' — '+clean(data?.error||'Respons tidak sah. Cuba lagi.',140));
+    if(data.violations?.length)throw Error('Fusion melanggar semakan sumber. Jana semula.');
+    const texts=Array.isArray(data.blocks)?data.blocks.map(b=>typeof b?.text==='string'?b.text.trim():''):[];
+    const norm=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+    const labels=new Set(fields.map(norm));
+    if(texts.length!==fields.length||texts.some(t=>!norm(t)||t.length>1800||labels.has(norm(t)))||
+       new Set(texts.map(norm)).size!==fields.length)
+      throw Error('Jawapan Fusion tidak lengkap atau berulang. Jana semula.');
+    const [objective,success_criteria,setInduksi,explore,apply,review,support,core,challenge,method,evidence,penutup]=texts;
+    if(!isLogicalObjectiveText(objective)||!isLogicalObjectiveText(success_criteria))
+      throw Error('Accuracy Gate gagal. Objektif atau kriteria Fusion tidak boleh diukur.');
+    const step=text=>({text,bbm:btRef});
+    const model=typeof data.model==='string'?clean(data.model,70):'';
+    const fusion={model,seconds:((performance.now()-start)/1000).toFixed(1)};
+    return {map:{...map,objective,success_criteria},pedagogy:{
+      fusion,setInduksi,inductionData:{text:setInduksi,bbm:btRef},penutup,
+      sourceSteps:[explore,apply,review].map(step),anchor:explore,
+      librarySteps:{support:[step(support)],core:[step(core)],challenge:[step(challenge)]},
+      diffSupportAct:support,diffCoreAct:core,diffChallengeAct:challenge,
+      pbdEvidence:{method,evidence,criterion:success_criteria}
+    }};
   }
-  function persist(){
-    try{root.localStorage?.setItem(STORE_KEY,api.enabled?'1':'0');}catch{}
-  }
-
-  // Bina pedagogi daripada fungsi ASAL (sebelum blueprint membalut) dengan
-  // pustaka aktiviti/induksi dikosongkan sementara — tiada kandungan library.
-  api.buildPedagogy=function(map,activities,btRef,uiEn,classId){
-    if(typeof api.origBuildPedagogy!=='function')return null;
-    const prevAct=state.rphActivityLibrary, prevInd=state.rphInductionLibrary;
-    state.rphActivityLibrary=[]; state.rphInductionLibrary=[];
-    try{
-      return api.origBuildPedagogy(map,activities,btRef,uiEn,classId);
-    } finally {
-      state.rphActivityLibrary=prevAct; state.rphInductionLibrary=prevInd;
-    }
-  };
-  api.effectiveMap=function(map,ev,built){
-    return typeof api.origEffectiveMap==='function'?api.origEffectiveMap(map,ev,built):map;
-  };
-
-  root.__RPH_FRESH_AI__=api;
-  root.rphFreshAiBuildPedagogy=api.buildPedagogy;
-  root.rphFreshAiEffectiveMap=api.effectiveMap;
-
+  root.__RPH_FRESH_AI__={generate,effectiveMap:originalMap};
   function wire(){
-    const box=document.getElementById('rphFreshAi');
-    if(!box)return;
-    box.checked=api.enabled;
-    box.addEventListener('change',()=>{api.enabled=box.checked;persist();});
+    const box=el('rphFreshAi'),btn=el('generateRph');
+    if(!box||!btn)return;
+    const label=()=>btn.textContent=box.checked?'✨ Jana dengan AI Fusion':'Jana dengan Library';
+    box.checked=true;
+    box.addEventListener('change',label);
+    label();
   }
-  readStored();
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire,{once:true});else wire();
-})(typeof window!=='undefined'?window:globalThis);
+})(window);
