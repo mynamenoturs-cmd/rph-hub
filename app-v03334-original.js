@@ -5564,7 +5564,7 @@ function extractBBM(map,activities,btRef,uiEn){const bbm=[];const page=btRef||''
 function selectedTeacherSchedule(){if(isAdmin())return null;return selectedRphSchedule()}
 async function generateRph(){
   if(!requireAuth())return;
-  const btn=$('#generateRph'),box=$('#rphFreshAi');
+  const btn=$('#generateRph'),box=$('#rphRoute')||$('#rphFreshAi');
   if(btn?.disabled)return;
   const job=new AbortController();
   if(btn)btn.disabled=true;
@@ -6122,23 +6122,37 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261009i';
+const RPH_RUNTIME_RELEASE='20261229c';
 function ensureRphRuntimeBadge(){
-  const btn=$('#generateRph');if(!btn||document.getElementById('rphRuntimeBadge'))return;
-  const badge=document.createElement('div');badge.id='rphRuntimeBadge';badge.className='source-trace';badge.style.margin='8px 0 0';
-  badge.innerHTML='<span>RPH Runtime '+RPH_RUNTIME_RELEASE+'</span><span>PWA auto-update aktif</span>';
-  btn.insertAdjacentElement('afterend',badge);
+  const btn=$('#generateRph');
+  if(!btn||document.getElementById('rphRuntimeBadge'))return;
+  const badge=document.createElement('div');
+  badge.id='rphRuntimeBadge';
+  badge.textContent='RPH Hub • '+RPH_RUNTIME_RELEASE;
+  btn.parentElement.insertAdjacentElement('afterend',badge);
+  if(!$('#rphRoute')||!window.__RPH_FRESH_AI__?.generate){
+    btn.disabled=true;
+    badge.textContent+=' • Modul tidak lengkap. ';
+    const link=document.createElement('a');
+    link.href='./?fusion='+RPH_RUNTIME_RELEASE;
+    link.textContent='Muat semula portal';
+    badge.appendChild(link);
+  }
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensureRphRuntimeBadge,{once:true});else ensureRphRuntimeBadge();
 if('serviceWorker' in navigator)window.addEventListener('load',async()=>{
-  let reloading=false;
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{
-    if(reloading||sessionStorage.getItem('rph-sw-reload-20261009i')==='1')return;
-    sessionStorage.setItem('rph-sw-reload-20261009i','1');reloading=true;location.reload();
-  });
   try{
-    const reg=await navigator.serviceWorker.register('./sw.js?v=20261009i',{updateViaCache:'none'});
-    await reg.update();
+    const reg=await navigator.serviceWorker.register('./sw.js?v='+RPH_RUNTIME_RELEASE,{updateViaCache:'none'});
+    const check=()=>reg.update().catch(error=>console.warn(error));
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{
+      const badge=$('#rphRuntimeBadge');
+      if(!badge||badge.querySelector('a'))return;
+      const link=document.createElement('a');
+      link.href='./?update='+Date.now();
+      link.textContent='Muat semula selepas simpan draf';
+      badge.append(' • ',link);
+    });
   }catch(error){console.warn(error)}
 });
 restoreHudState();

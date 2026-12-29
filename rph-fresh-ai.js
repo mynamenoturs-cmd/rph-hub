@@ -60,9 +60,14 @@
   function wire(){
     const box=el('rphFreshAi'),btn=el('generateRph');
     if(!box||!btn)return;
-    const label=()=>btn.textContent=box.checked?'✨ Jana dengan AI Fusion':'Jana dengan Library';
+    const label=()=>{
+      btn.textContent=box.checked?'✨ Jana dengan AI Fusion':'Jana dengan Library';
+      const info=el('rphModeInfo');
+      if(info)info.textContent=box.checked?'Jana draf baharu daripada sumber sesi tanpa templat Library.':'Gunakan Library dan templat sesi tanpa penjanaan AI.';
+    };
     box.checked=true;
     box.addEventListener('change',label);
+    el('rphLibraryMode')?.addEventListener('change',label);
     label();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire,{once:true});else wire();
