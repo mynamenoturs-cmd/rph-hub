@@ -26,17 +26,21 @@
   // Edit only the fields supported by RPH Hub's own edit/export mapping.
   // In particular, steps inside TABLE cells are intentionally included.
   // Immutable source/DSKP identifiers and textbook references are excluded.
-  function collect(host){
+  const textOf=node=>String(node.innerText||node.textContent||'').replace(/\s+/g,' ').trim();
+  function collect(host,instruction){
+    const stepsOnly=/^(?:sila\s+|tolong\s+)?(?:ringkas(?:kan)?|pendekkan|padatkan)\s+(?:semua\s+)?(?:langkah(?:-langkah)?|aktiviti)(?:\s+(?:pdp|pdpc|pengajaran dan pembelajaran))?(?:\s+sahaja)?[.!\s]*$/i.test(instruction);
     const nodes=[...host.querySelectorAll('[data-rph-edit]')].filter(el=>{
       const key=el.getAttribute('data-rph-edit')||'';
+      if(!textOf(el))return false;
+      if(stepsOnly)return /^(source|support|core|challenge)(?:\.\d+\.text|Fallback)$/.test(key);
       return /^(objective|successCriteria|pbdMethod|pbdEvidence|pbdCriterion|inductionText|closure)$/.test(key)
         || /\.text$/.test(key) || /Fallback$/.test(key);
     });
     const blocks=nodes.map(node=>({
       kind:'p',
-      text:String(node.innerText||node.textContent||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim()
+      text:textOf(node)
     }));
-    return {blocks,nodes};
+    return {blocks,nodes,stepsOnly};
   }
 
   function renderDiff(host,result,nodes){
@@ -102,7 +106,9 @@
   function showError(message){
     setPhase('Gagal: '+message,{tone:'error'});
     const result=document.getElementById('fusionResult');
-    if(result)result.innerHTML='<p class="fusion-bad">'+esc(message)+'</p>';
+    if(result)result.textContent='';
+    document.getElementById('fusionApply').disabled=true;
+    lastNodes=null;lastResult=null;
   }
 
   function toolbar(){
@@ -145,7 +151,8 @@
     if(!host||host.classList.contains('hidden'))return showError('Jana RPH dahulu sebelum menyunting.');
     if(!instruction)return showError('Sila masukkan arahan suntingan terlebih dahulu.');
 
-    const {blocks,nodes}=collect(host);
+    const {blocks,nodes,stepsOnly}=collect(host,instruction);
+    const unchanged=()=>nodes.every((node,i)=>host.contains(node)&&textOf(node)===blocks[i].text);
     if(!blocks.length)return showError('Tiada kandungan PdP yang boleh disunting dalam pratonton.');
     if(blocks.length>80)return showError('RPH mempunyai terlalu banyak bahagian untuk satu suntingan.');
     let batches;
@@ -169,22 +176,32 @@
         const response=await fetch(BRIDGE,{
           method:'POST',
           headers:{'content-type':'application/json',authorization:'Bearer '+t},
-          body:JSON.stringify({blocks:batch.blocks,instruction}),
-          signal:AbortSignal.timeout(90_000)
+          body:JSON.stringify({blocks:batch.blocks,instruction:stepsOnly
+            ? instruction+'. Pendekkan setiap langkah kepada satu ayat ringkas tanpa mengubah tugasan, masa atau aras bimbingan. Kekalkan langkah yang sudah ringkas.'
+            : instruction}),
+          signal:AbortSignal.timeout(105_000)
         });
         const data=await response.json().catch(()=>({}));
         if(!response.ok||!data.ok||!Array.isArray(data.blocks)||data.blocks.length!==batch.blocks.length){
           const detail=[data.error,data.detail].filter(Boolean).join(' — ');
           throw Error('HTTP '+response.status+': '+(detail||'Suntingan Fusion gagal.'));
         }
-        for(let j=0;j<data.blocks.length;j++)merged.blocks[batch.start+j]=data.blocks[j];
-        merged.changed.push(...(data.changed||[]).map(n=>n+batch.start));
+        for(let j=0;j<data.blocks.length;j++){
+          const b=data.blocks[j],index=batch.start+j;
+          if(typeof b?.text!=='string'||!b.text.trim())throw Error('Jawapan suntingan tidak lengkap.');
+          const next=b.text.trim();
+          if(stepsOnly&&next.length>=blocks[index].text.length)continue;
+          if(next!==blocks[index].text){
+            merged.blocks[index]={kind:'p',text:next};
+            merged.changed.push(index);
+          }
+        }
         merged.violations.push(...(data.violations||[]).map(v=>String(v)));
         merged.ms+=Number(data.ms)||0;
         setPhase('Selesai bahagian '+(i+1)+' daripada '+batches.length+'.',{busy:true,done:i+1,total:batches.length});
       }
-      if(!host.isConnected||state.currentGeneratedRph!==previous)throw Error('RPH telah berubah semasa Fusion berjalan. Jana semula dan cuba lagi.');
-      lastResult=merged;lastNodes=nodes;
+      if(!host.isConnected||!unchanged()||state.currentGeneratedRph!==previous)throw Error('RPH telah berubah semasa Fusion berjalan. Jana semula dan cuba lagi.');
+      lastResult={...merged,unchanged,previous};lastNodes=nodes;
       if(result)result.innerHTML=renderDiff(host,merged,nodes);
       applyButton.disabled=!merged.changed.length;
       setPhase(merged.changed.length
@@ -204,8 +221,8 @@
   function apply(){
     if(!lastResult||!lastNodes)return;
     const host=document.getElementById('rphPreview');
-    if(!host||lastNodes.some(el=>!host.contains(el))){
-      return toast('Pratonton sudah berubah. Jalankan suntingan Fusion semula.');
+    if(!host||state.currentGeneratedRph!==lastResult.previous||!lastResult.unchanged()){
+      return showError('Pratonton sudah berubah. Jalankan suntingan Fusion semula.');
     }
     const ctx=state.currentGeneratedRph;
     if(!ctx)return toast('Tiada RPH aktif.');
@@ -230,6 +247,7 @@
     }
 
     lastResult.blocks.forEach((block,i)=>{
+      if(!lastResult.changed.includes(i))return;
       const node=lastNodes[i];
       if(!node || !host.contains(node))return;
       const old=String(node.innerText||node.textContent||'').replace(/\s+/g,' ').trim();
