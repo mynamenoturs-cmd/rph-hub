@@ -41,7 +41,7 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  clearSourceReadCache=()=>{},toast=()=>{};
  window.fetch=async(url,opts)=>{
  if(url.endsWith('health'))return new Promise(()=>{});
- calls++;payload=opts.body;
+ calls++;payload=opts.body;if(JSON.parse(payload).generation!==true)throw Error("Generation mode missing");
  if(mode==='timeout')throw new DOMException('timeout','TimeoutError');
  if(mode==='change')$('#rphClass').value='2';
  if(mode==='pending')await new Promise(resolve=>window.finish=resolve);

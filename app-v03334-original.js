@@ -5575,14 +5575,14 @@ async function generateRph(){
   $('#rphEmpty').classList.remove('hidden');
   $('#rphEmpty').textContent='Menyemak pilihan sesi…';
   try{
-    await withTimeout(generateRphContent(job.signal),135000,'Penjanaan RPH');
+    await withTimeout(generateRphContent(job.signal),150000,'Penjanaan RPH');
     const preview=$('#rphPreview');
     if(preview&&!preview.classList.contains('hidden'))preview.scrollIntoView({behavior:'smooth',block:'start'});
   }catch(error){
     console.error('Generate RPH failed:',error);
     state.currentGeneratedRph=null;
     clearSourceReadCache();
-    const raw=error?.name==='TimeoutError'?'AI Fusion melebihi 90 saat. Cuba lagi.':String(error?.message||'Ralat tidak diketahui.');
+    const raw=error?.name==='TimeoutError'?'AI Fusion melebihi 105 saat. Cuba lagi.':String(error?.message||'Ralat tidak diketahui.');
     const sourceIssue=/RPH_SOURCE_FILES|Cloudflare R2|Google API|HTTP 5\d\d|failed to fetch|network|melebihi/i.test(raw);
     const hint=sourceIssue&&!job.signal.aborted&&!error?.fusion?' Fail sumber tidak dapat dibaca. Semak sambungan internet dan binding Cloudflare R2 (RPH_SOURCE_FILES), kemudian cuba lagi.':'';
     const empty=$('#rphEmpty'),preview=$('#rphPreview');
@@ -5671,7 +5671,7 @@ async function generateRphContent(signal=new AbortController().signal){
     try{
       result=await ai.generate({map,activities,btRef,uiEn,lessonTime,subject:sub.name,signal});
     }catch(error){
-      const msg=error.name==='TimeoutError'?'Masa menunggu melebihi 90 saat.':error.message;
+      const msg=error.name==='TimeoutError'?'Masa menunggu melebihi 105 saat.':error.message;
       throw Object.assign(new Error('AI Fusion gagal. '+msg),{fusion:true});
     }
     signal.throwIfAborted();
@@ -6122,7 +6122,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261229d';
+const RPH_RUNTIME_RELEASE='20261229e';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

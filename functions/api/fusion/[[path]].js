@@ -71,7 +71,11 @@ const failures = new Map([
   ['UNAUTHORIZED','Sambungan pelayan RPH Hub ke Fusion tidak dibenarkan.'],
   ['FUSION_SERVICE_TOKEN_NOT_CONFIGURED','Sambungan pelayan Fusion belum dikonfigurasi.'],
   ['FUSION_MODEL_GATEWAY_NOT_CONFIGURED','Sambungan model Fusion belum dikonfigurasi.'],
-  ['MODEL_UNREACHABLE','Fusion tidak dapat menghubungi model dalam tempoh ditetapkan.'],
+  ['MODEL_UNREACHABLE','Fusion tidak menerima respons daripada penyedia.'],
+  ['MODEL_TIMEOUT','Penyedia tidak melengkapkan jawapan dalam 65 saat.'],
+  ['MODEL_CONNECTION_FAILED','Sambungan ke penyedia gagal sebelum respons diterima.'],
+  ['MODEL_STREAM_FAILED','Jawapan penyedia terputus atau tidak lengkap.'],
+  ['MODEL_OUTPUT_LIMIT','Jawapan model melebihi had output.'],
   ['MODEL_REQUEST_FAILED','Penyedia model menolak atau gagal memproses permintaan.'],
   ['INVALID_MODEL_RESPONSE','Model tidak memulangkan JSON yang sah.'],
   ['INVALID_MODEL_BLOCKS','Bilangan atau format bahagian jawapan model tidak sepadan.'],
@@ -90,7 +94,8 @@ function failure(status, payload) {
     [429,'Had permintaan atau kuota penyedia dicapai. Cuba kemudian.']
   ]).get(provider) || failures.get(code);
   const http = [400,413,422,429,503,504].includes(status) ? status : 502;
-  return json({ok:false,error:code,detail:hint,fusionStatus:status,providerStatus:provider},http);
+  const ms=Number.isInteger(payload?.ms)&&payload.ms>=0&&payload.ms<=300000?payload.ms:null;
+  return json({ok:false,error:code,detail:ms===null?hint:hint+" ("+(ms/1000).toFixed(1)+" s)",fusionStatus:status,providerStatus:provider},http);
 }
 
 export async function bridge(request, env) {
@@ -148,6 +153,7 @@ export async function bridge(request, env) {
       body: JSON.stringify({
         blocks: body.blocks,
         instruction: body.instruction,
+        generation: body.generation === true && body.blocks.length === 12,
         workspace_id: body.workspace_id || null,
       }),
       signal: AbortSignal.timeout(300_000),

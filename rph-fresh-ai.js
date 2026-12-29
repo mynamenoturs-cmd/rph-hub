@@ -29,9 +29,9 @@
     ].join('\n');
     if(instruction.length>2000)throw Error('Arahan sumber melebihi had Fusion 2,000 aksara.');
     const response=await fetch('/api/fusion/edit',{
-      method:'POST',signal:AbortSignal.any([signal,AbortSignal.timeout(90000)]),
+      method:'POST',signal:AbortSignal.any([signal,AbortSignal.timeout(105000)]),
       headers:{'content-type':'application/json',authorization:'Bearer '+token},
-      body:JSON.stringify({instruction,blocks:fields.map(text=>({kind:'p',text}))})
+      body:JSON.stringify({generation:true,instruction,blocks:fields.map(text=>({kind:'p',text}))})
     });
     const data=await response.json().catch(()=>null);
     if(!response.ok||data?.ok!==true){
