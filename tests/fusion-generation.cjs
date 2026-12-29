@@ -30,8 +30,9 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  selectVerifiedLessonMap=()=>({verification_status:mode==='draft'?'needs_review':'verified',title:'Buah',sk:'1.1',sp:'1.1.1',week_no:1,year:1,session_no:1,textbook_page_start:8,objective:'OLD',source_evidence:{meta:{main_sp:'1.1.1'}}}),
  rphResolvedLessonTime=()=> '60 minit',lessonMapWeekDisposition=()=>({}),
  lessonPageEvidence=async()=>({bt:[{page_no:8,content:'Buah'}],ba:[]}),
- buildSourceActivities=()=>({exactTextbookCount:mode==='missing'?0:1,activities:['BT: Baca nama buah.']}),
- windowMap=window.effectiveRphLessonMap=m=>m,validateRphMap=()=>({checks:[{ok:mode!=='gate'}]}),
+ buildSourceActivities=()=>({exactTextbookCount:mode==='missing'?0:1,activities:['BT: Baca nama buah.', 'BT: '+ 'Murid membaca. '.repeat(35)+'Tugasan kedua.']}),
+ detail=window.rphStandardDetailFromSources=(map,code)=>({description:'Deskripsi tepat '+code}),
+ windowMap=window.effectiveRphLessonMap=m=>m,validateRphMap=m=>({checks:[{ok:mode!=='gate'},{n:'Objektif & kriteria khusus dan boleh ukur',ok:m.objective!=='OLD'||!$('#rphFreshAi').checked}]}),
  renderRphGate=()=>{},rphSubjectKey=()=>'bm',lessonLanguage=()=>'ms',
  buildSourceAwarePedagogy=()=>{localCalls++;return {penutup:'LOCAL'}},
  escapeHtml=s=>String(s??'').replaceAll('<','&lt;'),stageLabel=()=>'',snippet=()=>'',reflectionLabels=()=>({}),
@@ -64,7 +65,7 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  const ok=await pending;
  assert.ok(ok.active&&!ok.hidden,ok.error);
  assert.match(ok.text,/AI Fusion.*sample/);assert.match(ok.text,/Hasil buah 11/);
- assert.doesNotMatch(ok.payload,/OLD|LOCAL|fake|Balas JSON/);assert.ok(ok.payload.includes("[[12]]"));assert.match(ok.payload,/Baca nama buah/);
+ assert.doesNotMatch(ok.payload,/OLD|LOCAL|fake|Balas JSON/);assert.ok(ok.payload.includes("[[12]]"));assert.match(ok.payload,/Baca nama buah/);assert.match(ok.payload,/Tugasan kedua/);assert.match(ok.payload,/Deskripsi tepat 1.1.1/);
  assert.equal(ok.calls,1);assert.equal(ok.localCalls,0);
  for(const m of ['auth','partial','echo','timeout','violation','change','gate','draft','missing']){
    const r=await run(m);

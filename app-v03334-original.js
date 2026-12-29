@@ -267,6 +267,7 @@ function setPill(){
   else{p.textContent=state.connected?'DIKUNCI • LOGIN':'OFFLINE';p.classList.add('demo');role.classList.add('hidden');$('#authButton').textContent='👤 Login'}
 }
 function clearProtectedState(){
+  window.rphPlan?.reset();
   resetDriveToken();
   CLASSROOM_ASSIGNMENTS=[];
   $('#rphClassroomBrowser')?.remove();
@@ -4924,7 +4925,7 @@ function rphAdditionalRowsHtml(rows){
 function rphContentStatusLabel(ped,approved,uiEn){
   if(ped?.fusion){
     const {model,seconds}=ped.fusion;
-    return ['AI Fusion',model||'Model tidak dilaporkan',seconds+' s','Lesson Map • SK/SP • Buku Teks',uiEn?'Draft for review':'Draf untuk semakan'].join(' • ');
+    return ['AI Fusion',...(ped.fusion.tags||[]),model||'Model tidak dilaporkan',seconds+' s','Lesson Map • SK/SP • Buku Teks',uiEn?'Draft for review':'Draf untuk semakan'].join(' • ');
   }
   if(approved)return uiEn?'Approved source-locked RPH':'RPH diluluskan — kandungan dikunci';
   if(ped?.reviewedReferenceBm1)return uiEn?'Exact reviewed Word reference (not approval-locked)':'RPH rujukan Word sesi tepat (bukan kelulusan terkunci)';
@@ -5598,6 +5599,9 @@ async function generateRph(){
   if(!requireAuth())return;
   const btn=$('#generateRph'),box=$('#rphRoute')||$('#rphFreshAi');
   if(btn?.disabled)return;
+  if($('#rphFreshAi')?.checked){
+    try{window.rphPlan?.choice()}catch(error){window.hubDisplay?.phase('blocked');return toast(error.message,7000)}
+  }
   const job=new AbortController();
   const hud=window.hubDisplay;
   hud?.phase('session');
@@ -5610,7 +5614,7 @@ async function generateRph(){
   $('#rphEmpty').classList.remove('hidden');
   $('#rphEmpty').textContent='Menyemak pilihan sesi…';
   try{
-    await withTimeout(generateRphContent(job.signal),150000,'Penjanaan RPH');
+    await withTimeout(generateRphContent(job.signal),window.rphPlan?.extended()?225000:150000,'Penjanaan RPH');
     const preview=$('#rphPreview');
     if(preview&&!preview.classList.contains('hidden')){
       hud?.phase('done');
@@ -5668,6 +5672,8 @@ async function generateRphContent(signal=new AbortController().signal){
   map=approvedContext?approvedContext.map:(freshAI?ai.effectiveMap(map,ev,built):effectiveRphLessonMap(map,ev,built));
   const validation=validateRphMap(map,ev,built);
   if(freshAI){
+    // AI writes the new objective and success criteria. Validate those after generation.
+    validation.checks=validation.checks.filter(c=>c.n!=='Objektif & kriteria khusus dan boleh ukur');
     const strict=[['Lesson Map disahkan',map.verification_status==='verified'&&!map.__rphOpenDraft],
       ['Tugasan Buku Teks sebenar dikesan',Number(built.exactTextbookCount)>0]];
     for(const [n,ok] of strict){
@@ -5720,7 +5726,7 @@ async function generateRphContent(signal=new AbortController().signal){
       window.hubDisplay?.phase('model');
       result=await ai.generate({map,activities,btRef,uiEn,lessonTime,subject:sub.name,signal});
     }catch(error){
-      const msg=error.name==='TimeoutError'?'Masa menunggu melebihi 105 saat.':error.message;
+      const msg=error.name==='TimeoutError'?'Had masa penjanaan dicapai.':error.message;
       throw Object.assign(new Error('AI Fusion gagal. '+msg),{fusion:true});
     }
     signal.throwIfAborted();
@@ -5729,7 +5735,8 @@ async function generateRphContent(signal=new AbortController().signal){
     map=result.map;
     pedagogy=result.pedagogy;
     const after=validateRphMap(map,ev,built);
-    if(after.checks.some(c=>!c.ok)){renderRphGate(after);throw Error('Draf AI tidak lulus Accuracy Gate.');}
+    Object.assign(validation,after);renderRphGate(validation);
+    if(after.checks.some(c=>!c.ok)){throw Error('Draf AI tidak lulus Accuracy Gate.');}
   }else{
     pedagogy=approvedContext?approvedContext.pedagogy:buildSourceAwarePedagogy(map,activities,btRef,uiEn,classId);
   }
@@ -6204,7 +6211,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261230a';
+const RPH_RUNTIME_RELEASE='20261230b';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

@@ -63,16 +63,18 @@ async function teacherFromBearer(request, env) {
 
 // Never forward raw model or gateway errors, tokens or lesson content.
 const failures = new Map([
+  ['ROUTE_UNAVAILABLE','Pilihan model tidak tersedia. Semak pautan dan muat semula senarai model.'],
+  ['REVIEW_FAILED','Semakan AI kedua gagal. Tiada draf diluluskan secara automatik.'],
   ['INVALID_BLOCKS','Bilangan bahagian RPH tidak sah.'],
   ['INVALID_BLOCK_FORMAT','Format bahagian RPH tidak sah.'],
   ['INVALID_JSON','Format permintaan Fusion tidak sah.'],
-  ['INVALID_INSTRUCTION','Arahan kosong atau melebihi 2,000 aksara.'],
+  ['INVALID_INSTRUCTION','Arahan kosong atau terlalu panjang. Had draf 6,000 aksara dan suntingan 2,000 aksara.'],
   ['BLOCKS_TOO_LARGE','Kandungan RPH terlalu panjang.'],
   ['UNAUTHORIZED','Sambungan pelayan RPH Hub ke Fusion tidak dibenarkan.'],
   ['FUSION_SERVICE_TOKEN_NOT_CONFIGURED','Sambungan pelayan Fusion belum dikonfigurasi.'],
   ['FUSION_MODEL_GATEWAY_NOT_CONFIGURED','Sambungan model Fusion belum dikonfigurasi.'],
   ['MODEL_UNREACHABLE','Fusion tidak menerima respons daripada penyedia.'],
-  ['MODEL_TIMEOUT','Penyedia tidak melengkapkan jawapan dalam 65 saat.'],
+  ['MODEL_TIMEOUT','Penyedia tidak melengkapkan jawapan dalam had masa.'],
   ['MODEL_CONNECTION_FAILED','Sambungan ke penyedia gagal sebelum respons diterima.'],
   ['MODEL_STREAM_FAILED','Jawapan penyedia terputus atau tidak lengkap.'],
   ['MODEL_OUTPUT_LIMIT','Jawapan model melebihi had output.'],
@@ -135,6 +137,23 @@ export async function bridge(request, env) {
     teacher = { email: 'dev-bypass@localhost', id: 'dev' };
   }
 
+  // The browser cannot choose another teacher's grant. Only send a pseudonymous identifier.
+  const pairing=async()=>{
+    const bytes=new TextEncoder();
+    const key=await crypto.subtle.importKey('raw',bytes.encode(serviceToken),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const digest=await crypto.subtle.sign('HMAC',key,bytes.encode('rph-link-v1:'+teacher.id));
+    return 'RPH-'+Array.from(new Uint8Array(digest,0,16),v=>v.toString(16).padStart(2,'0')).join('');
+  };
+  if(path==='models'&&request.method==='GET'){
+    const code=await pairing();
+    const r=await fetch(fusionBase+'/v1/skills/rph/edit',{
+      method:'POST',headers:{authorization:'Bearer '+serviceToken,'x-rph-link':code,'content-type':'application/json'},
+      body:JSON.stringify({catalog:true}),signal:AbortSignal.timeout(20000)
+    }).catch(()=>null);
+    const data=r?.ok?await r.json().catch(()=>null):null;
+    if(!Array.isArray(data?.sources))return failure(503,{error:'ROUTE_UNAVAILABLE'});
+    return json({ok:true,code,sources:data.sources.map(({id,name,models,automatic})=>({id,name,models,automatic}))});
+  }
   if (path === 'edit') {
     const body = await request.json().catch(() => null);
     if (!body || !Array.isArray(body.blocks) || !body.blocks.length) {
@@ -147,12 +166,14 @@ export async function bridge(request, env) {
     const headers = {
       'content-type': 'application/json',
       authorization: `Bearer ${serviceToken}`,
+      'x-rph-link':await pairing(),
     };
 
     const r = await fetch(`${fusionBase}/v1/skills/rph/edit`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
+        route:body.route,
         blocks: body.blocks,
         instruction: body.instruction,
         generation: body.generation === true && body.blocks.length === 12,
@@ -163,6 +184,7 @@ export async function bridge(request, env) {
     if(r.networkError)return failure(r.networkError==='FUSION_TIMEOUT'?504:502,{error:r.networkError});
     const out = await r.json().catch(() => null);
     if(!r.ok || out?.ok!==true)return failure(r.status,out);
+    if(body.route&&(!out.provider||out.mode!==body.route.mode||out.format!==body.route.format))return failure(503,{error:'ROUTE_UNAVAILABLE'});
     return json({ ...out, teacher: teacher.email }, out.ok ? 200 : 422);
   }
 

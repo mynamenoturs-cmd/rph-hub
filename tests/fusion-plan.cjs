@@ -1,0 +1,21 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const nodes={},get=id=>nodes[id]??={value:'',addEventListener(){},selectedOptions:[],replaceChildren(...items){this.items=items;this.value=items[0]?.value||''}};
+const state={user:{id:'a'},client:{auth:{getSession:async()=>({data:{session:{access_token:'local'}}})}}};
+const sources=[{id:'worker',name:'Xyrus',models:['m1','m2'],automatic:['m1']},{id:'p',name:'JeRouter',models:['flash'],automatic:['flash']}];
+const env={state,document:{getElementById:get,addEventListener(){}},window:{},Option:class{constructor(label,value){this.value=value}},AbortSignal,fetch:async()=>Response.json({code:'sample',sources})};
+get('rphFreshAi').checked=true;get('planMode').value='balanced';get('planFormat').value='standard';get('planSource').value='worker';
+vm.runInNewContext(fs.readFileSync('rph-plan.js','utf8').replace('window.rphPlan={reset,','window.rphPlan={identify,reset,'),env);
+const plan=env.window.rphPlan;
+(async()=>{
+assert.equal(plan.choice().provider,'worker');
+await get('planLoad').onclick();
+get('planSource').value='p';get('planSource').onchange();get('planMode').value='manual';
+assert.equal(plan.choice().model,'flash');
+get('planBackup').value='worker';assert.equal(plan.choice().backup,'worker');
+get('planMode').value='premium';get('planMode').onchange();
+assert.equal(plan.choice().backup,undefined);
+get('planFormat').value='custom';assert.throws(()=>plan.choice(),/Word/);assert.equal(plan.choice(true).format,'standard');
+assert.deepEqual(Array.from(plan.identify(['Nama murid: Sample','Objektif Pembelajaran','KBAT','PBD'])),['objektif','pbd','kbat']);
+state.user.id='b';plan.account();assert.equal(plan.choice().provider,'worker');assert.equal(get('planCode').value,'');
+console.log('PASS model choices, backup opt-in, custom heading privacy and account reset');
+})().catch(e=>{console.error(e);process.exitCode=1});

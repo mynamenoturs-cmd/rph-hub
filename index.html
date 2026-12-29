@@ -8,7 +8,7 @@
   <title>e-RPH & PBD Hub Secure v0.3.3.34</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style-v03334.css" />
-  <link rel="stylesheet" href="style-premium.css?v=20261230a" />
+  <link rel="stylesheet" href="style-premium.css?v=20261230b" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" integrity="sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
@@ -17,7 +17,7 @@
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <link rel="stylesheet" href="hub-display.css?v=20261230a">
+  <link rel="stylesheet" href="hub-display.css?v=20261230b">
 </head>
 <body class="auth-locked">
   <svg id="rphIconSprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -352,6 +352,26 @@
           </div>
           <small id="rphModeInfo" aria-live="polite">Jana draf baharu daripada sumber sesi tanpa templat Library.</small>
         </fieldset>
+        <details id="aiPlan">
+          <summary>Model &amp; format <span id="planSummary">Xyrus · Balanced · Standard</span></summary>
+          <fieldset id="planControls">
+            <div class="prefGrid">
+              <label>Provider<select id="planSource"><option value="worker">Xyrus (Worker)</option></select></label>
+              <label>Mod<select id="planMode"><option value="balanced">Balanced</option><option value="instant">Instant</option><option value="advanced">Advanced</option><option value="premium">Premium · 2 panggilan</option><option value="manual">Manual</option><option value="auto">Auto</option></select></label>
+              <label id="manualField" hidden>Model<select id="planModel"></select></label>
+              <label>Format RPH<select id="planFormat"><option value="standard">Standard</option><option value="compact">Compact</option><option value="professional">Professional</option><option value="observation">Pencerapan</option><option value="custom">Templat Word</option></select></label>
+              <label id="backupField">Provider sandaran<select id="planBackup"><option value="">Tiada</option></select></label>
+            </div>
+            <small id="planHint"></small>
+            <label hidden id="wordField">Contoh sekolah (.docx)<input id="planWord" type="file" accept=".docx"><small id="wordHint">Hanya tajuk bahagian dikenal pasti pada peranti. Struktur A–G dikekalkan.</small></label>
+            <div class="planActions"><button type="button" class="ghost" id="planLoad">Muat semula model</button><a href="https://fusion-e5y.pages.dev/" target="_blank" rel="noopener noreferrer">Buka Fusion ↗</a></div>
+            <small role="status" id="planStatus"></small>
+            <details id="planLink"><summary>Paut provider Fusion</summary>
+              <small>Salin kod akaun sendiri. Dalam Fusion → Providers, pilih Sync models dan Paut / putus RPH. Tampal kod, sahkan dan muat semula model di sini. Jangan kongsi kod ini.</small>
+              <input id="planCode" readonly aria-label="Kod pautan RPH" placeholder="Muat semula model untuk kod">
+            </details>
+          </fieldset>
+        </details>
         <details id="hubPrefs">
           <summary>Gaya pengajaran <span id="prefSummary"></span></summary>
           <div class="prefGrid">
@@ -446,7 +466,8 @@
 
   <dialog id="driveSuccessDialog"><form method="dialog" class="setup-card"><div class="panel-head"><div><div class="eyebrow">GOOGLE DRIVE</div><h3 id="driveSuccessTitle">Upload Berjaya</h3></div><button class="icon-btn" value="cancel">✕</button></div><p id="driveSuccessMsg">Fail berjaya dimuat naik ke Google Drive.</p><p><b id="driveSuccessFile">—</b></p><p id="driveSuccessRoute">—</p><div class="setup-actions"><button id="driveOpenLink" type="button" class="primary">Buka di Drive</button><button value="cancel" class="ghost">Tutup</button></div></form></dialog>
 
-  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261230a"></script>
-  <script src="hub-display.js?v=20261230a"></script>
+  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261230b"></script>
+  <script src="rph-plan.js?v=20261230b"></script>
+  <script src="hub-display.js?v=20261230b"></script>
 </body>
 </html>

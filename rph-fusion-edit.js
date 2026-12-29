@@ -170,6 +170,8 @@
     const previous=state.currentGeneratedRph;
     const merged={ok:true,blocks:blocks.map(b=>({...b})),changed:[],violations:[],ms:0};
     try{
+      const route=window.rphPlan?.choice(true);
+      const used=new Set();
       const t=await sessionToken();
       if(!t)throw Error('Sesi DELIMa tidak dijumpai. Log masuk semula sebelum menyunting.');
       for(let i=0;i<batches.length;i++){
@@ -178,16 +180,17 @@
         const response=await fetch(BRIDGE,{
           method:'POST',
           headers:{'content-type':'application/json',authorization:'Bearer '+t},
-          body:JSON.stringify({blocks:batch.blocks,instruction:stepsOnly
+          body:JSON.stringify({route,blocks:batch.blocks,instruction:stepsOnly
             ? instruction+'. Pendekkan setiap langkah kepada satu ayat ringkas tanpa mengubah tugasan, masa atau aras bimbingan. Kekalkan langkah yang sudah ringkas.'
             : instruction}),
-          signal:AbortSignal.timeout(105_000)
+          signal:AbortSignal.timeout(route?.backup?140000:105_000)
         });
         const data=await response.json().catch(()=>({}));
         if(!response.ok||!data.ok||!Array.isArray(data.blocks)||data.blocks.length!==batch.blocks.length){
           const detail=[data.error,data.detail].filter(Boolean).join(' — ');
           throw Error('HTTP '+response.status+': '+(detail||'Suntingan Fusion gagal.'));
         }
+        if(data.model)used.add([data.provider,data.model,data.fallback?"sandaran":""].filter(Boolean).join(" · "));
         for(let j=0;j<data.blocks.length;j++){
           const b=data.blocks[j],index=batch.start+j;
           if(typeof b?.text!=='string'||!b.text.trim())throw Error('Jawapan suntingan tidak lengkap.');
@@ -207,9 +210,9 @@
       if(result)result.innerHTML=renderDiff(host,merged,nodes);
       applyButton.disabled=!merged.changed.length;
       window.hubDisplay?.phase(merged.changed.length?'edited':'done');
-      setPhase(merged.changed.length
+      setPhase((used.size?[...used].join(', ')+' — ':'')+(merged.changed.length
         ? 'Selesai! '+merged.changed.length+' bahagian berubah. Semak dahulu, kemudian tekan Guna hasil.'
-        : 'Selesai, tetapi tiada teks berubah. Cuba arahan yang lebih khusus.',
+        : 'Selesai, tetapi tiada teks berubah. Cuba arahan yang lebih khusus.'),
         {tone:merged.changed.length?'success':'info'});
     }catch(e){
       const raw=e?.name==='TimeoutError'||e?.name==='AbortError'

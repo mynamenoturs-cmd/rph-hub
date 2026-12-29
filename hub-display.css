@@ -71,3 +71,16 @@
 }
 @media(max-width:390px){.prefGrid,.prefChoices{grid-template-columns:1fr}.topbar .eyebrow{letter-spacing:.07em;font-size:9px}}
 @media print{#hubCore,#hubPrefs,#hubTheme{display:none!important}}
+#aiPlan{grid-column:1/-1;min-width:0;padding:14px;border:1px solid #ced8ef;border-radius:16px;background:#f6f9ff;color:#202951;overflow-wrap:anywhere}
+#aiPlan [hidden],#aiPlan[hidden]{display:none!important}
+#aiPlan summary{font-size:14px;font-weight:750;cursor:pointer}
+#planSummary{display:inline-block;font-size:12px;font-weight:600;color:#445888;margin-left:6px}
+#planControls{min-width:0;border:0;margin:0;padding:0}
+#aiPlan small{display:block;font-size:13px;line-height:1.5;color:#485273;margin:8px 0}
+#aiPlan :is(input,select){max-width:100%;min-width:0;width:100%;background:white;color:#172241}
+#aiPlan label{min-width:0;color:#222a4c}
+.planActions{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.planActions a{font-weight:650;color:#334795;font-size:14px}
+#aiPlan .planActions button{background:white;color:#253776;border:1px solid #bbc8e3;font-size:13px;width:auto}
+#planLink{border-top:1px solid #d3dcf0;padding-top:10px}
+#planLink summary{font-size:13px}

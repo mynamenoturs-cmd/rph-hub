@@ -58,6 +58,7 @@
     load();sync();
   };
   function refresh(){
+    window.rphPlan?.account();
     load();
     const maps=state.lessonMaps||[],count=maps.filter(m=>m.verification_status==='verified').length;
     const percent=maps.length?Math.round(count/maps.length*100):0;
@@ -89,7 +90,7 @@
     if(!show||loading)return;
     loading=true;
     try{
-      const {createOrb}=await import('./hub-orb.js?v=20261230a');
+      const {createOrb}=await import('./hub-orb.js?v=20261230b');
       scene=await createOrb(orb,core);
     }catch{unavailable=true;orb.replaceChildren()}
     finally{loading=false;sync()}
@@ -104,7 +105,7 @@
   el('rphRoute').addEventListener('change',route);
   for(const id of ['rphClass','rphSubject','rphLessonMap','rphDate','rphWeek','rphSchedule'])
     el(id)?.addEventListener('change',()=>{if(!busy)phase('idle')});
-  window.hubDisplay={phase,refresh,instruction,lock(on){busy=on;controls.forEach(c=>c.disabled=on)}};
+  window.hubDisplay={phase,refresh,instruction,lock(on){window.rphPlan?.lock(on);busy=on;controls.forEach(c=>c.disabled=on)}};
   route();
   document.addEventListener('DOMContentLoaded',route);
   if(typeof state!=='undefined')refresh();

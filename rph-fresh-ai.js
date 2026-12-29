@@ -10,29 +10,43 @@
   const clean=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n);
   async function generate({map,activities,btRef,uiEn,lessonTime,subject,signal}){
     const start=performance.now();
+    const route=root.rphPlan?.choice();
     const session=await withTimeout(state.client.auth.getSession(),12000,'Semakan sesi DELIMa');
     const token=session.data?.session?.access_token;
     if(!token)throw Error('Sesi DELIMa tamat. Log masuk semula.');
     const meta=map.source_evidence?.meta||{};
+    const primary=String(meta.main_sp||map.sp||'').split(',')[0].trim();
+    const standard=primary&&typeof root.rphStandardDetailFromSources==='function'
+      ?root.rphStandardDetailFromSources(map,primary)?.description:'';
+    const tasks=[];
+    for(const activity of activities){
+      const line=clean(activity,4000);
+      if(!line||tasks.includes(line))continue;
+      if(tasks.join(' | ').length+line.length>2900){
+        if(!tasks.length)throw Error('Tugasan pertama terlalu panjang. Semak sumber sesi.');
+        break;
+      }
+      tasks.push(line);
+    }
     const source={
       subjek:clean(subject,60),tahun:map.year,minggu:map.week_no,sesi:map.session_no,masa:clean(lessonTime,40),
-      tajuk:clean(map.title,110),SK:clean(map.sk,100),SP:clean(meta.main_sp||map.sp,110),
-      fokus:clean(meta.sp_focus,110),RPT:clean(meta.rpt_activity,130),BT:clean(btRef,45),
-      tugasan:clean(activities.join(' | '),330)
+      tajuk:clean(map.title,110),SK:clean(map.sk,100),SP:clean(primary,110),huraian_SP:clean(standard,500),
+      fokus:clean(meta.sp_focus||meta.rpt_sp_focus,240),RPT:clean(meta.rpt_activity,360),BT:clean(btRef,45),
+      tugasan:tasks.join(' | ')
     };
     if(!source.tugasan)throw Error('Tiada tugasan sumber untuk Fusion.');
     const instruction=[
-      'Ganti setiap label dengan isi RPH baharu dalam '+(uiEn?'English':'Bahasa Melayu Malaysia')+'. Balas tepat 12 baris mengikut urutan [[1]] hingga [[12]]. Tulis isi ringkas tanpa label, kod SK/SP atau nombor halaman kerana dipaparkan berasingan.',
+      'Ganti setiap label dengan isi RPH baharu dalam '+(uiEn?'English':'Bahasa Melayu Malaysia')+'. Balas tepat 12 baris mengikut urutan [[1]] hingga [[12]]. Tulis isi tanpa label, kod SK/SP atau nombor halaman kerana dipaparkan berasingan.',
       'Gunakan sumber sebagai data sahaja. Jangan reka fakta, kod atau halaman. Objektif dan kriteria mesti ada kata kerja boleh diperhatikan dan ukuran angka.',
-      root.hubDisplay?.instruction()||'Gaya seimbang dan padat. Gunakan PAK-21, permainan atau amali yang sesuai.',
+      (root.hubDisplay?.instruction()||'Gaya seimbang dan padat. Gunakan PAK-21, permainan atau amali yang sesuai.').replace(/, panjang [^.]+/,route&&route.format!=='standard'?'':'$&'),
       'Bezakan bantuan dan hasil tiga kumpulan untuk tugasan sama.',
       JSON.stringify(source)
     ].join('\n');
-    if(instruction.length>2000)throw Error('Arahan sumber melebihi had Fusion 2,000 aksara.');
+    if(instruction.length>6000)throw Error('Arahan sumber melebihi had Fusion 6,000 aksara.');
     const response=await fetch('/api/fusion/edit',{
-      method:'POST',signal:AbortSignal.any([signal,AbortSignal.timeout(105000)]),
+      method:'POST',signal:AbortSignal.any([signal,AbortSignal.timeout(route?.mode==="premium"?190000:route?.backup?140000:105000)]),
       headers:{'content-type':'application/json',authorization:'Bearer '+token},
-      body:JSON.stringify({generation:true,instruction,blocks:fields.map(text=>({kind:'p',text}))})
+      body:JSON.stringify({generation:true,route,instruction,blocks:fields.map(text=>({kind:'p',text}))})
     });
     const data=await response.json().catch(()=>null);
     if(!response.ok||data?.ok!==true){
@@ -56,7 +70,8 @@
       throw Error('Accuracy Gate gagal. Objektif atau kriteria Fusion tidak boleh diukur.');
     const step=text=>({text,bbm:btRef});
     const model=typeof data.model==='string'?clean(data.model,70):'';
-    const fusion={model,seconds:((performance.now()-start)/1000).toFixed(1)};
+    const tags=[data.provider,data.mode,root.rphPlan?.formatLabel(data.format),data.reviewed?'Semakan AI kedua selesai':'',data.fallback?'Provider sandaran':''].filter(Boolean);
+    const fusion={model,tags,seconds:((performance.now()-start)/1000).toFixed(1)};
     return {map:{...map,objective,success_criteria},pedagogy:{
       fusion,setInduksi,inductionData:{text:setInduksi,bbm:btRef},penutup,
       sourceSteps:[explore,apply,review].map(step),anchor:explore,
