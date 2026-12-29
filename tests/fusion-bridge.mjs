@@ -46,3 +46,11 @@ assert.equal(catalog.sources[0].key,undefined);
 const routed=await bridge(new Request('https://hub.invalid/api/fusion/edit',{method:'POST',headers:{authorization:'Bearer fake','x-rph-link':'spoof'},body:JSON.stringify({blocks,instruction:'Plan',route:{mode:'manual',format:'standard'}})}),env);
 assert.equal(routed.ok,true);
 console.log('PASS authenticated catalog and teacher-bound route');
+for(const error of ['MODEL_REDIRECT','MODEL_CONFIGURATION','MODEL_CONNECTION_FAILED']){
+  reply=()=>Response.json({error,ms:3,detail:'private'},{status:502});
+  const result=await (await call()).json();
+  assert.equal(result.error,error);
+  assert.match(result.detail,/3 ms/);
+  assert.doesNotMatch(result.detail,/private/);
+}
+console.log('PASS transport diagnostics and millisecond precision');

@@ -75,6 +75,8 @@ const failures = new Map([
   ['FUSION_MODEL_GATEWAY_NOT_CONFIGURED','Sambungan model Fusion belum dikonfigurasi.'],
   ['MODEL_UNREACHABLE','Fusion tidak menerima respons daripada penyedia.'],
   ['MODEL_TIMEOUT','Penyedia tidak melengkapkan jawapan dalam had masa.'],
+  ['MODEL_CONFIGURATION','Worker tidak dapat menyediakan permintaan model. Semak URL dan konfigurasi provider.'],
+  ['MODEL_REDIRECT','Provider mengarahkan permintaan ke URL lain. Semak Base URL. Kunci tidak diteruskan.'],
   ['MODEL_CONNECTION_FAILED','Sambungan ke penyedia gagal sebelum respons diterima.'],
   ['MODEL_STREAM_FAILED','Jawapan penyedia terputus atau tidak lengkap.'],
   ['MODEL_OUTPUT_LIMIT','Jawapan model melebihi had output.'],
@@ -99,7 +101,7 @@ function failure(status, payload) {
   ]).get(provider) || failures.get(code);
   const http = [400,413,422,429,503,504].includes(status) ? status : 502;
   const ms=Number.isInteger(payload?.ms)&&payload.ms>=0&&payload.ms<=300000?payload.ms:null;
-  return json({ok:false,error:code,detail:ms===null?hint:hint+" ("+(ms/1000).toFixed(1)+" s)",fusionStatus:status,providerStatus:provider},http);
+  return json({ok:false,error:code,detail:ms===null?hint:hint+" ("+(ms<100?ms+" ms":(ms/1000).toFixed(1)+" s")+")",fusionStatus:status,providerStatus:provider},http);
 }
 
 export async function bridge(request, env) {
