@@ -64,7 +64,7 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  const ok=await pending;
  assert.ok(ok.active&&!ok.hidden,ok.error);
  assert.match(ok.text,/AI Fusion.*sample/);assert.match(ok.text,/Hasil buah 11/);
- assert.doesNotMatch(ok.payload,/OLD|LOCAL|fake/);assert.match(ok.payload,/Baca nama buah/);
+ assert.doesNotMatch(ok.payload,/OLD|LOCAL|fake|Balas JSON/);assert.ok(ok.payload.includes("[[12]]"));assert.match(ok.payload,/Baca nama buah/);
  assert.equal(ok.calls,1);assert.equal(ok.localCalls,0);
  for(const m of ['auth','partial','echo','timeout','violation','change','gate']){
    const r=await run(m);

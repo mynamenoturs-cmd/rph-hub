@@ -12,7 +12,7 @@ globalThis.fetch=async (url,opts)=>{
 function call(instruction='Generate'){
  return bridge(new Request('https://hub.invalid/api/fusion/edit',{method:'POST',headers:{authorization:'Bearer fake'},body:JSON.stringify({blocks,instruction})}),env);
 }
-for(const [status,error,provider] of [[504,'MODEL_TIMEOUT'],[502,'MODEL_CONNECTION_FAILED'],[502,'MODEL_STREAM_FAILED'],[502,'MODEL_OUTPUT_LIMIT'],[502,'MODEL_REQUEST_FAILED',429],[502,'MODEL_REQUEST_FAILED',401],[502,'INVALID_MODEL_RESPONSE'],[502,'INVALID_MODEL_BLOCKS'],[400,'INVALID_INSTRUCTION'],[401,'UNAUTHORIZED'],[503,'FUSION_MODEL_GATEWAY_NOT_CONFIGURED']]){
+for(const [status,error,provider] of [[502,'MODEL_EMPTY_RESPONSE'],[502,'MODEL_BAD_ENVELOPE'],[504,'MODEL_TIMEOUT'],[502,'MODEL_CONNECTION_FAILED'],[502,'MODEL_STREAM_FAILED'],[502,'MODEL_OUTPUT_LIMIT'],[502,'MODEL_REQUEST_FAILED',429],[502,'MODEL_REQUEST_FAILED',401],[502,'INVALID_MODEL_RESPONSE'],[502,'INVALID_MODEL_BLOCKS'],[400,'INVALID_INSTRUCTION'],[401,'UNAUTHORIZED'],[503,'FUSION_MODEL_GATEWAY_NOT_CONFIGURED']]){
  reply=()=>Response.json({error,status:provider,detail:'private'},{status});
  const res=await call();
  const data=await res.json();
