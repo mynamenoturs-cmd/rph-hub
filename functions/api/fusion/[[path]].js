@@ -115,6 +115,10 @@ function supportsOptions(options){
   try{new Request(geminiBase,options);return true}catch{return false}
 }
 const geminiTransport={redirect:'manual',...(supportsOptions({cache:'no-store'})?{cache:'no-store'}:{cf:{cacheTtl:0}})};
+// Standard text input + output, https://ai.google.dev/gemini-api/docs/pricing
+// Reviewed 2026-12-31. Exact IDs only. Eligibility does not establish project billing.
+const freeText=new Set(['gemini-helium','gemini-4-hydrogen','gemini-3.8-flash',
+  'gemini-3.6-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash-lite']);
 async function personal(request,env){
   if(request.method!=='POST')return json({error:'POST_ONLY'},405);
   if(request.headers.get('origin') && request.headers.get('origin')!==new URL(request.url).origin)return json({error:'ORIGIN'},403);
@@ -126,7 +130,7 @@ async function personal(request,env){
   const key=request.headers.get('x-rph-gemini-key')||'';
   if(!/^(?:AQ\.[A-Za-z0-9_.-]{21,2045}={0,2}|[A-Za-z0-9_-]{24,256})$/.test(key)||/^(?:sk-|rph_)/.test(key))return json({error:'KEY'},400);
   const {action,model,prompt}=body;
-  const valid=m=>typeof m==='string'&&/^gemini-[a-zA-Z0-9.-]{1,90}$/.test(m)&&!/(audio|image|tts|live|embed|robot|computer-use)/i.test(m);
+  const valid=m=>typeof m==='string'&&/^gemini-[a-zA-Z0-9.-]{1,90}$/.test(m)&&!/(audio|image|tts|live|embed|robot|computer-use|banana|transcribe)/i.test(m);
   const base=geminiBase;
   const opts={...geminiTransport,headers:{'x-goog-api-key':key,'content-type':'application/json','cache-control':'no-store'}};
   let signal;
@@ -138,9 +142,15 @@ async function personal(request,env){
       if(!res.ok)return fail(res);
       const list=(await res.json())?.models;
       if(!Array.isArray(list))return json({error:'BAD_JSON'},502);
-      return json({ok:true,models:list.filter(m=>m.supportedGenerationMethods?.includes('generateContent')).map(m=>m.name?.split('/')[1]).filter(valid)});
+      const available=list.filter(m=>m.supportedGenerationMethods?.includes('generateContent')).map(m=>m.name?.split('/')[1]).filter(valid);
+      const freeModels=available.filter(id=>freeText.has(id));
+      return json({ok:true,freeModels,models:body.costMode==='all'?available:freeModels});
     }
     if(action!=='run'||!valid(model)||typeof prompt!=='string'||!prompt.trim()||prompt.length>32000)return json({error:'INPUT'},400);
+    // Refuse stale clients and unacknowledged or out-of-policy requests before inference.
+    if(body.costMode==='free'){
+      if(!freeText.has(model)||body.costAck!=='free-project')return json({error:'COST_POLICY'},403);
+    }else if(body.costMode!=='all'||body.costAck!=='accept-charges')return json({error:'COST_POLICY'},403);
     signal=AbortSignal.timeout(82000);
     const res=await fetch(base+'/'+model+':generateContent',{...opts,method:'POST',signal,
       body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:8192}})});

@@ -8,9 +8,9 @@
     'Bimbingan dengan contoh','Latihan teras','Cabaran pengayaan',
     'Kaedah PBD','Evidens PBD','Penutup'];
   const clean=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n);
-  async function generate({map,activities,btRef,uiEn,lessonTime,subject,signal}){
+  async function generate({selectedAI,map,activities,btRef,uiEn,lessonTime,subject,signal}){
     const start=performance.now();
-    const route=root.rphPlan?.choice();
+    const route=selectedAI??root.rphPlan?.choice();
     if((el('ownAI')?.tagName==='FIELDSET'&&!root.rphPlan)||(root.rphPersonal?.active()&&!route?.personal))throw Error('Laluan API peribadi tidak tersedia.');
     const token=root.rphConnection?await root.rphConnection.session():(await withTimeout(state.client.auth.getSession(),12000,'Semakan sesi DELIMa')).data?.session?.access_token;
     if(!token)throw Error('Sesi DELIMa tamat. Log masuk semula.');

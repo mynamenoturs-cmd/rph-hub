@@ -24,8 +24,8 @@ globalThis.fetch=async(url,init)=>{
   if(fault==='BAD_JSON')return new Response('<html>');
   if(fault==='TIMEOUT')throw new DOMException('test','TimeoutError');
   if(fault==='NETWORK')throw TypeError('private '+key);
-  if(url.includes('pageSize'))return json({models:[{name:'models/gemini-test',supportedGenerationMethods:['generateContent']}]});
-  assert.ok(url.endsWith('/gemini-test:generateContent'));
+  if(url.includes('pageSize'))return json({models:['gemini-helium','gemini-test','gemini-flash-latest','gemini-nano-banana-3'].map(id=>({name:'models/'+id,supportedGenerationMethods:['generateContent']}))});
+  assert.match(url,/gemini-(helium|test):generateContent$/);
   if(quota)return new Response(key,{status:429});
   return json({candidates:[{finishReason:'STOP',content:{parts:[{text:output()}]}}]});
  }
@@ -77,6 +77,36 @@ for(key of ['AIza'+'x'.repeat(35),'AQ.'+'b'.repeat(50),authKey]){
  assert.equal(el('ownTest').disabled,false);
  assert.ok(!el('ownStatus').textContent.includes(key));
 }
+assert.equal(el('ownCost').value,'free');
+assert.deepEqual(Array.from(el('ownModel').options,o=>o.value),['','gemini-helium']);
+const before=calls;
+for(const [model,costMode,costAck] of [
+ ['gemini-test','free','free-project'],['gemini-flash-latest','free','free-project'],
+ ['gemini-helium'],['gemini-helium','free'],['gemini-test','all','free-project'],['gemini-test','unknown','accept-charges']
+]){
+ const res=await bridge(new Request(origin+'/api/fusion/personal',{method:'POST',headers:{authorization:'Bearer delima-fake','x-rph-gemini-key':key},body:JSON.stringify({action:'run',owner:user,prompt:'test',model,costMode,costAck})}),{});
+ assert.equal((await res.json()).error,'COST_POLICY');
+}
+assert.equal(calls,before);
+el('ownCost').value='all';el('ownCost').onchange();
+assert.equal(el('ownModel').disabled,true);
+await el('ownTest').onclick();
+assert.deepEqual(Array.from(el('ownModel').options,o=>o.value),['','gemini-helium','gemini-test','gemini-flash-latest']);
+el('ownModel').value='gemini-test';el('ownModel').onchange();
+el('ownConsent').checked=true;
+window.confirm=()=>false;
+assert.throws(()=>window.rphPlan.choice(),/Dibatalkan/);
+assert.throws(()=>window.rphPlan.choice(true),/Dibatalkan/);
+assert.equal(calls,before+1);
+window.confirm=()=>true;
+const paid=window.rphPlan.choice(true);
+await send('ringkas',paid);
+assert.equal(calls,before+2);
+el('ownCost').value='free';el('ownCost').onchange();
+await assert.rejects(send('ringkas',paid),/berubah/);
+assert.equal(calls,before+2);
+el('ownCost').value='all';el('ownClear').onclick();
+assert.equal(el('ownCost').value,'free');
 for(const provider of ['gemini','openai']){
  select(provider);
  assert.throws(()=>window.rphPlan.choice(),/Uji/);
@@ -87,6 +117,13 @@ for(const provider of ['gemini','openai']){
  el('ownModel').value=el('ownModel').options[1].value;el('ownModel').onchange();
  assert.throws(()=>window.rphPlan.choice(),/privasi/);
  el('ownConsent').checked=true;
+ if(provider==='gemini'){
+   assert.throws(()=>window.rphPlan.choice(),/Free Tier/);
+   el('ownFreeProject').checked=true;el('ownFreeProject').onchange();
+   el('ownGeminiKey').value='a'.repeat(38);
+   assert.throws(()=>window.rphPlan.choice(),/berubah/);
+   el('ownGeminiKey').value=key;
+ }
  const route=window.rphPlan.choice(true);
  assert.ok(route.personal&&!route.backup);
  generation=true;

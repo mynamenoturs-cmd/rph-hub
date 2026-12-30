@@ -5,14 +5,25 @@
  const names={gemini:'Gemini',openai:'OpenAI GPT'};
  const formats={standard:'Ikut gaya pengajaran.',compact:'Satu ayat padat setiap bahagian.',professional:'Perincikan tindakan guru, respons murid dan hasil kerja.',observation:'Fokus KBAT, PAK-21 dan evidens PBD.'};
  let owner=null,revision=0,verified=false,request;
+ const cost=el('ownCost'),tier=el('ownFreeProject');
+ let offered=new Set(),checkedKey='',checkedMode='';
+ const mode=()=>cost.value==='all'?'all':'free';
+ function showCost(){
+   el('ownTierCheck').hidden=provider.value!=='gemini'||mode()!=='free'||!verified;
+   el('ownCostNote').textContent=mode()==='free'
+     ?'Hanya model dengan pilihan Free Tier. Portal tidak dapat menyemak bil projek. Kunci Paid Tier masih boleh dikenakan caj.'
+     :'Penapis dimatikan. Google boleh mengenakan caj untuk setiap permintaan, termasuk setiap kelompok suntingan.';
+ }
  function remember(key,value){
    if(!owner)return '';
    try{const id='rph-personal-v1:'+owner+':'+key;if(value!==undefined)localStorage.setItem(id,value);return localStorage.getItem(id)||''}catch{return ''}
  }
  function invalidate(wipe=false){
+   if(wipe)cost.value='free';
+   checkedKey=checkedMode='';offered.clear();tier.checked=false;
    revision++;request?.abort();request=null;verified=false;test.disabled=false;test.textContent='Uji & muat model';
    model.replaceChildren(new Option('Uji sambungan dahulu',''));model.disabled=true;
-   el('ownConsent').checked=false;status.textContent='';
+   el('ownConsent').checked=false;status.textContent='';showCost();
    if(wipe){
      for(const id of ['ownGeminiKey','ownURL','ownToken','ownMint'])el(id).value='';
      el('ownCopy').hidden=el('ownMint').hidden=true;
@@ -28,6 +39,7 @@
    render();
  }
  function render(){
+   showCost();
    const ai=el('rphFreshAi').checked,on=!!provider.value;
    box.hidden=!ai;el('ownBox').hidden=!on;
    el('ownGoogle').hidden=provider.value!=='gemini';el('ownGPT').hidden=provider.value!=='openai';
@@ -54,13 +66,25 @@
    if(!owner||owner!==state.user?.id||state.access?.status!=='allowed'||owner!==route.owner||route.revision!==revision||route.provider!==provider.value)
      throw Error('Sesi atau pilihan API berubah. Uji semula.');
  }
+ function checkCost(id){
+   if(checkedMode!==mode()||credentials().key!==checkedKey||!offered.has(id))
+     throw Error('Pilihan Gemini berubah. Uji & muat model semula.');
+   if(mode()==='free'&&!tier.checked)throw Error('Sahkan projek kunci ini menggunakan Free Tier di bahagian Laluan AI.');
+ }
  function choice(edit){
    account();
    if(!provider.value)return null;
    if(edit&&!el('rphFreshAi').checked)throw Error('Buka pilihan AI sebelum menyunting menggunakan API peribadi.');
    if(!verified||!model.value)throw Error('Uji API peribadi dan pilih model dahulu.');
    if(!el('ownConsent').checked)throw Error('Sahkan semakan privasi bahan di bahagian Laluan AI.');
-   return {personal:true,provider:provider.value,model:model.value,format:edit?'standard':el('ownFormat').value,owner,revision};
+   let billing={};
+   if(provider.value==='gemini'){
+     checkCost(model.value);
+     if(mode()==='all'&&!window.confirm('Gemini · '+model.value+'\n'+(edit?'Setiap kelompok suntingan boleh dicaj.':'Penjanaan ini boleh dicaj.')+' Teruskan dan terima kemungkinan caj API?'))
+       throw Error('Dibatalkan. Tiada permintaan dihantar kepada Gemini.');
+     billing={costMode:mode(),costAck:mode()==='free'?'free-project':'accept-charges'};
+   }
+   return {...billing,personal:true,provider:provider.value,model:model.value,format:edit?'standard':el('ownFormat').value,owner,revision};
  }
  async function call(route,action,token,signal,prompt){
    guard(route);
@@ -74,6 +98,7 @@
      }catch{throw Error('Sambungan API peribadi terputus atau tamat masa. Tiada cubaan semula automatik.')}
      const result=await res.json().catch(()=>null);guard(route);
      if(!res.ok||!result?.ok){
+       if(result?.error==='COST_POLICY')throw Error('Permintaan disekat. Muat semula portal dan semak had penggunaan Gemini.');
        if(result?.error==='KEY')throw Error('Pelayan tidak menerima format kunci. Muat semula portal dan tampal kunci penuh.');
        if(result?.error==='TIMEOUT')throw Error('Google tidak menjawab dalam tempoh ditetapkan (TIMEOUT).');
        if(result?.error==='BAD_JSON')throw Error('Respons Google tidak dapat dibaca (BAD_JSON).');
@@ -93,7 +118,13 @@
    }
    try{
      const auth={authorization:'Bearer '+token},path='/api/fusion/personal';
-     if(key)return await send(path,{...auth,'x-rph-gemini-key':key},{...task,owner});
+     if(key){
+       if(action==='run'){
+         checkCost(route.model);
+         if(route.costMode!==mode())throw Error('Mod Gemini berubah. Uji semula.');
+       }
+       return await send(path,{...auth,'x-rph-gemini-key':key},{...task,owner,costMode:mode(),costAck:route.costAck});
+     }
      await send(path,auth,{action:'access',owner});
      guard(route);
      return await send(url,{authorization:'Bearer '+pair},task);
@@ -104,15 +135,21 @@
    const route={provider:provider.value,owner,revision};
    test.disabled=true;test.textContent='Menguji…';status.textContent='Menyemak akses model…';
    try{
-     credentials();
+     const initial=credentials(),selectedMode=mode();
      const data=await call(route,'models',await window.rphConnection.session(),AbortSignal.timeout(40000));
-     const list=[...new Set(data.models)].filter(m=>typeof m==='string'&&(route.provider==='gemini'?/^gemini-[a-z0-9.-]+$/i:/^gpt-[a-z0-9.-]+$/i).test(m));
-     if(!list.length)throw Error('Tiada model teks tersedia untuk kunci ini.');
+     const gem=route.provider==='gemini',limited=gem&&selectedMode==='free';
+     if(gem&&(initial.key!==credentials().key||selectedMode!==mode()||!Array.isArray(data.freeModels)))
+       throw Error('Muat semula portal dan uji kunci Gemini semula.');
+     const free=new Set(data.freeModels);
+     const list=[...new Set(data.models)].filter(m=>!limited||free.has(m)).filter(m=>typeof m==='string'&&(route.provider==='gemini'?/^gemini-[a-z0-9.-]+$/i:/^gpt-[a-z0-9.-]+$/i).test(m));
+     if(!list.length)throw Error(limited?'Tiada model Free Tier yang disahkan untuk kunci ini. Tiada model lain digunakan.':'Tiada model teks tersedia untuk kunci ini.');
      guard(route);
-     model.replaceChildren(new Option('Pilih model',''),...list.map(m=>new Option(m,m)));
+     if(gem){checkedKey=initial.key;checkedMode=selectedMode;offered=new Set(list)}
+     const label=m=>!gem?m:m+(free.has(m)?' · Free Tier*':' · Caj mungkin');
+     model.replaceChildren(new Option('Pilih model',''),...list.map(m=>new Option(label(m),m)));
      const prev=remember(route.provider);
-     if(list.includes(prev))model.value=prev;
-     verified=true;model.disabled=false;status.textContent='Sambungan berjaya · '+list.length+' model disenaraikan. Semak harga sebelum menggunakan.';
+     if((!gem||limited)&&list.includes(prev))model.value=prev;
+     verified=true;showCost();model.disabled=false;status.textContent='Sambungan berjaya · '+list.length+' model.'+(gem?' *Free Tier hanya untuk projek percuma.':' Semak harga sebelum menggunakan.');
      if(route.provider==='openai')el('ownGPT').querySelector('details').open=false;
    }catch(e){if(revision===route.revision)status.textContent=e.message}
    finally{if(revision===route.revision){test.disabled=false;test.textContent='Uji & muat model'}}
@@ -143,7 +180,9 @@
  }
  provider.onchange=()=>{invalidate(true);remember('provider',provider.value);render()};
  for(const id of ['ownToken','ownGeminiKey','ownURL'])el(id).oninput=()=>invalidate();
- model.onchange=()=>{revision++;remember(provider.value,model.value)};
+ cost.onchange=()=>{invalidate();status.textContent='Mod berubah. Tekan Uji & muat model.'};
+ tier.onchange=()=>{revision++};
+ model.onchange=()=>{revision++;if(provider.value==='gemini'&&mode()==='all')return;remember(provider.value,model.value)};
  el('ownClear').onclick=()=>{invalidate(true);status.textContent='Rahsia sesi dipadam. Laluan peribadi kekal dipilih.'};
  test.onclick=check;
  el('ownCreate').onclick=()=>{

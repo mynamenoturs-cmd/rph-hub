@@ -394,7 +394,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20261231f.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20261231g.','bad');
     return false;
   }
 }
@@ -5677,8 +5677,9 @@ async function generateRph(){
   if(!requireAuth())return;
   const btn=$('#generateRph'),box=$('#rphRoute')||$('#rphFreshAi');
   if(btn?.disabled)return;
+  let selectedAI;
   if($('#rphFreshAi')?.checked){
-    try{window.rphPlan?.choice()}catch(error){window.hubDisplay?.phase('blocked');return toast(error.message,7000)}
+    try{selectedAI=window.rphPlan?.choice()}catch(error){window.hubDisplay?.phase('blocked');return toast(error.message,7000)}
   }
   const job=new AbortController();
   const hud=window.hubDisplay;
@@ -5692,7 +5693,7 @@ async function generateRph(){
   $('#rphEmpty').classList.remove('hidden');
   $('#rphEmpty').textContent='Menyemak pilihan sesi…';
   try{
-    await withTimeout(generateRphContent(job.signal),window.rphPlan?.extended()?225000:150000,'Penjanaan RPH');
+    await withTimeout(generateRphContent(job.signal,selectedAI),window.rphPlan?.extended()?225000:150000,'Penjanaan RPH');
     const preview=$('#rphPreview');
     if(preview&&!preview.classList.contains('hidden')){
       window.rphDesk?.draft();
@@ -5715,7 +5716,7 @@ async function generateRph(){
     empty?.scrollIntoView?.({block:'nearest'});
   }finally{hud?.lock(false);job.abort();if(btn)btn.disabled=false;if(box)box.disabled=false}
 }
-async function generateRphContent(signal=new AbortController().signal){
+async function generateRphContent(signal=new AbortController().signal,selectedAI){
   const selection=()=>JSON.stringify(['rphClass','rphSubject','rphWeek','rphDate','rphSchedule','rphLessonMap','rphTime'].map(id=>document.getElementById(id)?.value).concat(state.user?.id));
   const classId=$('#rphClass').value,subjectId=$('#rphSubject').value,cls=getClass(classId),sub=getSubject(subjectId),week=Number($('#rphWeek').value),date=$('#rphDate').value,schedule=selectedRphSchedule(),route=timetableLessonRoute(classId,subjectId,date),scheduleRequired=!isAdmin();if(!cls||!sub)return toast('Pilih kelas dan subjek atau pilih Sesi Jadual Guru.');
   let map=selectVerifiedLessonMap(classId,subjectId,week,date);if(!map){const routeNote=!isAdmin()&&route.available?` Jadual menetapkan Sesi ${route.session_no||'?'} daripada ${route.total}; sahkan Lesson Map sesi itu, bukan sesi lain.`:'';renderRphGate(null);$('#rphEmpty').innerHTML=`<b>RPH tidak dijana.</b><br>Tiada Lesson Map yang DISAHKAN untuk ${escapeHtml(sub.name)} Tahun ${cls.year}, Minggu ${week}.${escapeHtml(routeNote)}<br><button class="ghost" data-go-inline="lessonmap">Bina Lesson Map</button>`;$('#rphEmpty').classList.remove('hidden');$('#rphPreview').classList.add('hidden');$('[data-go-inline="lessonmap"]')?.addEventListener('click',()=>{$('#mapSubject').value=subjectId;$('#mapYear').value=cls.year;$('#mapWeek').value=week;$('#mapSession').value=route.session_no||1;go('lessonmap')});return toast('Accuracy Gate menghalang RPH generik. Sahkan Lesson Map sesi jadual dahulu.',5000)}
@@ -5804,7 +5805,7 @@ async function generateRphContent(signal=new AbortController().signal){
     let result;
     try{
       window.hubDisplay?.phase('model');
-      result=await ai.generate({map,activities,btRef,uiEn,lessonTime,subject:sub.name,signal});
+      result=await ai.generate({selectedAI,map,activities,btRef,uiEn,lessonTime,subject:sub.name,signal});
     }catch(error){
       const msg=error.name==='TimeoutError'?'Had masa penjanaan dicapai.':error.message;
       throw Object.assign(new Error((window.rphPersonal?.active()?'API peribadi gagal. ':'AI Fusion gagal. ')+msg),{fusion:true});
@@ -6354,7 +6355,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261231f';
+const RPH_RUNTIME_RELEASE='20261231g';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
