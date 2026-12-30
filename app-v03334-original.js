@@ -147,7 +147,7 @@ const DOCX_MIME='application/vnd.openxmlformats-officedocument.wordprocessingml.
 let DRIVE_ACCESS_TOKEN='';
 let DRIVE_TOKEN_EXPIRES_AT=0;
 let CLASSROOM_COURSES=[];
-let CLASSROOM_ASSIGNMENTS=[];
+let CLASSROOM_ASSIGNMENTS=[],classroomRevision=0;
 let R2_AUTH_TICKET='';
 let R2_AUTH_TICKET_EXP=0;
 const R2_TICKET_REFRESH_SKEW_MS=20_000;
@@ -394,7 +394,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20261231b.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20261231c.','bad');
     return false;
   }
 }
@@ -2857,8 +2857,14 @@ function printGeneratedRph(){const ctx=state.currentGeneratedRph;if(!ctx)return 
 function loadGoogleIdentity(){if(window.google?.accounts?.oauth2)return Promise.resolve();return new Promise((resolve,reject)=>{let s=document.querySelector('script[data-drive-gis]');if(s){s.addEventListener('load',()=>resolve(),{once:true});s.addEventListener('error',()=>reject(new Error('Google Identity Services gagal dimuatkan.')),{once:true});return}s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.defer=true;s.dataset.driveGis='1';s.onload=()=>resolve();s.onerror=()=>reject(new Error('Google Identity Services gagal dimuatkan.'));document.head.appendChild(s)})}
 function driveAccountMode(){return $('#rphDriveAccountMode')?.value||'current'}
 function resetDriveToken(){
+  classroomRevision++;
+  CLASSROOM_ASSIGNMENTS=[];
+  const assignment=$('#rphClassroomAssignment');
+  if(assignment)assignment.innerHTML='<option value="">Pilih tugasan</option>';
+  const link=$('#classroomCourseLink');
+  if(link){link.hidden=true;link.removeAttribute('href')}
   for(const id of ['hubDriveAuto','rphClassroomAuto']){const option=document.getElementById(id);if(option)option.checked=false;}
-DRIVE_ACCESS_TOKEN='';DRIVE_TOKEN_EXPIRES_AT=0;CLASSROOM_COURSES=[];const course=$('#rphClassroomCourse'),topic=$('#rphClassroomTopic');if(course)course.innerHTML='<option value="">Hubungkan Classroom dahulu</option>';if(topic)topic.innerHTML='<option value="">Tiada topik dipilih</option>'}
+DRIVE_ACCESS_TOKEN='';DRIVE_TOKEN_EXPIRES_AT=0;CLASSROOM_COURSES=[];const course=$('#rphClassroomCourse'),topic=$('#rphClassroomTopic');if(course)course.innerHTML='<option value="">Hubungkan Classroom dahulu</option>';if(topic)topic.innerHTML='<option value="">Tiada topik dipilih</option>';if(assignment)updateClassroomAssignmentActions()}
 async function requestDriveToken(mode='current'){
   if(mode==='current'&&DRIVE_ACCESS_TOKEN&&Date.now()<DRIVE_TOKEN_EXPIRES_AT-60000)return DRIVE_ACCESS_TOKEN;
   if(mode!=='current')resetDriveToken();
@@ -3043,6 +3049,7 @@ function ensureRphClassroomBrowser(){
       </div>
     </div>
 
+    <a id="classroomCourseLink" target="_blank" rel="noopener noreferrer" hidden>Buka kelas di Google Classroom ↗</a>
     <small id="rphClassroomStatus"
            class="classroom-status">
       Hubungkan akaun untuk melihat kelas dan tugasan.
@@ -3260,8 +3267,8 @@ function updateClassroomAssignmentActions(){
     if(isStudent){
       status.textContent=
         state.currentGeneratedRph
-          ? 'Mode Student: Upload RPH ke Google Drive, kemudian buka Assignment dan pilih Add work → Google Drive secara manual.'
-          : 'Mode Student: Anda boleh buka Assignment sekarang. Generate RPH dahulu sebelum Upload ke Google Drive.';
+          ? 'Peserta · Simpan RPH ke Drive. Buka tugasan, lampirkan fail daripada Drive dan tekan Hantar di Classroom.'
+          : 'Peserta · Buka tugasan pentadbir sekarang atau jana RPH dahulu untuk disimpan ke Drive.';
 
       status.dataset.kind='ok';
 
@@ -3276,7 +3283,12 @@ function updateClassroomAssignmentActions(){
   }
 }
 
-async function refreshClassroomAssignments(){
+function classroomReadToken(){
+  if(DRIVE_ACCESS_TOKEN&&Date.now()<DRIVE_TOKEN_EXPIRES_AT-60000)return DRIVE_ACCESS_TOKEN;
+  if(driveAccountMode()!=='current')throw Error('Sila hubungkan semula Classroom.');
+  return requestDriveToken('current');
+}
+async function refreshClassroomAssignments(revision=classroomRevision){
   ensureRphClassroomBrowser();
 
   const courseId=$('#rphClassroomCourse')?.value;
@@ -3302,14 +3314,14 @@ async function refreshClassroomAssignments(){
     setClassroomStatus(
       course?.canPublish
         ? 'Mencari Assignment untuk akaun Teacher…'
-        : 'Mencari Assignment untuk akaun Student…'
+        : 'Mencari Assignment untuk peserta…'
     );
 
-    const token=
-      await requestDriveToken(driveAccountMode());
-
-    CLASSROOM_ASSIGNMENTS=
-      await listStudentAssignments(token,courseId);
+    const token=await classroomReadToken();
+    if(revision!==classroomRevision)return;
+    const assignments=await listStudentAssignments(token,courseId);
+    if(revision!==classroomRevision)return;
+    CLASSROOM_ASSIGNMENTS=assignments;
 
     select.innerHTML=
       '<option value="">Pilih Assignment</option>'+
@@ -3321,12 +3333,13 @@ async function refreshClassroomAssignments(){
 
     setClassroomStatus(
       CLASSROOM_ASSIGNMENTS.length
-        ? `${CLASSROOM_ASSIGNMENTS.length} Assignment ditemui • ${course?.canPublish?'Teacher':'Student'}.`
-        : 'Tiada Assignment ditemui.',
+        ? `${CLASSROOM_ASSIGNMENTS.length} Assignment ditemui • ${course?.canPublish?'Pengajar':'Peserta · pilih tugasan pentadbir'}.`
+        : 'Tiada tugasan ditemui. Semak terus di Google Classroom.',
       'ok'
     );
 
   }catch(error){
+    if(revision!==classroomRevision)return;
     CLASSROOM_ASSIGNMENTS=[];
     updateClassroomAssignmentActions();
 
@@ -3343,7 +3356,20 @@ async function refreshClassroomTarget(){
   const courseId=$('#rphClassroomCourse')?.value;
   const course=CLASSROOM_COURSES.find(x=>x.id===courseId);
 
+  const revision=++classroomRevision;
+  CLASSROOM_ASSIGNMENTS=[];
+  const assignment=$('#rphClassroomAssignment');
+  if(assignment)assignment.innerHTML='<option value="">Pilih tugasan</option>';
+  updateClassroomAssignmentActions();
+  const link=$('#classroomCourseLink');
+  if(link){
+    link.hidden=true;link.removeAttribute('href');
+    if(/^https:\/\/classroom\.google\.com\//.test(course?.alternateLink||'')){
+      link.href=course.alternateLink;link.hidden=false;
+    }
+  }
   const topic=$('#rphClassroomTopic');
+  if(topic)topic.closest('label').hidden=!course?.canPublish;
 
   if(!courseId){
     if(topic)
@@ -3353,18 +3379,19 @@ async function refreshClassroomTarget(){
     if(panel)panel.hidden=true;
 
     updateClassroomAssignmentActions();
+    setClassroomStatus('Pilih kelas untuk melihat tugasan.');
     return;
   }
 
   if(course?.canPublish){
-    await refreshClassroomTopics();
+    await refreshClassroomTopics(revision);
   }else{
     if(topic)
       topic.innerHTML=
         '<option value="">Tidak digunakan untuk Student</option>';
   }
 
-  await refreshClassroomAssignments();
+  if(revision===classroomRevision)await refreshClassroomAssignments(revision);
 }
 
 async function addGeneratedRphToMyWork(){
@@ -3469,13 +3496,32 @@ async function listClassroomTopics(token,courseId){
   return topics.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ms'));
 }
 function setClassroomStatus(message='',kind=''){const el=$('#rphClassroomStatus');if(!el)return;el.textContent=message;el.dataset.kind=kind}
-async function refreshClassroomTopics(){
+async function refreshClassroomTopics(revision=classroomRevision){
   const courseId=$('#rphClassroomCourse')?.value,topic=$('#rphClassroomTopic');if(!topic)return;topic.innerHTML='<option value="">Tiada topik dipilih</option>';if(!courseId)return;
-  try{const token=await requestDriveToken(driveAccountMode()),topics=await listClassroomTopics(token,courseId);topic.innerHTML='<option value="">Tiada topik dipilih</option>'+topics.map(x=>`<option value="${escapeHtml(x.topicId)}">${escapeHtml(x.name)}</option>`).join('');setClassroomStatus(topics.length?`${topics.length} topik ditemui.`:'Classroom ini belum mempunyai topik.','ok')}catch(error){setClassroomStatus(`Topik gagal dimuatkan: ${error.message}`,'bad')}
+  try{const token=await classroomReadToken();if(revision!==classroomRevision)return;const topics=await listClassroomTopics(token,courseId);if(revision!==classroomRevision)return;topic.innerHTML='<option value="">Tiada topik dipilih</option>'+topics.map(x=>`<option value="${escapeHtml(x.topicId)}">${escapeHtml(x.name)}</option>`).join('');setClassroomStatus(topics.length?`${topics.length} topik ditemui.`:'Classroom ini belum mempunyai topik.','ok')}catch(error){if(revision!==classroomRevision)return;setClassroomStatus(`Topik gagal dimuatkan: ${error.message}`,'bad')}
 }
 async function connectGoogleClassroom(){
   const btn=$('#loadClassrooms');if(btn)btn.disabled=true;setClassroomStatus('Menyambung ke Google Classroom…');
-  try{const token=await requestDriveToken(driveAccountMode()),[accessible,taught]=await Promise.all([listAccessibleClassrooms(token),listTeacherClassrooms(token)]),teacherIds=new Set(taught.map(x=>x.id));CLASSROOM_COURSES=accessible.map(x=>({...x,canPublish:teacherIds.has(x.id)}));ensureStudentAddWorkUi();const select=$('#rphClassroomCourse');if(!select)return;select.innerHTML='<option value="">Pilih Google Classroom</option>'+CLASSROOM_COURSES.map(x=>`<option value="${escapeHtml(x.id)}"${x.canPublish?'':' disabled'}>${escapeHtml(x.name)}${x.section?` — ${escapeHtml(x.section)}`:''}${x.canPublish?' — Teacher':' — peserta sahaja'}</option>`).join('');if(CLASSROOM_COURSES.length===1&&CLASSROOM_COURSES[0].canPublish){select.value=CLASSROOM_COURSES[0].id;await refreshClassroomTarget()}const participantCount=Math.max(0,CLASSROOM_COURSES.length-taught.length);setClassroomStatus(CLASSROOM_COURSES.length?`${CLASSROOM_COURSES.length} Classroom aktif ditemui • ${taught.length} boleh menerima RPH${participantCount?` • ${participantCount} peserta sahaja`:''}.`:'Tiada Classroom aktif ditemui.','ok')}catch(error){const admin=/access_denied|admin_policy_enforced|unauthorized_client/i.test(String(error.message));setClassroomStatus((admin?'Pentadbir DELIMa perlu meluluskan Google Classroom API. ':'')+error.message,'bad');toast('Google Classroom gagal disambungkan: '+error.message,8000)}finally{if(btn)btn.disabled=false}
+  try{
+    const token=await requestDriveToken(driveAccountMode());
+    const revision=++classroomRevision;
+    const [accessible,taught]=await Promise.all([listAccessibleClassrooms(token),listTeacherClassrooms(token)]);
+    if(revision!==classroomRevision||token!==DRIVE_ACCESS_TOKEN)return;
+    const teacherIds=new Set(taught.map(x=>x.id));
+    CLASSROOM_COURSES=accessible.map(x=>({...x,canPublish:teacherIds.has(x.id)}));
+    ensureStudentAddWorkUi();
+    const select=$('#rphClassroomCourse');
+    if(!select)return;
+    select.innerHTML='<option value="">Pilih Google Classroom</option>'+CLASSROOM_COURSES.map(x=>
+      `<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}${x.section?` — ${escapeHtml(x.section)}`:''} — ${x.canPublish?'Pengajar':'Peserta'}</option>`
+    ).join('');
+    select.value=CLASSROOM_COURSES.length===1?CLASSROOM_COURSES[0].id:'';
+    await refreshClassroomTarget();
+    if(CLASSROOM_COURSES.length!==1&&revision+1===classroomRevision){
+      const count=CLASSROOM_COURSES.filter(x=>!x.canPublish).length;
+      setClassroomStatus(CLASSROOM_COURSES.length?`${CLASSROOM_COURSES.length} kelas aktif · ${count} sebagai peserta. Pilih kelas eRPH untuk membuka tugasan pentadbir.`:'Tiada Classroom aktif ditemui.','ok');
+    }
+  }catch(error){const admin=/access_denied|admin_policy_enforced|unauthorized_client/i.test(String(error.message));setClassroomStatus((admin?'Pentadbir DELIMa perlu meluluskan Google Classroom API. ':'')+error.message,'bad');toast('Google Classroom gagal disambungkan: '+error.message,8000)}finally{if(btn)btn.disabled=false}
 }
 function classroomMaterialPayload(ctx,file,topicId=''){
   const view=generatedRphExportContext(ctx),cls=getClass(view.classId),sub=getSubject(view.subjectId),title=`RPH ${sub?.name||'Subjek'} — ${cls?.name||'Kelas'} — ${view.date}`;
@@ -6386,7 +6432,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261231b';
+const RPH_RUNTIME_RELEASE='20261231c';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
