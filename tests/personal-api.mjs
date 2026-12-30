@@ -6,7 +6,7 @@ const read=p=>fs.readFileSync(p,'utf8');
 const worker=(await import('data:text/javascript;base64,'+Buffer.from(read('rph-openai-worker.txt')).toString('base64'))).default;
 const origin='https://rph-hub.pages.dev',endpoint='https://own.test.workers.dev',pair='rph_'+'a'.repeat(64);
 const env={RPH_PAIR_TOKEN:pair,OPENAI_API_KEY:'server-only-secret'};
-let key='AQ.'+'test-123_'.repeat(40);let generation=false;let user='teacher',allowed=true,quota=false,bad=false,calls=0;
+let key='AQ.'+'test-123_'.repeat(40);let fault;let generation=false;let user='teacher',allowed=true,quota=false,bad=false,calls=0;
 const json=x=>Response.json(x);
 const output=()=>JSON.stringify({blocks:generation?Array.from({length:12},(_,i)=>'Murid membaca '+(i+1)+' ayat contoh.'):bad?['Extra 3.1']:['Baca halaman 10']});
 globalThis.fetch=async(url,init)=>{
@@ -16,10 +16,14 @@ globalThis.fetch=async(url,init)=>{
    return json([{status:allowed?'allowed':'blocked'}]);
  }
  calls++;
- assert.equal(init.redirect,'error');
+ assert.equal(init.redirect,'manual');
  assert.ok(!JSON.stringify(init).includes('delima-fake'));
  if(url.startsWith('https://generativelanguage.googleapis.com/v1beta/models')){
   assert.equal(init.headers['x-goog-api-key'],key);
+  if(fault==='REDIRECT')return Response.redirect('https://example.invalid',307);
+  if(fault==='BAD_JSON')return new Response('<html>');
+  if(fault==='TIMEOUT')throw new DOMException('test','TimeoutError');
+  if(fault==='NETWORK')throw TypeError('private '+key);
   if(url.includes('pageSize'))return json({models:[{name:'models/gemini-test',supportedGenerationMethods:['generateContent']}]});
   assert.ok(url.endsWith('/gemini-test:generateContent'));
   if(quota)return new Response(key,{status:429});
@@ -56,6 +60,15 @@ for(const invalid of ['AQ.short','sk-'+'x'.repeat(45),'AQ.'+'y'.repeat(30)+' spa
  assert.match(el('ownStatus').textContent,/Belum dihantar/);
  assert.equal(calls,0);
 }
+el('ownGeminiKey').value=key;
+for(fault of ['REDIRECT','BAD_JSON','TIMEOUT','NETWORK']){
+ const before=calls;
+ await el('ownTest').onclick();
+ assert.equal(calls,before+1);
+ assert.ok(el('ownStatus').textContent.includes(fault));
+ assert.ok(!el('ownStatus').textContent.includes(key));
+}
+fault=null;
 const authKey=key;
 for(key of ['AIza'+'x'.repeat(35),'AQ.'+'b'.repeat(50),authKey]){
  el('ownGeminiKey').value=' '+key+'\u200b ';

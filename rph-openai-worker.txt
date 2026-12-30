@@ -11,7 +11,7 @@ export default {
     if(request.method!=='POST'||!env.OPENAI_API_KEY||!/^rph_[a-f0-9]{64}$/.test(env.RPH_PAIR_TOKEN||'')||request.headers.get('authorization')!=='Bearer '+env.RPH_PAIR_TOKEN)return reply({error:'PAIR'},403);
     const body=await request.json().catch(()=>null);
     const valid=m=>typeof m==='string'&&/^gpt-[a-zA-Z0-9.-]{1,85}$/.test(m)&&!/(image|audio|realtime|search|transcri|codex|tts|instruct|deep-research)/i.test(m);
-    const opts={headers:{authorization:'Bearer '+env.OPENAI_API_KEY,'content-type':'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(80000)};
+    const opts={headers:{authorization:'Bearer '+env.OPENAI_API_KEY,'content-type':'application/json'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(80000)};
     try{
       if(body?.action==='models'){
         const r=await fetch('https://api.openai.com/v1/models',opts);

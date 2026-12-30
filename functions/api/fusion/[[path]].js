@@ -109,6 +109,12 @@ function failure(status, payload) {
 }
 
 // Personal API calls are independent of all shared Fusion bindings.
+const geminiBase='https://generativelanguage.googleapis.com/v1beta/models';
+// Check Request construction only. No credentials or external traffic.
+function supportsOptions(options){
+  try{new Request(geminiBase,options);return true}catch{return false}
+}
+const geminiTransport={redirect:'manual',...(supportsOptions({cache:'no-store'})?{cache:'no-store'}:{cf:{cacheTtl:0}})};
 async function personal(request,env){
   if(request.method!=='POST')return json({error:'POST_ONLY'},405);
   if(request.headers.get('origin') && request.headers.get('origin')!==new URL(request.url).origin)return json({error:'ORIGIN'},403);
@@ -121,30 +127,38 @@ async function personal(request,env){
   if(!/^(?:AQ\.[A-Za-z0-9_.-]{21,2045}={0,2}|[A-Za-z0-9_-]{24,256})$/.test(key)||/^(?:sk-|rph_)/.test(key))return json({error:'KEY'},400);
   const {action,model,prompt}=body;
   const valid=m=>typeof m==='string'&&/^gemini-[a-zA-Z0-9.-]{1,90}$/.test(m)&&!/(audio|image|tts|live|embed|robot|computer-use)/i.test(m);
-  const base='https://generativelanguage.googleapis.com/v1beta/models';
-  const opts={headers:{'x-goog-api-key':key,'content-type':'application/json'},redirect:'error',cache:'no-store'};
+  const base=geminiBase;
+  const opts={...geminiTransport,headers:{'x-goog-api-key':key,'content-type':'application/json','cache-control':'no-store'}};
+  let signal;
+  const fail=res=>json({error:res.status>=300&&res.status<400?'REDIRECT':'PROVIDER',status:res.status},502);
   try{
     if(action==='models'){
-      const res=await fetch(base+'?pageSize=1000',{...opts,signal:AbortSignal.timeout(16000)});
-      if(!res.ok)return json({error:'PROVIDER',status:res.status},502);
-      const list=(await res.json()).models||[];
+      signal=AbortSignal.timeout(16000);
+      const res=await fetch(base+'?pageSize=1000',{...opts,signal});
+      if(!res.ok)return fail(res);
+      const list=(await res.json())?.models;
+      if(!Array.isArray(list))return json({error:'BAD_JSON'},502);
       return json({ok:true,models:list.filter(m=>m.supportedGenerationMethods?.includes('generateContent')).map(m=>m.name?.split('/')[1]).filter(valid)});
     }
     if(action!=='run'||!valid(model)||typeof prompt!=='string'||!prompt.trim()||prompt.length>32000)return json({error:'INPUT'},400);
-    const res=await fetch(base+'/'+model+':generateContent',{...opts,method:'POST',signal:AbortSignal.timeout(82000),
+    signal=AbortSignal.timeout(82000);
+    const res=await fetch(base+'/'+model+':generateContent',{...opts,method:'POST',signal,
       body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:8192}})});
-    if(!res.ok)return json({error:'PROVIDER',status:res.status},502);
+    if(!res.ok)return fail(res);
     const candidate=(await res.json()).candidates?.[0];
     const text=candidate?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');
     if(!text||candidate.finishReason!=='STOP'||text.includes(key))return json({error:'INCOMPLETE'},502);
     return json({ok:true,text});
-  }catch{return json({error:'NETWORK'},502)}
+  }catch(e){
+    if(signal?.aborted||e?.name==='TimeoutError')return json({error:'TIMEOUT'},504);
+    return json({error:e?.name==='SyntaxError'?'BAD_JSON':'NETWORK'},502);
+  }
 }
 
 export async function bridge(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api\/(?:fusion|rph-ai)\/?/, '') || 'health';
-  if(path==='ping'&&request.method==='GET')return json({ok:true,bridge:'rph-hub'});
+  if(path==='ping'&&request.method==='GET')return json({ok:true,bridge:'rph-hub',gemini:{manualReady:supportsOptions(geminiTransport),supportsRedirectError:supportsOptions({redirect:'error'})}});
   if(path==='personal')return personal(request,env);
   const fusionBase = String(env.FUSION_API_URL || '').replace(/\/$/, '');
   if (!fusionBase) return json({ ok: false, error: 'FUSION_API_URL belum diset' }, 503);

@@ -75,7 +75,10 @@
      const result=await res.json().catch(()=>null);guard(route);
      if(!res.ok||!result?.ok){
        if(result?.error==='KEY')throw Error('Pelayan tidak menerima format kunci. Muat semula portal dan tampal kunci penuh.');
-       if(result?.error==='NETWORK')throw Error('Pelayan RPH Hub tidak dapat menghubungi Google. Cuba sebentar lagi.');
+       if(result?.error==='TIMEOUT')throw Error('Google tidak menjawab dalam tempoh ditetapkan (TIMEOUT).');
+       if(result?.error==='BAD_JSON')throw Error('Respons Google tidak dapat dibaca (BAD_JSON).');
+       if(result?.error==='REDIRECT')throw Error('Google meminta pengalihan. Kunci tidak dihantar ke alamat lain (REDIRECT).');
+       if(result?.error==='NETWORK')throw Error('Pelayan RPH Hub tidak dapat menghubungi Google (NETWORK). Cuba sebentar lagi.');
        if(route.provider==='gemini'&&action==='models'&&result?.error==='PROVIDER'){
          const reason=({400:'Semak kunci penuh di AI Studio.',401:'Jika kunci baharu, tunggu satu minit dan uji semula.',403:'Semak kebenaran Gemini API pada projek.',429:'Had permintaan projek dicapai.'})[result.status];
          throw Error('Google memberi respons HTTP '+Number(result.status)+'. '+(reason||'Cuba sebentar lagi.'));
