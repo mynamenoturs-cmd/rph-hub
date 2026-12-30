@@ -40,3 +40,29 @@ hud.phase('edit');hud.phase('editError');assert.equal(tick,null);assert.ok(stage
  ui.show(null);assert.equal(frame,null);
  console.log('PASS theme, motion preference, timer, stages and Three.js geometry with mock renderer');
 })().catch(e=>{console.error(e.message);process.exitCode=1});
+
+(async()=>{
+ const three=await import('data:text/javascript;base64,'+Buffer.from(read('vendor/three.module.js')).toString('base64'));
+ let frame,scene,camera;
+ class Renderer{
+   domElement={addEventListener(){}};
+   setSize(w,h){assert.ok(w<=1280&&h>0)}
+   render(s,c){scene=s;camera=c;s.updateMatrixWorld();c.updateMatrixWorld()}
+ }
+ const ctx={T:{...three,WebGLRenderer:Renderer},window:{addEventListener(){},devicePixelRatio:3},
+   document:{createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){}})})},
+   requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame:()=>frame=null};
+ vm.runInNewContext(read('hub-orb.js').replace(/^import .*\n/,'').replace('export function','function'),ctx);
+ const host={clientWidth:320,clientHeight:153,classList:{toggle(){}},appendChild(){},addEventListener(){}};
+ const core=el('hubCore'),orb=ctx.createOrb(host,core);
+ for(const width of [275,320,720]){
+   host.clientWidth=width;orb.show(true);
+   for(const phase of ['session','source','model','verify','done','error']){
+     hud.phase(phase);frame(now+=100);
+     assert.ok(camera.projectionMatrix.elements.every(Number.isFinite));
+     scene.traverse(x=>{if(x.geometry)assert.ok(x.geometry.attributes.position.array.every(Number.isFinite))});
+   }
+   orb.show(false);assert.equal(frame,null);
+ }
+ console.log('PASS Three.js generation scene, six phases, responsive camera, pause');
+})().catch(e=>{console.error(e);process.exitCode=1});

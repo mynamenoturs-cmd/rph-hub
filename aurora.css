@@ -189,3 +189,37 @@
  #weeklyAdmin label,#weeklyAdmin input{min-width:0;width:100%}
  #weeklyResult,#weeklyCounts{font-weight:700;color:var(--accentdesk)}
 }
+
+/* AI generation stage */
+@media screen{
+ #rph #hubCore{
+   position:relative;isolation:isolate;overflow:hidden;display:grid;
+   grid-template-columns:1fr;gap:0;padding:0 16px 15px;
+   border:1px solid #6179b3;border-radius:22px;
+   background:radial-gradient(ellipse at 50% 33%,#193772 0,transparent 54%),radial-gradient(ellipse at 88% 46%,#39235d80,transparent 53%),linear-gradient(165deg,#0b1732,#070c21 78%);
+   box-shadow:inset 0 1px #b0dcff42,0 10px 25px #09152a24;--accent:#85ecff
+ }
+ #rph #hubCore::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+   background:linear-gradient(90deg,transparent 49%,#94ccff17 50%,transparent 51%) center/32px 32px,
+   linear-gradient(transparent 49%,#94ccff17 50%,transparent 51%) center/32px 32px;
+   mask-image:linear-gradient(black,transparent 80%)}
+ #rph #hubCore #hubOrb{width:calc(100% + 32px);height:clamp(153px,43vw,207px);margin:0 -16px;touch-action:pan-y;overflow:hidden}
+ #rph #hubCore #hubOrb canvas{position:absolute;inset:0;width:100%;height:100%}
+ #rph #hubCore #hubOrb:before,#rph #hubCore #hubOrb:after,#hubOrb.running .bookStill{display:none}
+ #rph #hubCore .bookStill{height:100%;width:100%;position:absolute;inset:0;color:var(--accent)}
+ #rph #hubCore .coreTop{position:absolute;top:14px;left:15px;gap:4px;align-items:flex-start;flex-direction:column;pointer-events:none}
+ #rph #hubCore .coreTop small{font-size:10px;color:var(--accent);letter-spacing:.16em}
+ #rph #hubCore #phaseClock{font-size:13px;color:#e4eeff;font-variant-numeric:tabular-nums}
+ #rph #hubCore #hubMotion{position:absolute;top:9px;right:10px;width:44px;height:40px;border-radius:14px;color:#c0d4ff;background:#101934aa;border:1px solid #384969;box-shadow:none}
+ #rph #hubCore #hubMotion[aria-pressed=true]{color:#a3faff;background:#16436488;border-color:#62dbff88;box-shadow:inset 0 0 12px #5de9ff1f}
+ #rph #hubCore #hubPhase{text-align:center;display:block;font-size:clamp(16px,4vw,20px);font-weight:750;margin:0 0 15px;line-height:1.35;color:white}
+ #rph #hubCore .stageLine{width:100%;gap:8px;align-self:end}
+ #rph #hubCore .stageLine span{font-size:11px;color:#aabbdc}
+ #rph #hubCore .stageLine :is(.live,.lit){color:var(--accent)}
+ #rph #hubCore .stageLine i{height:5px;background-color:#203155;margin-bottom:7px}
+ #rph #hubCore .stageLine .live i{background:#234670;box-shadow:0 0 12px #44d8ff6b}
+ #rph #hubCore .stageLine .lit i{background:linear-gradient(90deg,#528cfc,var(--accent))}
+ #rph #hubCore.complete{border-color:#45c9b0}
+ #rph #hubCore.failed{border-color:#cc708a}
+ #rph #hubCore.failed #hubPhase{color:#ffbfc9!important}
+}

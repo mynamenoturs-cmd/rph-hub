@@ -105,7 +105,7 @@
   if(loginTheme)loginTheme.onclick=theme.onclick;
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   const eco=navigator.connection?.saveData||navigator.deviceMemory<=4||navigator.hardwareConcurrency<=4;
-  let enabled=read('hub-3d')===null?!eco:read('hub-3d')==='yes';
+  let enabled=core.dataset.demo?true:read('hub-3d')===null?!eco:read('hub-3d')==='yes';
   let visible=false,loading=false,scene,unavailable=false;
   const hosts=[el('mapScene'),el('bookScene')].filter(Boolean);
   const inView=new Set();
@@ -130,12 +130,12 @@
     if(!show||loading)return;
     loading=true;
     try{
-      const {createOrb}=await import('./hub-orb.js?v=20261230b');
+      const {createOrb}=await import('./hub-orb.js?v=20261231i');
       scene=await createOrb(orb,core);
-    }catch{unavailable=true;orb.replaceChildren()}
+    }catch{unavailable=true;orb.querySelector?.('canvas')?.remove()}
     finally{loading=false;sync()}
   }
-  motion.onclick=()=>{enabled=!enabled;write('hub-3d',enabled?'yes':'no');sync()};
+  motion.onclick=()=>{enabled=!enabled;if(!core.dataset.demo)write('hub-3d',enabled?'yes':'no');sync()};
   if('IntersectionObserver' in window)new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;sync()}).observe(core);
   else unavailable=true;
   if('IntersectionObserver' in window){
