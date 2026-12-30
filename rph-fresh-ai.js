@@ -11,6 +11,7 @@
   async function generate({map,activities,btRef,uiEn,lessonTime,subject,signal}){
     const start=performance.now();
     const route=root.rphPlan?.choice();
+    if((el('ownAI')?.tagName==='FIELDSET'&&!root.rphPlan)||(root.rphPersonal?.active()&&!route?.personal))throw Error('Laluan API peribadi tidak tersedia.');
     const token=root.rphConnection?await root.rphConnection.session():(await withTimeout(state.client.auth.getSession(),12000,'Semakan sesi DELIMa')).data?.session?.access_token;
     if(!token)throw Error('Sesi DELIMa tamat. Log masuk semula.');
     const meta=map.source_evidence?.meta||{};
@@ -42,7 +43,7 @@
       JSON.stringify(source)
     ].join('\n');
     if(instruction.length>6000)throw Error('Arahan sumber melebihi had Fusion 6,000 aksara.');
-    const response=await (root.rphConnection?.submit||fetch)('/api/fusion/edit',{
+    const response=await (route?.personal?root.rphPersonal.submit:(root.rphConnection?.submit||fetch))('/api/fusion/edit',{
       method:'POST',signal:AbortSignal.any([signal,AbortSignal.timeout(route?.mode==="premium"?190000:route?.backup?140000:105000)]),
       headers:{'content-type':'application/json',authorization:'Bearer '+token},
       body:JSON.stringify({generation:true,route,instruction,blocks:fields.map(text=>({kind:'p',text}))})
@@ -70,7 +71,7 @@
     const step=text=>({text,bbm:btRef});
     const model=typeof data.model==='string'?clean(data.model,70):'';
     const tags=[data.provider,data.mode,root.rphPlan?.formatLabel(data.format),data.reviewed?'Semakan AI kedua selesai':'',data.fallback?'Provider sandaran':''].filter(Boolean);
-    const fusion={model,tags,seconds:((performance.now()-start)/1000).toFixed(1)};
+    const fusion={model,tags,personal:!!route?.personal,seconds:((performance.now()-start)/1000).toFixed(1)};
     return {map:{...map,objective,success_criteria},pedagogy:{
       fusion,setInduksi,inductionData:{text:setInduksi,bbm:btRef},penutup,
       sourceSteps:[explore,apply,review].map(step),anchor:explore,

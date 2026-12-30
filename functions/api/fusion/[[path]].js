@@ -108,9 +108,43 @@ function failure(status, payload) {
   return json({ok:false,error:code,detail:ms===null?hint:hint+" ("+(ms<100?ms+" ms":(ms/1000).toFixed(1)+" s")+")",fusionStatus:status,providerStatus:provider},http);
 }
 
+// Personal API calls are independent of all shared Fusion bindings.
+async function personal(request,env){
+  if(request.method!=='POST')return json({error:'POST_ONLY'},405);
+  if(request.headers.get('origin') && request.headers.get('origin')!==new URL(request.url).origin)return json({error:'ORIGIN'},403);
+  const teacher=await teacherFromBearer(request,env);
+  if(!teacher||teacher.denied||teacher.unavailable)return json({error:'DELIMA'},teacher?.unavailable?503:403);
+  const body=await request.json().catch(()=>null);
+  if(!body||body.owner!==teacher.id)return json({error:'ACCOUNT'},403);
+  if(body.action==='access')return json({ok:true});
+  const key=request.headers.get('x-rph-gemini-key')||'';
+  if(!/^[A-Za-z0-9_-]{24,256}$/.test(key))return json({error:'KEY'},400);
+  const {action,model,prompt}=body;
+  const valid=m=>typeof m==='string'&&/^gemini-[a-zA-Z0-9.-]{1,90}$/.test(m)&&!/(audio|image|tts|live|embed|robot|computer-use)/i.test(m);
+  const base='https://generativelanguage.googleapis.com/v1beta/models';
+  const opts={headers:{'x-goog-api-key':key,'content-type':'application/json'},redirect:'error',cache:'no-store'};
+  try{
+    if(action==='models'){
+      const res=await fetch(base+'?pageSize=1000',{...opts,signal:AbortSignal.timeout(16000)});
+      if(!res.ok)return json({error:'PROVIDER',status:res.status},502);
+      const list=(await res.json()).models||[];
+      return json({ok:true,models:list.filter(m=>m.supportedGenerationMethods?.includes('generateContent')).map(m=>m.name?.split('/')[1]).filter(valid)});
+    }
+    if(action!=='run'||!valid(model)||typeof prompt!=='string'||!prompt.trim()||prompt.length>32000)return json({error:'INPUT'},400);
+    const res=await fetch(base+'/'+model+':generateContent',{...opts,method:'POST',signal:AbortSignal.timeout(82000),
+      body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:8192}})});
+    if(!res.ok)return json({error:'PROVIDER',status:res.status},502);
+    const candidate=(await res.json()).candidates?.[0];
+    const text=candidate?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');
+    if(!text||candidate.finishReason!=='STOP'||text.includes(key))return json({error:'INCOMPLETE'},502);
+    return json({ok:true,text});
+  }catch{return json({error:'NETWORK'},502)}
+}
+
 export async function bridge(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api\/(?:fusion|rph-ai)\/?/, '') || 'health';
+  if(path==='personal')return personal(request,env);
   const fusionBase = String(env.FUSION_API_URL || '').replace(/\/$/, '');
   if (!fusionBase) return json({ ok: false, error: 'FUSION_API_URL belum diset' }, 503);
   // Prefer the replacement secret to allow safe rotation when the legacy

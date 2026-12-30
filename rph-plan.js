@@ -36,6 +36,7 @@
     render();
   }
   function reset(){
+    window.rphPersonal?.reset();
     revision++;reading++;owner=null;items=[];sections=[];loading=false;
     get('planCode').value=get('planWord').value=status.textContent='';
     get('wordHint').textContent='Hanya kategori tajuk digunakan. Susun atur A–G dikekalkan.';
@@ -46,9 +47,10 @@
   function account(){
     const id=state.user?.id||null;
     if(id!==owner){reset();owner=id}
+    window.rphPersonal?.account();
   }
   async function load(){
-    account();if(!owner||locked||loading)return;
+    account();if(window.rphPersonal?.active()||!owner||locked||loading)return;
     const version=++revision;
     loading=true;render();status.textContent='Memuatkan pilihan Fusion…';
     try{
@@ -70,6 +72,9 @@
   }
   function choice(edit=false){
     account();
+    if(get('ownAI')?.tagName==='FIELDSET'&&!window.rphPersonal)throw Error('Muat semula modul API peribadi.');
+    const personal=window.rphPersonal?.choice(edit);
+    if(personal)return personal;
     const src=current();
     if(!provider.value||(!src&&provider.value!=='worker'))throw Error('Pilih semula provider Fusion.');
     if(mode.value==='manual'&&!model.value)throw Error('Muat semula dan pilih model.');
@@ -103,9 +108,9 @@
   get('planCode').onclick=e=>e.target.select();
   provider.onchange=()=>{backup.value='';model.selectedIndex=-1;rebuild()};
   mode.onchange=format.onchange=model.onchange=backup.onchange=render;
-  const route=()=>{panel.hidden=!get('rphFreshAi').checked};
+  const route=()=>{panel.hidden=!get('rphFreshAi').checked||!!window.rphPersonal?.active()};
   get('rphRoute').addEventListener('change',route);
   document.addEventListener('DOMContentLoaded',route);
-  window.rphPlan={reset,account,choice,formatLabel:key=>formats[key],extended:()=>mode.value==='premium'||!!backup.value,lock:on=>{locked=on;render()}};
+  window.rphPlan={reset,account,choice,formatLabel:key=>formats[key],extended:()=>!window.rphPersonal?.active()&&(mode.value==='premium'||!!backup.value),lock:on=>{locked=on;window.rphPersonal?.lock(on);render()}};
   account();route();render();
 })();

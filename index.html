@@ -8,7 +8,7 @@
   <title>RPH Hub · Portal Guru</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style-v03334.css" />
-  <link rel="stylesheet" href="style-premium.css?v=20261230g" />
+  <link rel="stylesheet" href="style-premium.css?v=20261230h" />
   <script async src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" integrity="sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
   <script async src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
@@ -16,9 +16,9 @@
   <script async src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <link rel="stylesheet" href="hub-display.css?v=20261230g">
-  <link rel="stylesheet" href="workspace.css?v=20261230g">
-  <link rel="stylesheet" href="aurora.css?v=20261230g">
+  <link rel="stylesheet" href="hub-display.css?v=20261230h">
+  <link rel="stylesheet" href="workspace.css?v=20261230h">
+  <link rel="stylesheet" href="aurora.css?v=20261230h">
 </head>
 <body class="auth-locked">
   <svg id="rphIconSprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -51,7 +51,7 @@
         <p id="authGateMessage">Sila login sebelum mengakses RPH, data murid, Transit PBD, semakan buku dan fail sumber.</p>
         <button id="gateGoogleLogin" disabled type="button" class="google-login auth-primary"><span class="google-g">G</span><span>Teruskan dengan Google DELIMa</span></button>
         <div id="gateStatus" role="status" class="auth-status">Menyediakan log masuk DELIMa…</div>
-        <a id="gateRetry" href="./?login=20261230g">Muat semula jika tersekat</a>
+        <a id="gateRetry" href="./?login=20261230h">Muat semula jika tersekat</a>
         <a id="gateDirect" hidden>Teruskan ke Google</a>
         <small>Hanya ID DELIMa guru <b>g-...@moe-dl.edu.my</b> dibenarkan. Akaun baharu akan berstatus <b>Menunggu Kelulusan Admin</b> sehingga diluluskan.</small>
       </div>
@@ -353,10 +353,48 @@
         <fieldset id="rphRoute">
           <legend>Kaedah penjanaan</legend>
           <div class="route-options">
-            <label><input type="radio" name="rphRouteChoice" id="rphFreshAi" value="fusion" checked><span>AI Fusion</span></label>
+            <label><input type="radio" name="rphRouteChoice" id="rphFreshAi" value="fusion" checked><span>AI</span></label>
             <label><input type="radio" name="rphRouteChoice" id="rphLibraryMode" value="library"><span>Library</span></label>
           </div>
           <small id="rphModeInfo" aria-live="polite">Jana draf baharu daripada sumber sesi tanpa templat Library.</small>
+        </fieldset>
+        <fieldset id="ownAI" class="desk-row" hidden>
+          <label>Laluan AI<select id="ownProvider" autocomplete="off">
+            <option value="">AI Fusion</option>
+            <option value="gemini">Gemini rasmi · kuota saya</option>
+            <option value="openai">OpenAI GPT rasmi · kuota saya</option>
+          </select></label>
+          <div id="ownBox" hidden>
+            <small>Penjanaan dan suntingan menggunakan akaun ini sahaja. Tiada sandaran. Caj API mungkin dikenakan, termasuk bagi setiap kelompok suntingan.</small>
+            <div id="ownGoogle">
+              <label>Kunci Gemini API<input id="ownGeminiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Masukkan kunci projek sendiri"></label>
+              <small><a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> · Kunci dihantar melalui pelayan RPH Hub kepada Google bagi setiap permintaan. Portal tidak menyimpannya dalam pangkalan data. Had dikongsi dalam projek yang sama.</small>
+            </div>
+            <div id="ownGPT" hidden>
+              <details><summary>Cara sambung OpenAI sendiri</summary>
+                <ol>
+                  <li>Sediakan <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">kunci API OpenAI</a> dengan akses senarai model dan Responses. Bil API berasingan daripada ChatGPT Plus.</li>
+                  <li>Dalam <a href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer">Cloudflare</a> sendiri, cipta Worker dan gantikan kodnya dengan <a href="/rph-openai-worker.txt" download="rph-openai-worker.js">kod Worker RPH</a>.</li>
+                  <li>Dalam Settings → Variables and Secrets, tambah dua Secret. Masukkan kunci OpenAI sebagai OPENAI_API_KEY. Gunakan butang di bawah untuk menjana RPH_PAIR_TOKEN. Simpan token secara peribadi, masukkan sebagai Secret kedua dan Deploy.</li>
+                  <li>Tampal alamat Worker sendiri dan token padanan di bawah. Jangan masukkan kunci OpenAI di portal ini.</li>
+                </ol>
+                <button type="button" id="ownCreate" class="ghost">Jana token padanan baharu</button>
+                <input type="password" id="ownMint" readonly hidden autocomplete="off" aria-label="Token baharu untuk disalin"/>
+                <button type="button" id="ownCopy" hidden class="ghost">Salin token baharu</button>
+              </details>
+              <label>Alamat Worker peribadi<input type="url" id="ownURL" autocomplete="off" placeholder="https://nama.akaun.workers.dev"></label>
+              <label>RPH_PAIR_TOKEN<input type="password" id="ownToken" autocomplete="new-password" spellcheck="false" placeholder="rph_…"></label>
+              <small>Token dan bahan dihantar terus ke Worker anda. Gunakan alamat sendiri sahaja.</small>
+            </div>
+            <div class="planActions"><button type="button" class="ghost" id="ownTest">Uji &amp; muat model</button><button type="button" class="ghost" id="ownClear">Putus sambungan</button></div>
+            <small id="ownStatus" role="status"></small>
+            <div class="prefGrid">
+              <label>Model<select id="ownModel" disabled></select></label>
+              <label>Format RPH<select id="ownFormat"><option value="standard">Standard</option><option value="compact">Padat</option><option value="professional">Profesional</option><option value="observation">Pencerapan</option></select></label>
+            </div>
+            <label class="ownConsent"><input id="ownConsent" type="checkbox" autocomplete="off">Saya sudah menyemak bahan dan arahan. Tiada data peribadi murid atau maklumat sulit.</label>
+            <small>Pilihan penyedia dan model diingati pada peranti mengikut akaun DELIMa. Masukkan semula rahsia selepas memuat semula atau keluar. Senarai model tidak menjamin akses atau baki kuota.</small>
+          </div>
         </fieldset>
         <details id="aiPlan" class="desk-row">
           <summary>Model &amp; format <span id="planSummary">Xyrus · Balanced · Standard</span></summary>
@@ -480,10 +518,11 @@
   <dialog id="driveSuccessDialog"><form method="dialog" class="setup-card"><div class="panel-head"><div><div class="eyebrow">GOOGLE DRIVE</div><h3 id="driveSuccessTitle">Upload Berjaya</h3></div><button class="icon-btn" value="cancel">✕</button></div><p id="driveSuccessMsg">Fail berjaya dimuat naik ke Google Drive.</p><p><b id="driveSuccessFile">—</b></p><p id="driveSuccessRoute">—</p><div class="setup-actions"><button id="driveOpenLink" type="button" class="primary">Buka di Drive</button><button value="cancel" class="ghost">Tutup</button></div></form></dialog>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous"></script>
-  <script src="rph-connection.js?v=20261230g"></script>
-  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261230g"></script>
-  <script src="rph-plan.js?v=20261230g"></script>
-  <script src="rph-workspace.js?v=20261230g"></script>
-  <script src="hub-display.js?v=20261230g"></script>
+  <script src="rph-connection.js?v=20261230h"></script>
+  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261230h"></script>
+  <script src="rph-plan.js?v=20261230h"></script>
+  <script src="rph-workspace.js?v=20261230h"></script>
+  <script src="rph-personal.js?v=20261230h"></script>
+  <script src="hub-display.js?v=20261230h"></script>
 </body>
 </html>

@@ -166,3 +166,17 @@
  #dashboard .portal-section{padding:10px}
  #dashboard .portal-grid .portal-tile{padding:9px}
 }
+@media screen{
+ #rph #ownAI{min-width:0;border:1px solid var(--desk-rule);padding:13px;overflow-wrap:anywhere}
+ #ownAI label,#ownAI small,#ownAI details{display:block;margin:9px 0}
+ #ownAI>label{margin:0}
+ #ownAI label select,#ownAI input{margin-top:5px}
+ #ownAI small,#ownAI li{line-height:1.55;font-size:13px}
+ #ownAI ol{padding-left:20px}
+ #ownAI a{color:var(--accentdesk);font-weight:700}
+ #ownAI .planActions{display:flex;gap:7px;flex-wrap:wrap}
+ #ownAI summary{cursor:pointer;font-weight:700}
+ #ownAI .ownConsent{display:flex;align-items:start;gap:9px}
+ #ownAI #ownConsent{width:18px;height:18px;flex:none;accent-color:#4773e8;margin:0}
+ #rph #ownAI #ownStatus{font-weight:700;color:var(--accentdesk)}
+}

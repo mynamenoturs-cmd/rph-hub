@@ -1,0 +1,33 @@
+// Deploy this module in YOUR Cloudflare account. Add Worker secrets
+// OPENAI_API_KEY and RPH_PAIR_TOKEN. Never paste either secret into source.
+// Optional variable RPH_ORIGIN: exact self-hosted portal origin.
+export default {
+  async fetch(request,env){
+    const origin=env.RPH_ORIGIN||'https://rph-hub.pages.dev';
+    const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'authorization, content-type','cache-control':'no-store','content-type':'application/json'};
+    const reply=(data,status=200)=>new Response(JSON.stringify(data),{headers,status});
+    if(request.headers.get('origin')!==origin||new URL(request.url).pathname!=='/rph')return reply({},403);
+    if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
+    if(request.method!=='POST'||!env.OPENAI_API_KEY||!/^rph_[a-f0-9]{64}$/.test(env.RPH_PAIR_TOKEN||'')||request.headers.get('authorization')!=='Bearer '+env.RPH_PAIR_TOKEN)return reply({error:'PAIR'},403);
+    const body=await request.json().catch(()=>null);
+    const valid=m=>typeof m==='string'&&/^gpt-[a-zA-Z0-9.-]{1,85}$/.test(m)&&!/(image|audio|realtime|search|transcri|codex|tts|instruct|deep-research)/i.test(m);
+    const opts={headers:{authorization:'Bearer '+env.OPENAI_API_KEY,'content-type':'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(80000)};
+    try{
+      if(body?.action==='models'){
+        const r=await fetch('https://api.openai.com/v1/models',opts);
+        if(!r.ok)return reply({error:'PROVIDER',status:r.status},502);
+        return reply({ok:true,models:(await r.json()).data.map(m=>m.id).filter(valid).sort()});
+      }
+      if(body?.action!=='run'||!valid(body.model)||typeof body.prompt!=='string'||!body.prompt.trim()||body.prompt.length>32000)return reply({error:'INPUT'},400);
+      const r=await fetch('https://api.openai.com/v1/responses',{...opts,method:'POST',body:JSON.stringify({
+        model:body.model,store:false,max_output_tokens:8192,input:body.prompt,
+        text:{format:{type:'json_schema',name:'rph',strict:true,schema:{type:'object',properties:{blocks:{type:'array',items:{type:'string'}}},required:['blocks'],additionalProperties:false}}}
+      })});
+      if(!r.ok)return reply({error:'PROVIDER',status:r.status},502);
+      const data=await r.json();
+      const text=data.output?.flatMap(m=>m.content||[]).filter(p=>p.type==='output_text').map(p=>p.text).join('');
+      if(data.status!=='completed'||!text||text.includes(env.OPENAI_API_KEY))return reply({error:'INCOMPLETE'},502);
+      return reply({ok:true,text});
+    }catch{return reply({error:'NETWORK'},502)}
+  }
+};

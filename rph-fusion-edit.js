@@ -48,6 +48,7 @@
     el.className='fusion-panel hidden';
     el.innerHTML=`
       <div class="fusion-head"><b>✨ Kemaskan RPH dengan AI</b><button type="button" id="fusionClose" class="icon-btn" title="Tutup">✕</button></div>
+      <small id="editRouteInfo"></small>
       <label class="fusion-label">Arahan untuk RPH ini
         <textarea id="fusionInstruction" rows="3" placeholder="cth. Ringkaskan langkah PdP dan pastikan setiap langkah ada masanya. Kekalkan kod SK/SP."></textarea>
       </label>
@@ -160,13 +161,14 @@
     const merged={ok:true,blocks:blocks.map(b=>({...b})),changed:[],violations:[],ms:0};
     try{
       const route=window.rphPlan?.choice(true);
+      if((document.getElementById('ownAI')?.tagName==='FIELDSET'&&!window.rphPlan)||(window.rphPersonal?.active()&&!route?.personal))throw Error('Laluan API peribadi tidak tersedia.');
       const used=new Set();
       const t=await sessionToken();
       if(!t)throw Error('Sesi DELIMa tidak dijumpai. Log masuk semula sebelum menyunting.');
       for(let i=0;i<batches.length;i++){
         const batch=batches[i];
-        setPhase('Fusion sedang menyunting bahagian '+(i+1)+' daripada '+batches.length+'…',{busy:true,done:i,total:batches.length});
-        const response=await (window.rphConnection?.submit||fetch)(BRIDGE,{
+        setPhase('AI sedang menyunting bahagian '+(i+1)+' daripada '+batches.length+'…',{busy:true,done:i,total:batches.length});
+        const response=await (route?.personal?window.rphPersonal.submit:(window.rphConnection?.submit||fetch))(BRIDGE,{
           method:'POST',
           headers:{'content-type':'application/json',authorization:'Bearer '+t},
           body:JSON.stringify({route,blocks:batch.blocks,instruction:stepsOnly
@@ -256,6 +258,8 @@
 
   function open(){
     const p=panel(); p.classList.remove('hidden');
+    const info=document.getElementById('editRouteInfo');
+    if(info)info.textContent=window.rphPersonal?.active()?'Kuota peribadi · '+document.getElementById('ownProvider').selectedOptions[0].textContent+' · '+document.getElementById('ownModel').value+' · satu panggilan setiap kelompok.':'Suntingan ini menggunakan AI Fusion.';
     document.getElementById('fusionInstruction').focus();
   }
   function close(){ document.getElementById('fusionPanel')?.classList.add('hidden'); }

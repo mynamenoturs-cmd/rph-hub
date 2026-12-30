@@ -4979,7 +4979,7 @@ function rphAdditionalRowsHtml(rows){
 function rphContentStatusLabel(ped,approved,uiEn){
   if(ped?.fusion){
     const {model,seconds}=ped.fusion;
-    return ['AI Fusion',...(ped.fusion.tags||[]),model||'Model tidak dilaporkan',seconds+' s','Lesson Map • SK/SP • Buku Teks',uiEn?'Draft for review':'Draf untuk semakan'].join(' • ');
+    return [ped.fusion.personal?'API peribadi':'AI Fusion',...(ped.fusion.tags||[]),model||'Model tidak dilaporkan',seconds+' s','Lesson Map • SK/SP • Buku Teks',uiEn?'Draft for review':'Draf untuk semakan'].join(' • ');
   }
   if(approved)return uiEn?'Approved source-locked RPH':'RPH diluluskan — kandungan dikunci';
   if(ped?.reviewedReferenceBm1)return uiEn?'Exact reviewed Word reference (not approval-locked)':'RPH rujukan Word sesi tepat (bukan kelulusan terkunci)';
@@ -5776,14 +5776,14 @@ async function generateRphContent(signal=new AbortController().signal){
   const uiEn=lessonLanguage(subjectId)==='en';const btRef=map.textbook_page_start?`${uiEn?'p.':'m/s'} ${map.textbook_page_start}${map.textbook_page_end&&map.textbook_page_end!==map.textbook_page_start?'–'+map.textbook_page_end:''}`:'—';let activities=built.activities.length?built.activities:(map.source_activities?[map.source_activities].filter(Boolean):[]);if(!activities.length&&map.source_evidence?.meta?.rpt_activity){activities=map.source_evidence.meta.rpt_activity.split(/[|;\n]/).map(s=>s.trim()).filter(s=>s.length>5)}
   let pedagogy;
   if(freshAI){
-    $('#rphEmpty').textContent='AI Fusion sedang menjana RPH daripada sumber sesi ini…';
+    $('#rphEmpty').textContent='AI sedang menjana RPH daripada sumber sesi ini…';
     let result;
     try{
       window.hubDisplay?.phase('model');
       result=await ai.generate({map,activities,btRef,uiEn,lessonTime,subject:sub.name,signal});
     }catch(error){
       const msg=error.name==='TimeoutError'?'Had masa penjanaan dicapai.':error.message;
-      throw Object.assign(new Error('AI Fusion gagal. '+msg),{fusion:true});
+      throw Object.assign(new Error((window.rphPersonal?.active()?'API peribadi gagal. ':'AI Fusion gagal. ')+msg),{fusion:true});
     }
     signal.throwIfAborted();
     if(selected!==selection())throw Error('Pilihan sesi berubah. Jana semula.');
@@ -6306,7 +6306,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261230g';
+const RPH_RUNTIME_RELEASE='20261230h';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
