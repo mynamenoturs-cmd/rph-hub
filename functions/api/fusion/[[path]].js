@@ -118,7 +118,7 @@ async function personal(request,env){
   if(!body||body.owner!==teacher.id)return json({error:'ACCOUNT'},403);
   if(body.action==='access')return json({ok:true});
   const key=request.headers.get('x-rph-gemini-key')||'';
-  if(!/^[A-Za-z0-9_-]{24,256}$/.test(key))return json({error:'KEY'},400);
+  if(!/^(?:AQ\.[A-Za-z0-9_.-]{21,2045}={0,2}|[A-Za-z0-9_-]{24,256})$/.test(key)||/^(?:sk-|rph_)/.test(key))return json({error:'KEY'},400);
   const {action,model,prompt}=body;
   const valid=m=>typeof m==='string'&&/^gemini-[a-zA-Z0-9.-]{1,90}$/.test(m)&&!/(audio|image|tts|live|embed|robot|computer-use)/i.test(m);
   const base='https://generativelanguage.googleapis.com/v1beta/models';

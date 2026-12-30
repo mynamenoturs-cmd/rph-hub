@@ -10,7 +10,7 @@
    try{const id='rph-personal-v1:'+owner+':'+key;if(value!==undefined)localStorage.setItem(id,value);return localStorage.getItem(id)||''}catch{return ''}
  }
  function invalidate(wipe=false){
-   revision++;request?.abort();request=null;verified=false;test.disabled=false;
+   revision++;request?.abort();request=null;verified=false;test.disabled=false;test.textContent='Uji & muat model';
    model.replaceChildren(new Option('Uji sambungan dahulu',''));model.disabled=true;
    el('ownConsent').checked=false;status.textContent='';
    if(wipe){
@@ -40,8 +40,9 @@
  }
  function credentials(){
    if(provider.value==='gemini'){
-     const key=el('ownGeminiKey').value.trim();
-     if(!/^[a-zA-Z0-9_-]{24,256}$/.test(key)||/^sk-|^rph_/.test(key))throw Error('Masukkan kunci Gemini API yang sah.');
+     const key=el('ownGeminiKey').value.replace(/[\u200B-\u200D\uFEFF]/g,'').trim();
+     if(!key)throw Error('Tampal kunci Gemini daripada Google AI Studio dahulu.');
+     if(!/^(?:AQ\.[A-Za-z0-9_.-]{21,2045}={0,2}|[A-Za-z0-9_-]{24,256})$/.test(key)||/^sk-|^rph_/.test(key))throw Error('Format kunci tidak dikenali. Salin kunci penuh (AQ. atau AIza) tanpa label, petikan atau ruang. Belum dihantar ke Google.');
      return {key};
    }
    const token=el('ownToken').value.trim(),url=el('ownURL').value.trim();
@@ -73,6 +74,12 @@
      }catch{throw Error('Sambungan API peribadi terputus atau tamat masa. Tiada cubaan semula automatik.')}
      const result=await res.json().catch(()=>null);guard(route);
      if(!res.ok||!result?.ok){
+       if(result?.error==='KEY')throw Error('Pelayan tidak menerima format kunci. Muat semula portal dan tampal kunci penuh.');
+       if(result?.error==='NETWORK')throw Error('Pelayan RPH Hub tidak dapat menghubungi Google. Cuba sebentar lagi.');
+       if(route.provider==='gemini'&&action==='models'&&result?.error==='PROVIDER'){
+         const reason=({400:'Semak kunci penuh di AI Studio.',401:'Jika kunci baharu, tunggu satu minit dan uji semula.',403:'Semak kebenaran Gemini API pada projek.',429:'Had permintaan projek dicapai.'})[result.status];
+         throw Error('Google memberi respons HTTP '+Number(result.status)+'. '+(reason||'Cuba sebentar lagi.'));
+       }
        if(result?.error==='PAIR')throw Error('Semak token padanan dan tetapan Worker.');
        if(result?.error==='DELIMA'||result?.error==='ACCOUNT')throw Error('Sesi DELIMa tidak dapat disahkan.');
        if(result?.error==='INCOMPLETE')throw Error('Jawapan model tidak lengkap. Pilih model teks lain.');
@@ -92,8 +99,9 @@
  async function check(){
    account();invalidate();
    const route={provider:provider.value,owner,revision};
-   test.disabled=true;status.textContent='Menyemak akses model…';
+   test.disabled=true;test.textContent='Menguji…';status.textContent='Menyemak akses model…';
    try{
+     credentials();
      const data=await call(route,'models',await window.rphConnection.session(),AbortSignal.timeout(40000));
      const list=[...new Set(data.models)].filter(m=>typeof m==='string'&&(route.provider==='gemini'?/^gemini-[a-z0-9.-]+$/i:/^gpt-[a-z0-9.-]+$/i).test(m));
      if(!list.length)throw Error('Tiada model teks tersedia untuk kunci ini.');
@@ -104,7 +112,7 @@
      verified=true;model.disabled=false;status.textContent='Sambungan berjaya · '+list.length+' model disenaraikan. Semak harga sebelum menggunakan.';
      if(route.provider==='openai')el('ownGPT').querySelector('details').open=false;
    }catch(e){if(revision===route.revision)status.textContent=e.message}
-   finally{if(revision===route.revision)test.disabled=false}
+   finally{if(revision===route.revision){test.disabled=false;test.textContent='Uji & muat model'}}
  }
  function privacy(text){
    const lower=text.toLowerCase().replace(/\s+/g,' ');

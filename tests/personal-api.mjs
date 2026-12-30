@@ -4,9 +4,9 @@ import vm from 'node:vm';
 import {bridge} from '../functions/api/fusion/[[path]].js';
 const read=p=>fs.readFileSync(p,'utf8');
 const worker=(await import('data:text/javascript;base64,'+Buffer.from(read('rph-openai-worker.txt')).toString('base64'))).default;
-const origin='https://rph-hub.pages.dev',endpoint='https://own.test.workers.dev',key='demo'.repeat(10),pair='rph_'+'a'.repeat(64);
+const origin='https://rph-hub.pages.dev',endpoint='https://own.test.workers.dev',pair='rph_'+'a'.repeat(64);
 const env={RPH_PAIR_TOKEN:pair,OPENAI_API_KEY:'server-only-secret'};
-let generation=false;let user='teacher',allowed=true,quota=false,bad=false,calls=0;
+let key='AQ.'+'test-123_'.repeat(40);let generation=false;let user='teacher',allowed=true,quota=false,bad=false,calls=0;
 const json=x=>Response.json(x);
 const output=()=>JSON.stringify({blocks:generation?Array.from({length:12},(_,i)=>'Murid membaca '+(i+1)+' ayat contoh.'):bad?['Extra 3.1']:['Baca halaman 10']});
 globalThis.fetch=async(url,init)=>{
@@ -49,6 +49,21 @@ Object.assign(browser,{performance,isLogicalObjectiveText:t=>/\d/.test(t)});
 vm.runInNewContext(read('rph-fresh-ai.js'),browser);
 const select=v=>{el('ownProvider').value=v;el('ownProvider').onchange()};
 const send=(instruction='ringkaskan',route=window.rphPlan.choice(true))=>window.rphPersonal.submit('',{headers:{authorization:'Bearer delima-fake'},signal:AbortSignal.timeout(10000),body:JSON.stringify({route,instruction,blocks:[{text:'Baca petikan halaman 10'}]})});
+select('gemini');
+for(const invalid of ['AQ.short','sk-'+'x'.repeat(45),'AQ.'+'y'.repeat(30)+' space','a'.repeat(32)+'.bad']){
+ el('ownGeminiKey').value=invalid;
+ await el('ownTest').onclick();
+ assert.match(el('ownStatus').textContent,/Belum dihantar/);
+ assert.equal(calls,0);
+}
+const authKey=key;
+for(key of ['AIza'+'x'.repeat(35),'AQ.'+'b'.repeat(50),authKey]){
+ el('ownGeminiKey').value=' '+key+'\u200b ';
+ await el('ownTest').onclick();
+ assert.match(el('ownStatus').textContent,/berjaya/);
+ assert.equal(el('ownTest').disabled,false);
+ assert.ok(!el('ownStatus').textContent.includes(key));
+}
 for(const provider of ['gemini','openai']){
  select(provider);
  assert.throws(()=>window.rphPlan.choice(),/Uji/);
