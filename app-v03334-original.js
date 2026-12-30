@@ -516,8 +516,20 @@ async function extractTextFromFile(file,onStep=()=>{}){
   return {text:'',pageCount:null,method:'unsupported',pages:[]}
 }
 function chunkText(text,size=5200,overlap=400){const clean=normalizeText(text).slice(0,MAX_INDEX_CHARS);if(!clean)return[];const chunks=[];let start=0,n=0;while(start<clean.length){let end=Math.min(clean.length,start+size);if(end<clean.length){const nl=clean.lastIndexOf('\n',end);if(nl>start+size*.65)end=nl}chunks.push({chunk_no:n++,content:clean.slice(start,end),char_start:start,char_end:end});if(end>=clean.length)break;start=Math.max(end-overlap,start+1)}return chunks}
-function showUploadProgress(title,detail='',pct=0){const box=$('#uploadProgress');box.classList.remove('hidden');box.innerHTML=`<b>${escapeHtml(title)}</b><div class="progress-track"><i style="width:${Math.max(0,Math.min(100,pct))}%"></i></div><small>${escapeHtml(detail)}</small>`}
-function hideUploadProgress(){setTimeout(()=>$('#uploadProgress').classList.add('hidden'),1200)}
+let uploadHideTimer;
+function showUploadProgress(title,detail='',pct=0){
+  clearTimeout(uploadHideTimer);
+  const value=Math.round(Math.max(0,Math.min(100,Number(pct)||0)));
+  $('#uploadProgress').classList.remove('hidden');
+  $('#uploadTitle').textContent=title;
+  $('#uploadDetail').textContent=detail;
+  $('#uploadTrack').setAttribute('aria-valuenow',String(value));
+  $('#uploadFill').style.width=value+'%';
+}
+function hideUploadProgress(){
+  clearTimeout(uploadHideTimer);
+  uploadHideTimer=setTimeout(()=>$('#uploadProgress').classList.add('hidden'),1200);
+}
 
 async function uploadBinary(file,path,onProgress){
   if(!state.client||!state.user)return {path:null,status:'demo'};
@@ -6264,7 +6276,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261230e';
+const RPH_RUNTIME_RELEASE='20261230f';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

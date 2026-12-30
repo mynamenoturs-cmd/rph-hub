@@ -84,7 +84,8 @@
     if(parent)parent.dataset.state=busy?'busy':tone;
     if(bar){
       bar.max=Math.max(1,total);
-      bar.value=Math.max(0,Math.min(done,total));
+      if(busy&&!done&&bar.removeAttribute)bar.removeAttribute('value');
+      else bar.value=Math.max(0,Math.min(done,total));
       bar.hidden=!busy;
     }
     const button=document.getElementById('fusionRun');

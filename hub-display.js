@@ -42,12 +42,29 @@
     blocked:['Semak pilihan dan sumber',0],error:['Penjanaan gagal',0],edit:['Menyunting draf',3],
     edited:['Semak hasil suntingan',4],editError:['Suntingan gagal',0]
   };
+  let timer=null,start=null;
+  function tick(){
+    const seconds=Math.floor((performance.now()-start)/1000);
+    el('phaseClock').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  }
   function phase(name){
     if(!phases[name])return;
     const [caption,step]=phases[name];
     core.dataset.phase=name;
     el('hubPhase').textContent=caption;
-    core.querySelectorAll('i').forEach((bar,i)=>bar.classList.toggle('lit',i<step));
+    const running=['session','source','model','verify','edit'].includes(name);
+    const complete=['done','edited'].includes(name);
+    if(running&&start===null&&typeof setInterval==='function'){
+      start=performance.now();tick();timer=setInterval(tick,1000);
+    }else if(!running){
+      if(start!==null){tick();clearInterval(timer);timer=null;start=null}
+      if(name==='idle'||name==='blocked')el('phaseClock').textContent='';
+    }
+    core.dataset.working=String(running);
+    core.querySelectorAll('.stageLine span').forEach((bar,i)=>{
+      bar.classList.toggle('lit',complete||(running&&i<step-1));
+      bar.classList.toggle('live',running&&i===step-1);
+    });
     core.classList.toggle('failed',['error','blocked','editError'].includes(name));
     core.classList.toggle('complete',['done','edited'].includes(name));
   }
@@ -62,29 +79,52 @@
     load();
     const maps=state.lessonMaps||[],count=maps.filter(m=>m.verification_status==='verified').length;
     const percent=maps.length?Math.round(count/maps.length*100):0;
+    el('mapScene').dataset.ratio=maps.length?String(count/maps.length):'0';
     el('mapPercent').textContent=maps.length?percent+'%':'—';
     el('mapPercent').parentElement.style.setProperty('--fill',percent+'%');
     el('mapCount').textContent=count+' daripada '+maps.length+' rekod';
     el('hubOverview').textContent=maps.length?((maps.length-count)?(maps.length-count)+' Lesson Map masih perlu disemak.':'Semua Lesson Map yang dimuatkan sudah disahkan.'):'Muat naik sumber untuk mula merancang pengajaran.';
   }
-  const theme=el('hubTheme');
+  const theme=el('hubTheme'),loginTheme=el('loginTheme');
   function display(dark){
     document.body.classList.toggle('midnight',dark);
+    document.querySelector?.('meta[name=theme-color]')?.setAttribute('content',dark?'#0b1223':'#f4f5fa');
+    theme.setAttribute('aria-label',dark?'Gunakan mod cerah':'Gunakan mod gelap');
     theme.textContent=dark?'☀':'☾';
     theme.setAttribute('aria-pressed',String(dark));
     theme.title=dark?'Gunakan Pearl Ivory':'Gunakan Midnight Aurora';
+    if(loginTheme){
+      loginTheme.hidden=false;
+      loginTheme.textContent=theme.textContent;
+      loginTheme.setAttribute('aria-pressed',String(dark));
+      loginTheme.setAttribute('aria-label',dark?'Gunakan mod cerah':'Gunakan mod gelap');
+    }
   }
   display(read('hub-theme')==='night');
   theme.onclick=()=>{const night=!document.body.classList.contains('midnight');display(night);write('hub-theme',night?'night':'day')};
+  if(loginTheme)loginTheme.onclick=theme.onclick;
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   const eco=navigator.connection?.saveData||navigator.deviceMemory<=4||navigator.hardwareConcurrency<=4;
   let enabled=read('hub-3d')===null?!eco:read('hub-3d')==='yes';
   let visible=false,loading=false,scene,unavailable=false;
+  const hosts=[el('mapScene'),el('bookScene')].filter(Boolean);
+  const inView=new Set();
+  let art,pending=false,failed=false;
+  async function showArt(allow){
+    const target=allow&&hosts.find(h=>inView.has(h))||null;
+    if(art)return art.show(target);
+    if(!target||failed||pending)return;
+    pending=true;
+    try{art=(await import('./hub-scenes.js?v=20261230f')).createScenes()}
+    catch{failed=true}
+    finally{pending=false;sync()}
+  }
   async function sync(){
     const allow=enabled&&!reduce.matches&&!unavailable;
     motion.disabled=reduce.matches||unavailable;
     motion.title=unavailable?'Paparan ringan sahaja':reduce.matches?'Kurangkan gerakan aktif':'Animasi 3D';
     motion.setAttribute('aria-pressed',String(allow));
+    showArt(allow&&!document.hidden&&!document.body.classList.contains('auth-locked'));
     const show=allow&&!document.hidden&&visible&&!core.hidden&&!document.body.classList.contains('auth-locked');
     if(scene){scene.show(show);return}
     if(!show||loading)return;
@@ -98,9 +138,16 @@
   motion.onclick=()=>{enabled=!enabled;write('hub-3d',enabled?'yes':'no');sync()};
   if('IntersectionObserver' in window)new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;sync()}).observe(core);
   else unavailable=true;
+  if('IntersectionObserver' in window){
+    const observer=new IntersectionObserver(entries=>{
+      for(const e of entries)if(e.isIntersecting)inView.add(e.target);else inView.delete(e.target);
+      sync();
+    });
+    hosts.forEach(h=>observer.observe(h));
+  }
   document.addEventListener('visibilitychange',sync);
   reduce.addEventListener?.('change',sync);
-  window.addEventListener('pagehide',()=>scene?.show(false));
+  window.addEventListener('pagehide',()=>{scene?.show(false);art?.show(null)});
   window.addEventListener('pageshow',sync);
   el('rphRoute').addEventListener('change',route);
   for(const id of ['rphClass','rphSubject','rphLessonMap','rphDate','rphWeek','rphSchedule'])
