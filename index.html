@@ -8,7 +8,7 @@
   <title>RPH Hub · Portal Guru</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style-v03334.css" />
-  <link rel="stylesheet" href="style-premium.css?v=20261230f" />
+  <link rel="stylesheet" href="style-premium.css?v=20261230g" />
   <script async src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" integrity="sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
   <script async src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
@@ -16,9 +16,9 @@
   <script async src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <link rel="stylesheet" href="hub-display.css?v=20261230f">
-  <link rel="stylesheet" href="workspace.css?v=20261230f">
-  <link rel="stylesheet" href="aurora.css?v=20261230f">
+  <link rel="stylesheet" href="hub-display.css?v=20261230g">
+  <link rel="stylesheet" href="workspace.css?v=20261230g">
+  <link rel="stylesheet" href="aurora.css?v=20261230g">
 </head>
 <body class="auth-locked">
   <svg id="rphIconSprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -51,7 +51,7 @@
         <p id="authGateMessage">Sila login sebelum mengakses RPH, data murid, Transit PBD, semakan buku dan fail sumber.</p>
         <button id="gateGoogleLogin" disabled type="button" class="google-login auth-primary"><span class="google-g">G</span><span>Teruskan dengan Google DELIMa</span></button>
         <div id="gateStatus" role="status" class="auth-status">Menyediakan log masuk DELIMa…</div>
-        <a id="gateRetry" href="./?login=20261230f">Muat semula jika tersekat</a>
+        <a id="gateRetry" href="./?login=20261230g">Muat semula jika tersekat</a>
         <a id="gateDirect" hidden>Teruskan ke Google</a>
         <small>Hanya ID DELIMa guru <b>g-...@moe-dl.edu.my</b> dibenarkan. Akaun baharu akan berstatus <b>Menunggu Kelulusan Admin</b> sehingga diluluskan.</small>
       </div>
@@ -99,24 +99,28 @@
     <section id="dashboard" class="view active">
       <div class="hero card">
         <div class="hero-copy">
-          <div class="eyebrow">PERANCANGAN PENGAJARAN</div>
+          <div class="eyebrow"><time id="homeDate">PERANCANGAN PENGAJARAN</time></div>
           <h2>Ruang kerja guru</h2>
           <p id="hubOverview">Semak sumber dan sediakan RPH untuk sesi seterusnya.</p>
-          <div class="hero-actions"><button class="primary" data-go="rph">Jana RPH →</button></div>
+          <div class="hero-actions"><button class="primary" data-go="rph"><svg class="nav-ico" aria-hidden="true"><use href="#ico-sparkles"></use></svg> Jana RPH</button></div>
         </div>
         <div class="mapMeter"><div class="mapDial"><span id="mapScene" aria-hidden="true"></span><strong id="mapPercent">—</strong></div>
           <div><b>Lesson Map disahkan</b><small id="mapCount">Menunggu data</small></div>
         </div>
       </div>
+      <details id="dayPlan" class="card" hidden>
+        <summary><svg class="nav-ico" aria-hidden="true"><use href="#ico-clipboard"></use></svg><span>Jadual hari ini</span><b id="dayTotal"></b></summary>
+        <div id="dayRows"></div>
+      </details>
       <div class="stats-grid">
-        <article class="stat card"><span>Subjek</span><strong id="statSubjects">0</strong><small>aktif</small></article>
-        <article class="stat card"><span>Fail Sumber</span><strong id="statSources">0</strong><small>RPT/DSKP/buku</small></article>
-        <article class="stat card"><span>Murid</span><strong id="statStudents">0</strong><small>dalam sistem</small></article>
-        <article class="stat card"><span>TP Direkod</span><strong id="statTp">—</strong><small>median semasa</small></article>
+        <article class="stat card"><svg class="metricIcon nav-ico" aria-hidden="true"><use href="#ico-bookopen"></use></svg><span>Subjek</span><strong id="statSubjects">0</strong><small id="subDetail">dalam sistem</small></article>
+        <article class="stat card"><svg class="metricIcon nav-ico" aria-hidden="true"><use href="#ico-library"></use></svg><span>Fail Sumber</span><strong id="statSources">0</strong><small id="fileDetail">fail dimuatkan</small></article>
+        <article class="stat card"><svg class="metricIcon nav-ico" aria-hidden="true"><use href="#ico-users"></use></svg><span>Murid</span><strong id="statStudents">0</strong><small id="pupilDetail">dalam sistem</small></article>
+        <article class="stat card"><svg class="metricIcon nav-ico" aria-hidden="true"><use href="#ico-chart"></use></svg><span>Median TP</span><strong id="statTp">—</strong><small id="tpDetail">Belum direkod</small></article>
       </div>
       <section class="card panel quick-section portal-section">
         <div class="panel-head">
-          <div><h3>Modul guru</h3></div>
+          <div><h3>Modul guru</h3></div><button class="ghost historyShortcut" data-go="rph" id="openHomeHistory">Sejarah RPH</button>
           
         </div>
         <div class="quick-grid portal-grid">
@@ -476,10 +480,10 @@
   <dialog id="driveSuccessDialog"><form method="dialog" class="setup-card"><div class="panel-head"><div><div class="eyebrow">GOOGLE DRIVE</div><h3 id="driveSuccessTitle">Upload Berjaya</h3></div><button class="icon-btn" value="cancel">✕</button></div><p id="driveSuccessMsg">Fail berjaya dimuat naik ke Google Drive.</p><p><b id="driveSuccessFile">—</b></p><p id="driveSuccessRoute">—</p><div class="setup-actions"><button id="driveOpenLink" type="button" class="primary">Buka di Drive</button><button value="cancel" class="ghost">Tutup</button></div></form></dialog>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous"></script>
-  <script src="rph-connection.js?v=20261230f"></script>
-  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261230f"></script>
-  <script src="rph-plan.js?v=20261230f"></script>
-  <script src="rph-workspace.js?v=20261230f"></script>
-  <script src="hub-display.js?v=20261230f"></script>
+  <script src="rph-connection.js?v=20261230g"></script>
+  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261230g"></script>
+  <script src="rph-plan.js?v=20261230g"></script>
+  <script src="rph-workspace.js?v=20261230g"></script>
+  <script src="hub-display.js?v=20261230g"></script>
 </body>
 </html>

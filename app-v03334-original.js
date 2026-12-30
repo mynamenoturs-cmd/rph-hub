@@ -446,7 +446,34 @@ function renderDashboard(){
   $('#statSubjects').textContent=state.subjects.length;$('#statSources').textContent=state.sources.length;$('#statStudents').textContent=state.students.length;
   const rows=latestTpRows();const med=median(rows.map(x=>Number(x.tp)));$('#statTp').textContent=med?`TP${med}`:'—';$('#tpBars').innerHTML=barsHtml(tpCounts(rows));
   const counts={};Object.keys(SOURCE_TYPES).forEach(k=>counts[k]=state.sources.filter(x=>x.source_type===k).length);
-  $('#sourceSummary').innerHTML=Object.entries(SOURCE_TYPES).map(([k,v])=>`<span class="ready-chip ${counts[k]?'yes':'no'}">${counts[k]?'✓':'○'} ${v}: ${counts[k]}</span>`).join('');
+  renderHomeInsights(rows,counts);
+}
+function renderHomeInsights(rows,counts,now=new Date()){
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuching',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+  const date=['year','month','day'].map(type=>parts.find(p=>p.type===type).value).join('-');
+  $('#homeDate').dateTime=date;
+  $('#homeDate').textContent=now.toLocaleDateString('ms-MY',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Kuching'});
+  const sessions=teacherTimetableSessionsForDate(date);
+  const plan=$('#dayPlan');
+  plan.hidden=!sessions.length;
+  $('#dayTotal').textContent=sessions.length+' sesi';
+  $('#dayRows').innerHTML=sessions.map(s=>`<div><time>${escapeHtml(scheduleTimeLabel(s)||'—')}</time><b>${escapeHtml(getSubject(s.subject_id)?.name||'Subjek')}</b><span>${escapeHtml(getClass(s.class_id)?.name||'Kelas')}</span></div>`).join('');
+  const verified=state.lessonMaps.filter(m=>m.verification_status==='verified').length;
+  const active=new Set(state.sources.map(s=>s.subject_id).filter(Boolean));
+  const kinds=Object.values(counts).filter(Boolean).length;
+  $('#subDetail').textContent=state.subjects.filter(s=>active.has(s.id)).length+' dengan sumber';
+  $('#fileDetail').textContent=kinds+' jenis bahan';
+  $('#pupilDetail').textContent=state.classes.length+' kelas';
+  $('#tpDetail').textContent=rows.length?rows.length+' murid dinilai':'Belum direkod';
+  const info={sources:counts.rpt+' RPT · '+counts.dskp+' DSKP',setupdata:state.subjects.length+' subjek',lessonmap:(state.lessonMaps.length-verified)+' belum disahkan',transit:state.transit.length+' rekod TP',books:state.books.length+' semakan',analytics:rows.length+' murid dinilai'};
+  for(const tile of $$('#dashboard .portal-tile')){
+    const desc=tile.querySelector('small');
+    if(!tile.title)tile.title=desc.textContent;
+    desc.textContent=info[tile.dataset.go]||tile.title;
+  }
+  const max=Math.max(1,...Object.values(counts));
+  $('#sourceSummary').innerHTML=Object.entries(SOURCE_TYPES).sort(([a],[b])=>counts[b]-counts[a]).filter(([k])=>counts[k]).map(([k,v])=>`<div class="homeBar"><span>${escapeHtml(v)}</span><i><u style="width:${100*counts[k]/max}%"></u></i><b>${counts[k]}</b></div>`).join('')||'<p class="muted">Muat naik bahan pertama melalui Urus sumber.</p>';
+
 }
 function renderSetupLists(){
   $('#subjectList').innerHTML=uniqueSubjects().map(x=>`<div class="mini-item"><span><b>${escapeHtml(x.code||'')}</b> ${escapeHtml(x.name)}</span></div>`).join('')||'<div class="muted">Belum ada subjek.</div>';
@@ -6133,6 +6160,9 @@ async function importDetectedStandards(){if(!requireAuth())return;const subjectI
 function go(id){if(!requireAuth())return;$$('.view').forEach(v=>v.classList.toggle('active',v.id===id));$$('.hud-nav button,.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.go===id));const labels={dashboard:'Utama',sources:'Sumber',lessonmap:'Lesson Map',setupdata:'Kelas dan murid',rph:'Rancangan pengajaran',transit:'Transit PBD',books:'Semakan Buku',analytics:'Analisis PBD',admin:'Admin Akses'};$('#pageTitle').textContent=labels[id]||'e-RPH & PBD Hub';$('#hud').classList.remove('open');$('#hudOverlay').classList.remove('show');updateToggleIcon();if(id==='analytics')renderAnalytics();if(id==='sources'){renderSources();renderSourceReadiness()}if(id==='lessonmap'){renderLessonMaps();updateLessonMapLanguageUI();if(!$('#mapWeek').value)$('#mapWeek').value=weekFromDate(today);setTimeout(()=>refreshWeekCoverage({silent:true}),0)}if(id==='rph'){ensureRphClassroomBrowser();renderRphClassHelper();renderTeacherScheduleForDate({autoPick:true,silent:true});renderRphBadges();renderRphLessonOptions();setTimeout(()=>syncRphWeekFromDate({silent:true}),0)}if(id==='transit'){renderTransitLessonOptions()}if(id==='admin'){if(!isAdmin())return toast('Akses Admin diperlukan.');loadAdminData()};window.scrollTo({top:0,behavior:'smooth'})}
 
 $$('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));
+$('#openHomeHistory')?.addEventListener('click',()=>{
+  if(state.user&&state.access?.status==='allowed')$('#rph [data-desk="rphVersionHistory"]')?.click();
+});
 // v0.3.3.37: Delegate clicks inside the RPT week preview for auto-fill.
 $('#mapWeekCoverage')?.addEventListener('click',onRptPreviewClick);
 // v0.3.3.37: Drag-to-fill — track last focused Lesson Map field.
@@ -6276,7 +6306,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261230f';
+const RPH_RUNTIME_RELEASE='20261230g';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

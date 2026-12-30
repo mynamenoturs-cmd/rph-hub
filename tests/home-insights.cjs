@@ -1,0 +1,27 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('app-v03334-original.js','utf8');
+const nodes={},$=id=>nodes[id]??={};
+const tiles=['sources','setupdata','lessonmap','transit','books','analytics'].map(go=>({dataset:{go},querySelector:()=>$('tile-'+go)}));
+const state={classes:[],students:[],books:[],transit:[],subjects:[],sources:[],lessonMaps:[],timetable:[],user:{id:'teacher'}};
+const ctx={$,state,$$:()=>tiles,window:{},SOURCE_TYPES:{rpt:'RPT',dskp:'DSKP'},escapeHtml:s=>s.replaceAll('<','&lt;'),getClass:()=>({name:'1 Crystal'}),getSubject:()=>({name:'BM <B'}),median:a=>a[0]};
+vm.runInNewContext(src.slice(src.indexOf('function latestTpRows('),src.indexOf('function renderSetupLists('))+
+src.slice(src.indexOf('function teacherTimetableSessionsForDate('),src.indexOf('function renderTeacherScheduleForDate(')),ctx);
+ctx.renderDashboard();
+assert.equal($('#statStudents').textContent,0);
+assert.equal($('#statTp').textContent,'—');
+assert.equal($('#tpDetail').textContent,'Belum direkod');
+assert.equal($('#dayPlan').hidden,true);
+assert.match($('#sourceSummary').innerHTML,/Urus sumber/);
+state.timetable=[{teacher_id:'teacher',day_of_week:3,start_time:'13:00',end_time:'14:00'},{teacher_id:'someone',day_of_week:3,start_time:'08:00'}];
+state.lessonMaps=Array.from({length:982},(_,i)=>({verification_status:i<159?'verified':'pending'}));
+ctx.renderHomeInsights([],{rpt:9,dskp:13},new Date('2026-08-25T17:00:00Z'));
+assert.equal($('#homeDate').dateTime,'2026-08-26');
+assert.equal($('#dayTotal').textContent,'1 sesi');
+assert.match($('#dayRows').innerHTML,/13:00–14:00/);
+assert.match($('#dayRows').innerHTML,/BM &lt;B/);
+assert.equal($('tile-lessonmap').textContent,'823 belum disahkan');
+assert.match($('#sourceSummary').innerHTML,/DSKP.*RPT/);
+const css=fs.readFileSync('aurora.css','utf8');
+assert.match(css,/#dashboard .stat strong\{[^}]*-webkit-text-fill-color:currentColor!important/);
+assert.match(css,/#dashboard .portal-grid .portal-ico .nav-ico\{color:var\(--tone\)!important/);
+console.log('PASS home metrics, missing TP, source chart, timetable scope, Kuching date, contrast overrides');

@@ -37,7 +37,7 @@
     if(id==='rphVersionHistory'&&!el(id).childElementCount)window.renderRphVersionHistory?.();
     show(id);
   }));
-  document.querySelector('#dashboard [data-go=rph]')?.addEventListener('click',draft);
+  document.querySelector('#dashboard .hero [data-go=rph]')?.addEventListener('click',draft);
   const date=el('rphDate');
   if(!date.value)date.value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
   for(const id of ['rphSchedule','rphLessonMap','rphDate','rphWeek','rphSubject','rphClass'])
