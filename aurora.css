@@ -223,3 +223,19 @@
  #rph #hubCore.failed{border-color:#cc708a}
  #rph #hubCore.failed #hubPhase{color:#ffbfc9!important}
 }
+@media screen{
+ .bookStill .northStar{transform:translate(52px,-22px)}
+ .bookStill .southStar{transform:translate(-51px,-18px)}
+}
+@media screen and (prefers-reduced-motion:no-preference){
+ #hubCore[data-light-motion=true] .cutGem{transform-origin:150px 50px;animation:rphFloat 3.6s ease-in-out infinite}
+ #hubCore[data-light-motion=true] .northStar{animation:rphSpark 4s linear infinite;transform-origin:150px 52px}
+ #hubCore[data-light-motion=true] .southStar{animation:rphWarmSpark 5s linear infinite reverse;transform-origin:150px 52px}
+ #hubCore[data-light-motion=true] .bookStill ellipse[stroke-dasharray]{animation:rphOrbit 18s linear infinite}
+ #hubCore[data-light-motion=true][data-working=true] .bookStill :is(.cutGem,.northStar){animation-duration:2.3s}
+ #hubCore[data-light-motion=true] .bookStill:active .cutGem{filter:brightness(1.7) drop-shadow(0 0 8px #61fdff)}
+ @keyframes rphOrbit{to{stroke-dashoffset:-600}}
+ @keyframes rphSpark{from{transform:rotate(-19deg) scaleY(.222) rotate(0deg) translateX(63px) rotate(0deg) scaleY(4.5)}to{transform:rotate(-19deg) scaleY(.222) rotate(360deg) translateX(63px) rotate(-360deg) scaleY(4.5)}}
+ @keyframes rphWarmSpark{from{transform:rotate(19deg) scaleY(.222) rotate(180deg) translateX(63px) rotate(-180deg) scaleY(4.5)}to{transform:rotate(19deg) scaleY(.222) rotate(540deg) translateX(63px) rotate(-540deg) scaleY(4.5)}}
+ @keyframes rphFloat{0%,100%{transform:translateY(1px) scaleX(1)}50%{transform:translateY(-6px) scaleX(.78);filter:drop-shadow(0 0 5px #57d9ff)}}
+}

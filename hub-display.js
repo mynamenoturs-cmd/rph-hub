@@ -121,16 +121,19 @@
   }
   async function sync(){
     const allow=enabled&&!reduce.matches&&!unavailable;
-    motion.disabled=reduce.matches||unavailable;
-    motion.title=unavailable?'Paparan ringan sahaja':reduce.matches?'Kurangkan gerakan aktif':'Animasi 3D';
-    motion.setAttribute('aria-pressed',String(allow));
+    core.dataset.lightMotion=String(unavailable&&enabled&&!reduce.matches&&visible&&!document.hidden&&!core.hidden);
+    motion.disabled=reduce.matches||!('IntersectionObserver' in window);
+    motion.textContent=unavailable?'FX':'3D';
+    motion.setAttribute('aria-label',unavailable?'Animasi ringan penjanaan RPH':'Animasi 3D penjanaan RPH');
+    motion.title=reduce.matches?'Kurangkan gerakan aktif':unavailable?'Animasi ringan':'Animasi 3D';
+    motion.setAttribute('aria-pressed',String(allow||core.dataset.lightMotion==='true'));
     showArt(allow&&!document.hidden&&!document.body.classList.contains('auth-locked'));
     const show=allow&&!document.hidden&&visible&&!core.hidden&&!document.body.classList.contains('auth-locked');
     if(scene){scene.show(show);return}
     if(!show||loading)return;
     loading=true;
     try{
-      const {createOrb}=await import('./hub-orb.js?v=20261231i');
+      const {createOrb}=await import('./hub-orb.js?v=20261231j');
       scene=await createOrb(orb,core);
     }catch{unavailable=true;orb.querySelector?.('canvas')?.remove()}
     finally{loading=false;sync()}
