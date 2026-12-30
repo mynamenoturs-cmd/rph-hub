@@ -394,7 +394,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20261231d.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20261231e.','bad');
     return false;
   }
 }
@@ -6015,7 +6015,7 @@ async function generateRphContent(signal=new AbortController().signal){
   <div class="rph-section-header"><span class="rph-section-num">G</span><h3>${uiEn?'Closure and Reflection':'Penutup dan Refleksi'}</h3></div><div class="rph-section-body"><div class="rph-closure" data-rph-edit="closure">${escapeHtml(pedagogy.penutup)}</div>${approvedContext?'':rphAdditionalRowsHtml(rphClosureDetailRows(pedagogy,uiEn))}</div></div>
 
   <div class="source-proof"><b>${uiEn?'Source trail':'Jejak sumber'}</b><p>${escapeHtml(evidenceRefs.join(' • ')||(uiEn?'Page evidence is stored in the Lesson Map.':'Bukti halaman disimpan dalam Lesson Map.'))}</p><details><summary>${uiEn?'View page excerpts':'Lihat petikan halaman'}</summary><pre>${escapeHtml([...ev.bt,...ev.ba].map(p=>`[${p.doc?.file_name} • ${uiEn?'p.':'m/s'} ${p.printed_page||p.page_no}]\n${snippet(p.content,650)}`).join('\n\n'))}</pre></details></div>
-  ${(()=>{const L=reflectionLabels(uiEn);const total=state.students.filter(s=>s.class_id===classId).length;const email=escapeHtml(state.user?.email||'');const driveLabel=uiEn?'Akaun Google Workspace':'Akaun Google Workspace';const currentLabel=uiEn?`Akaun DELIMa semasa${email?': '+email:''}`:`Guna akaun DELIMa login semasa${email?': '+email:''}`;const otherLabel=uiEn?'Pilih akaun Google lain':'Pilih akaun Google lain';return `<section class="rph-reflection no-print-export"><h3>${L.title}</h3><div class="reflection-grid"><label>${L.total}<input id="rphRefTotal" type="number" min="0" value="${total}"></label><label>${L.present}<input id="rphRefPresent" type="number" min="0" value="${total}"></label><label>${L.achieved}<input id="rphRefAchieved" type="number" min="0"></label><label>${L.active}<input id="rphRefActive" type="number" min="0"></label></div><label>${L.note}<textarea id="rphRefNote" rows="2" placeholder="${L.placeholder}"></textarea></label><button id="generateRphReflection" type="button" class="ghost">✨ ${L.generate}</button><textarea id="rphReflectionText" rows="4" placeholder="${L.empty}"></textarea><div id="rphReflectionView" class="reflection-output-view hidden"></div></section><div class="rph-action-grid no-print-export"><button id="editGeneratedRph" class="ghost" type="button">✏️ Edit RPH</button><button id="saveGeneratedRph" class="primary" type="button">💾 ${L.save}</button><button id="downloadRphWord" class="ghost" type="button">📄 ${L.word}</button><button id="uploadRphDrive" class="ghost" type="button">☁️ ${L.drive}</button><button id="sendRphClassroom" class="ghost" type="button">🏫 ${uiEn?'Send Classroom Draft':'Hantar Draf Classroom'}</button><button id="printGeneratedRph" class="ghost" type="button">🖨️ ${L.print}</button></div>`})()}`;
+  ${(()=>{const L=reflectionLabels(uiEn);const total=state.students.filter(s=>s.class_id===classId).length;const email=escapeHtml(state.user?.email||'');const driveLabel=uiEn?'Akaun Google Workspace':'Akaun Google Workspace';const currentLabel=uiEn?`Akaun DELIMa semasa${email?': '+email:''}`:`Guna akaun DELIMa login semasa${email?': '+email:''}`;const otherLabel=uiEn?'Pilih akaun Google lain':'Pilih akaun Google lain';return `<section class="rph-reflection no-print-export"><h3>${L.title}</h3><div class="reflection-grid"><label>${L.total}<input id="rphRefTotal" type="number" min="0" value="${total}"></label><label>${L.present}<input id="rphRefPresent" type="number" min="0" value="${total}"></label><label>${L.achieved}<input id="rphRefAchieved" type="number" min="0"></label><label>${L.active}<input id="rphRefActive" type="number" min="0"></label></div><label>${L.note}<textarea id="rphRefNote" rows="2" placeholder="${L.placeholder}"></textarea></label><button id="generateRphReflection" type="button" class="ghost">✨ ${L.generate}</button><textarea id="rphReflectionText" rows="4" placeholder="${L.empty}"></textarea><div id="rphReflectionView" class="reflection-output-view hidden"></div></section><div class="rph-action-grid no-print-export"><button id="editGeneratedRph" class="ghost" type="button">✏️ Edit RPH</button><button id="saveGeneratedRph" class="primary" type="button">💾 ${L.save}</button><button id="downloadRphWord" class="ghost" type="button">📄 ${L.word}</button><button id="uploadRphDrive" class="ghost" type="button">☁️ ${L.drive}</button><button type="button" id="draftClassroom" class="ghost no-print-export" aria-controls="rphCloudPane">Classroom →</button><button id="sendRphClassroom" class="ghost" type="button">🏫 ${uiEn?'Send Classroom Draft':'Hantar Draf Classroom'}</button><button id="printGeneratedRph" class="ghost" type="button">🖨️ ${L.print}</button></div>`})()}`;
   $('#rphPreview').innerHTML=html;if(!approvedContext)$('#rphPreview').removeAttribute('data-approved-rph');$('#rphPreview').classList.remove('hidden');$('#rphEmpty').classList.add('hidden');
   state.currentGeneratedRph={map,classId,subjectId,date,week,lessonTime,teacherName,className:cls.name,activities,validation,built,html,uiEn,btRef,pedagogy,evidenceRefs,edited:{},editBaseline:null,editMode:false,...(approvedContext?{approvedLibrary:approvedContext.approvedLibrary}:{})};
   if(approvedContext){
@@ -6027,6 +6027,12 @@ async function generateRphContent(signal=new AbortController().signal){
     state.currentGeneratedRph.html=host.innerHTML;
   }
   ensureRphClassroomBrowser();updateClassroomAssignmentActions();
+  $('#draftClassroom')?.addEventListener('click',()=>{
+    if(state.currentGeneratedRph?.editMode)toggleGeneratedRphEdit();
+    document.querySelector('[data-desk="rphCloudPane"]')?.click();
+    if(window.rphWeekly?.focusTarget)window.rphWeekly.focusTarget();
+    else $('#rphCloudPane')?.scrollIntoView({block:'start'});
+  });
   $('#editGeneratedRph')?.addEventListener('click',toggleGeneratedRphEdit);$('#generateRphReflection')?.addEventListener('click',generateReflectionText);$('#saveGeneratedRph')?.addEventListener('click',()=>saveGeneratedRphAndMaybeClassroom(state.currentGeneratedRph));$('#downloadRphWord')?.addEventListener('click',downloadGeneratedRph);$('#uploadRphDrive')?.addEventListener('click',uploadGeneratedRphToDrive);$('#sendRphClassroom')?.addEventListener('click',()=>sendGeneratedRphToClassroom());$('#printGeneratedRph')?.addEventListener('click',printGeneratedRph);
   window.dispatchEvent(new CustomEvent('rph:generated'));
 }
@@ -6092,6 +6098,7 @@ function toggleGeneratedRphEdit(){
   });
   const btn=$('#editGeneratedRph');
   if(btn)btn.textContent=ctx.editMode?'✅ Selesai Edit':'✏️ Edit RPH';
+  window.rphWeekly?.shortcut();
   if(!ctx.editMode){
     syncGeneratedRphEdits();
     toast(ctx.uiEn?'RPH edits saved locally.':'Perubahan RPH disimpan sementara.');
@@ -6345,7 +6352,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261231d';
+const RPH_RUNTIME_RELEASE='20261231e';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

@@ -34,7 +34,12 @@ const ui=ctx.window.rphWeekly;ui.bind();
 const click=id=>el(id).onclick(),send=()=>click('weeklySend');
 (async()=>{
  await click('weeklyCreate');assert.equal(posts,0);
- a.associatedWithDeveloper=false;ui.render(c,a);assert.ok(el('weeklySend').hidden);await send();
+ draft.editMode=true;ui.shortcut();assert.match(el('draftClassroom').textContent,/Selesai edit/);
+ draft.editMode=false;ui.shortcut();assert.match(el('draftClassroom').textContent,/Semak & hantar/);
+ let focused=false;
+ el('weeklySend').focus=()=>focused=true;el('weeklySend').scrollIntoView=()=>{};
+ ui.focusTarget();assert.ok(focused);assert.equal(sends,0);
+ a.associatedWithDeveloper=false;ui.render(c,a);assert.ok(el('weeklySend').hidden);assert.match(el('draftClassroom').textContent,/manual/);await send();
  a.associatedWithDeveloper=true;ui.render(c,a);assert.ok(!el('weeklySend').hidden);
  sub.associatedWithDeveloper=false;await send();sub.associatedWithDeveloper=true;
  draft.week=2;await send();draft.week=1;

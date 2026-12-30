@@ -11,7 +11,29 @@
   const buttons=['weeklySend','addRphMyWork','weeklyCreate','weeklyReport'];
   let busy=false;
   const say=msg=>{node('weeklyResult').textContent=msg};
+  function destination(){
+    const c=course(),a=task();
+    if(!CLASSROOM_COURSES.length)return ['loadClassrooms','Hubungkan Classroom'];
+    if(!c)return ['rphClassroomCourse','Pilih kelas di Classroom'];
+    if(c.canPublish)return ['rphClassroomAssignment','Urus tugasan Classroom'];
+    if(!a)return ['rphClassroomAssignment','Pilih tugasan Classroom'];
+    if(!eligible(a))return ['openClassroomAssignment','Classroom · Hantar manual'];
+    if(driveAccountMode()!=='current')return ['rphDriveAccountMode','Classroom · Pilih akaun DELIMa'];
+    return ['weeklySend','Classroom · Semak & hantar'];
+  }
+  function shortcut(){
+    const btn=node('draftClassroom');
+    if(btn)btn.textContent=state.currentGeneratedRph?.editMode?'Selesai edit & buka Classroom →':destination()[1]+' →';
+  }
+  function focusTarget(){
+    const target=node(destination()[0]);
+    if(!target)return;
+    const visible=target.hidden||target.disabled?node('rphClassroomCourse'):target;
+    visible.focus({preventScroll:true});
+    visible.scrollIntoView({block:'center'});
+  }
   function render(c,a){
+    shortcut();
     if(!node('weeklyTools'))return;
     const manage=admin(c),participant=c&&!c.canPublish;
     const ready=participant&&eligible(a)&&driveAccountMode()==='current'&&!!state.currentGeneratedRph;
@@ -189,5 +211,5 @@
     node('weeklyReport').onclick=()=>run(()=>manage(false));
     node('weeklyNumber').value=node('rphWeek')?.value||'';
   }
-  window.rphWeekly={bind,render};
+  window.rphWeekly={bind,render,shortcut,focusTarget};
 })();
