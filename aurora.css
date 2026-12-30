@@ -180,3 +180,12 @@
  #ownAI #ownConsent{width:18px;height:18px;flex:none;accent-color:#4773e8;margin:0}
  #rph #ownAI #ownStatus{font-weight:700;color:var(--accentdesk)}
 }
+@media screen {
+ #rph #weeklyTools:not([hidden]){display:grid;gap:10px;padding:14px;border:1px solid var(--desk-rule);border-radius:16px;background:var(--softdesk);color:var(--desk-ink)}
+ #weeklyTools p{font-size:14px;margin:0;line-height:1.5;overflow-wrap:anywhere}
+ #weeklyTools :is(p,small):empty{display:none}
+ #weeklyAdmin:not([hidden]){display:grid;gap:12px;min-width:0}
+ #weeklyAdmin h3{margin:0}
+ #weeklyAdmin label,#weeklyAdmin input{min-width:0;width:100%}
+ #weeklyResult,#weeklyCounts{font-weight:700;color:var(--accentdesk)}
+}

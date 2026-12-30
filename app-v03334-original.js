@@ -394,7 +394,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20261231c.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20261231d.','bad');
     return false;
   }
 }
@@ -2865,8 +2865,9 @@ function resetDriveToken(){
   if(link){link.hidden=true;link.removeAttribute('href')}
   for(const id of ['hubDriveAuto','rphClassroomAuto']){const option=document.getElementById(id);if(option)option.checked=false;}
 DRIVE_ACCESS_TOKEN='';DRIVE_TOKEN_EXPIRES_AT=0;CLASSROOM_COURSES=[];const course=$('#rphClassroomCourse'),topic=$('#rphClassroomTopic');if(course)course.innerHTML='<option value="">Hubungkan Classroom dahulu</option>';if(topic)topic.innerHTML='<option value="">Tiada topik dipilih</option>';if(assignment)updateClassroomAssignmentActions()}
-async function requestDriveToken(mode='current'){
-  if(mode==='current'&&DRIVE_ACCESS_TOKEN&&Date.now()<DRIVE_TOKEN_EXPIRES_AT-60000)return DRIVE_ACCESS_TOKEN;
+async function requestDriveToken(mode='current',manage=false){
+  if(manage&&(!isAdmin()||mode!=='current'))throw Error('Gunakan akaun pentadbir DELIMa semasa.');
+  if(!manage&&mode==='current'&&DRIVE_ACCESS_TOKEN&&Date.now()<DRIVE_TOKEN_EXPIRES_AT-60000)return DRIVE_ACCESS_TOKEN;
   if(mode!=='current')resetDriveToken();
   await loadGoogleIdentity();
   const email=String(state.user?.email||'').trim();
@@ -2874,13 +2875,14 @@ async function requestDriveToken(mode='current'){
     let settled=false;
     const config={
       client_id:GOOGLE_DRIVE_CLIENT_ID,
-      scope:GOOGLE_WORKSPACE_SCOPES,
-      include_granted_scopes:true,
+      scope:manage?'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/classroom.coursework.students':GOOGLE_WORKSPACE_SCOPES,
+      include_granted_scopes:false,
       callback:(resp)=>{
         settled=true;
         if(resp?.error)return reject(new Error(resp.error_description||resp.error));
         if(!resp?.access_token)return reject(new Error('Google tidak memulangkan access token.'));
         if(!state.user||state.user.email!==email||mode!==driveAccountMode())return reject(new Error('Akaun berubah. Sambung semula Google.'));
+        if(manage)return resolve(resp.access_token);
         DRIVE_ACCESS_TOKEN=resp.access_token;
         DRIVE_TOKEN_EXPIRES_AT=Date.now()+(Number(resp.expires_in||3600)*1000);
         resolve(DRIVE_ACCESS_TOKEN)
@@ -3016,7 +3018,7 @@ function ensureRphClassroomBrowser(){
       <input id="hubDriveAuto" type="checkbox">
       <span>Simpan Word ke Google Drive selepas saya tekan Simpan RPH</span>
     </label>
-    <small>Hubungkan akaun DELIMa dahulu. Draf Classroom turut menyimpan fail Word ke Drive. Tugasan pentadbir perlu dilampirkan dan dihantar sendiri.</small>
+    <small>Hubungkan akaun DELIMa dahulu. Draf Classroom turut menyimpan fail Word ke Drive. Pilih tugasan untuk menyemak cara penghantaran.</small>
     <label class="classroom-auto">
       <input id="rphClassroomAuto" type="checkbox">
       <span>Cipta draf bahan Classroom selepas Simpan RPH</span>
@@ -3034,10 +3036,10 @@ function ensureRphClassroomBrowser(){
       </label>
 
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
-        <button id="addRphMyWork"
+        <button id="addRphMyWork" hidden
                 class="primary"
                 type="button">
-          📎 Add RPH to My Work
+          Simpan &amp; Lampir
         </button>
 
         <button id="openClassroomAssignment"
@@ -3049,6 +3051,22 @@ function ensureRphClassroomBrowser(){
       </div>
     </div>
 
+    <section id="weeklyTools" hidden>
+      <p id="weeklyHint" role="status"></p>
+      <button type="button" class="primary" id="weeklySend" hidden>Simpan &amp; Hantar</button>
+      <div id="weeklyAdmin" hidden>
+        <h3>Tugasan mingguan eRPH</h3>
+        <small>Untuk pentadbir yang mengajar kelas ini. Google akan meminta kebenaran mengurus tugasan dan melihat status penghantaran.</small>
+        <div class="classroom-picker-grid">
+          <label>Minggu RPT<input id="weeklyNumber" type="number" min="1" max="53" step="1"></label>
+          <label>Tarikh akhir (Malaysia)<input id="weeklyDue" type="datetime-local"></label>
+        </div>
+        <button type="button" class="primary" id="weeklyCreate">Terbitkan tugasan</button>
+        <button type="button" class="ghost" id="weeklyReport">Semak penghantaran</button>
+        <small id="weeklyCounts" role="status"></small>
+      </div>
+      <p id="weeklyResult" role="status"></p>
+    </section>
     <a id="classroomCourseLink" target="_blank" rel="noopener noreferrer" hidden>Buka kelas di Google Classroom ↗</a>
     <small id="rphClassroomStatus"
            class="classroom-status">
@@ -3078,10 +3096,7 @@ function ensureRphClassroomBrowser(){
     updateClassroomAssignmentActions
   );
 
-  $('#addRphMyWork')?.addEventListener(
-    'click',
-    addGeneratedRphToMyWork
-  );
+  window.rphWeekly?.bind();
 
   $('#openClassroomAssignment')?.addEventListener(
     'click',
@@ -3135,7 +3150,7 @@ async function listMySubmission(token,courseId,courseWorkId){
     userId:'me',
     pageSize:'10',
     fields:
-      'studentSubmissions(id,state,alternateLink,courseWorkId,userId)'
+      'studentSubmissions(id,state,courseWorkId,userId,associatedWithDeveloper,assignmentSubmission(attachments))'
   });
 
   const data=await googleJson(
@@ -3197,18 +3212,8 @@ function updateClassroomAssignmentActions(){
     panel.hidden=!courseId;
   }
 
-  /*
-   * Auto Add Work melalui studentSubmissions.modifyAttachments
-   * tidak dibenarkan untuk kebanyakan Assignment biasa yang
-   * dicipta terus dalam Google Classroom.
-   *
-   * Kekalkan fungsi dalaman sebagai fallback/ujian sahaja,
-   * tetapi jangan paparkan kepada pengguna.
-   */
-  if(add){
-    add.hidden=true;
-    add.disabled=true;
-  }
+  if(add){add.hidden=true;add.disabled=true}
+  if(typeof window!=='undefined')window.rphWeekly?.render(course,assignment);
 
   /*
    * Teacher dan Student kedua-duanya boleh buka Assignment.
@@ -3264,6 +3269,7 @@ function updateClassroomAssignmentActions(){
   const status=$('#rphClassroomStatus');
 
   if(status && courseId && assignmentId){
+    if(isStudent&&typeof window!=='undefined'&&window.rphWeekly){status.textContent='';return}
     if(isStudent){
       status.textContent=
         state.currentGeneratedRph
@@ -3322,11 +3328,14 @@ async function refreshClassroomAssignments(revision=classroomRevision){
     const assignments=await listStudentAssignments(token,courseId);
     if(revision!==classroomRevision)return;
     CLASSROOM_ASSIGNMENTS=assignments;
+    const week=Number(state.currentGeneratedRph?.week||$('#rphWeek')?.value);
+    const matches=assignments.filter(x=>Number(x.title?.match(/\bminggu\s*0*(\d+)\b/i)?.[1])===week);
+    if(matches.length===1)assignments.sort((a,b)=>Number(b===matches[0])-Number(a===matches[0]));
 
     select.innerHTML=
       '<option value="">Pilih Assignment</option>'+
       CLASSROOM_ASSIGNMENTS.map(x=>
-        `<option value="${escapeHtml(x.id)}">${escapeHtml(x.title||'Assignment')}</option>`
+        `<option value="${escapeHtml(x.id)}">${matches.includes(x)?'★ ':''}${escapeHtml(x.title||'Assignment')}</option>`
       ).join('');
 
     updateClassroomAssignmentActions();
@@ -3392,102 +3401,6 @@ async function refreshClassroomTarget(){
   }
 
   if(revision===classroomRevision)await refreshClassroomAssignments(revision);
-}
-
-async function addGeneratedRphToMyWork(){
-  const ctx=state.currentGeneratedRph;
-
-  if(!ctx)
-    return toast('Generate RPH dahulu.');
-
-  const courseId=$('#rphClassroomCourse')?.value;
-  const course=CLASSROOM_COURSES.find(x=>x.id===courseId);
-  const courseWorkId=$('#rphClassroomAssignment')?.value;
-  const assignment=
-    CLASSROOM_ASSIGNMENTS.find(x=>x.id===courseWorkId);
-
-  if(!courseId||!courseWorkId)
-    return toast('Pilih Classroom dan Assignment dahulu.');
-
-  if(course?.canPublish)
-    return toast(
-      'Mode Add work ini hanya untuk Classroom yang anda sertai sebagai student.'
-    );
-
-  const btn=$('#addRphMyWork');
-  if(btn)btn.disabled=true;
-
-  const open=$('#openClassroomAssignment');
-  if(open){
-    open.hidden=true;
-    open.dataset.href='';
-  }
-
-  try{
-    setClassroomStatus(
-      'Upload RPH ke Drive dan cuba attach ke My work…'
-    );
-
-    const token=await requestDriveToken(driveAccountMode());
-
-    const {file}=await ensureGeneratedRphDriveFile(
-      ctx,
-      token
-    );
-
-    const submission=await listMySubmission(
-      token,
-      courseId,
-      courseWorkId
-    );
-
-    if(!submission)
-      throw new Error(
-        'Student submission untuk Assignment ini tidak ditemui.'
-      );
-
-    await modifyMySubmissionAttachments(
-      token,
-      courseId,
-      courseWorkId,
-      submission.id,
-      file
-    );
-
-    setClassroomStatus(
-      `RPH berjaya ditambah ke My work: ${assignment?.title||'Assignment'}.`,
-      'ok'
-    );
-
-    toast(
-      '📎 RPH berjaya ditambah ke Add work / My work.',
-      7000
-    );
-
-  }catch(error){
-    const manualUrl=
-      assignment?.alternateLink||course?.alternateLink||'';
-
-    if(open&&manualUrl){
-      open.dataset.href=manualUrl;
-      open.hidden=false;
-    }
-
-    setClassroomStatus(
-      `Auto Add work tidak dibenarkan: ${error.message}. `+
-      `Fail RPH masih berada di Google Drive. `+
-      `Gunakan "Buka Assignment" untuk attach secara manual.`,
-      'bad'
-    );
-
-    toast(
-      'Google Classroom menolak auto Add work. Fail Drive masih selamat.',
-      8000
-    );
-
-  }finally{
-    if(btn)btn.disabled=false;
-  }
 }
 
 async function listClassroomTopics(token,courseId){
@@ -6432,7 +6345,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261231c';
+const RPH_RUNTIME_RELEASE='20261231d';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

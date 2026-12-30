@@ -9,7 +9,7 @@ const ctx={$,state:{},CLASSROOM_COURSES:[],CLASSROOM_ASSIGNMENTS:[],classroomRev
  listAccessibleClassrooms:async()=>courses,listTeacherClassrooms:async()=>courses.filter(c=>c===teacher),listClassroomTopics:async()=>[],
  listStudentAssignments:async(token,id)=>[{id,title:id,alternateLink:'https://classroom.google.com/a/'+id}],
  toast:msg=>{throw Error(msg)}};
-vm.runInNewContext(part('function updateClassroomAssignmentActions','async function addGeneratedRphToMyWork')+part('function setClassroomStatus','function classroomMaterialPayload'),ctx);
+vm.runInNewContext(part('function updateClassroomAssignmentActions','async function listClassroomTopics')+part('function setClassroomStatus','function classroomMaterialPayload'),ctx);
 (async()=>{
  const course=$('#rphClassroomCourse'),a=$('#rphClassroomAssignment'),open=$('#openClassroomAssignment'),auto=$('#rphClassroomAuto');
  await ctx.connectGoogleClassroom();
