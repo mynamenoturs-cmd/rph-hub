@@ -43,7 +43,10 @@ async function teacherFromBearer(request, env) {
     const r = await fetch(`${supabaseUrl}/auth/v1/user`, {
       headers, signal: AbortSignal.timeout(12_000),
     });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      if(r.status===401||r.status===403)return null;
+      throw Error('AUTH_SERVICE');
+    }
     const user = await r.json();
     if (!user?.id || !user?.email) return null;
     const email = String(user.email).trim().toLowerCase();
@@ -51,13 +54,14 @@ async function teacherFromBearer(request, env) {
       `${supabaseUrl}/rest/v1/authorized_users?select=status&email=eq.${encodeURIComponent(email)}`,
       { headers, signal: AbortSignal.timeout(12_000) },
     );
-    if (!a.ok) return null;
-    const rows = await a.json().catch(() => []);
+    if (!a.ok)throw Error('AUTH_SERVICE');
+    const rows = await a.json();
     // RPH Hub checks status 'allowed', not 'active'.
-    if (!Array.isArray(rows) || rows[0]?.status !== 'allowed') return null;
+    if (!Array.isArray(rows))throw Error('AUTH_SERVICE');
+    if (rows[0]?.status !== 'allowed')return {denied:true};
     return user;
   } catch {
-    return null;
+    return {unavailable:true};
   }
 }
 
@@ -106,7 +110,7 @@ function failure(status, payload) {
 
 export async function bridge(request, env) {
   const url = new URL(request.url);
-  const path = url.pathname.replace(/^\/api\/fusion\/?/, '') || 'health';
+  const path = url.pathname.replace(/^\/api\/(?:fusion|rph-ai)\/?/, '') || 'health';
   const fusionBase = String(env.FUSION_API_URL || '').replace(/\/$/, '');
   if (!fusionBase) return json({ ok: false, error: 'FUSION_API_URL belum diset' }, 503);
   // Prefer the replacement secret to allow safe rotation when the legacy
@@ -132,6 +136,12 @@ export async function bridge(request, env) {
 
   // auth: real teacher session, or explicit local-dev bypass
   let teacher = await teacherFromBearer(request, env);
+  if(teacher?.unavailable){
+    const response=json({ok:false,error:'AUTH_SERVICE'},503);
+    response.headers.set('x-rph-auth','unavailable');
+    return response;
+  }
+  if(teacher?.denied)return json({ok:false,error:'ACCESS_DENIED'},403);
   if (!teacher) {
     const devOk =
       env.FUSION_DEV_BYPASS === '1' && request.headers.get('x-fusion-dev') === '1';

@@ -52,12 +52,10 @@
     const version=++revision;
     loading=true;render();status.textContent='Memuatkan pilihan Fusion…';
     try{
-      const token=(await state.client.auth.getSession()).data?.session?.access_token;
-      if(!token)throw Error();
-      const r=await fetch('/api/fusion/models',{headers:{authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(45000)});
-      const data=await r.json();
-      if(version!==revision||owner!==state.user?.id||locked)return;
-      if(!r.ok||!data.sources?.length)throw Error();
+      const data=await window.rphConnection.models();
+      if(version!==revision||owner!==state.user?.id)return;
+      if(locked){status.textContent='Muat semula model selepas penjanaan selesai.';return}
+      if(!data.sources?.length)throw Error('Tiada provider tersedia.');
       const prev=provider.value,prevModel=model.value;
       items=data.sources;
       set(provider,items.map(p=>[p.id,p.name]),prev);
@@ -66,8 +64,8 @@
       rebuild();
       if(mode.value==='manual'&&prevModel&&model.value!==prevModel)model.selectedIndex=-1;
       status.textContent=items.length+' provider. '+(items.some(p=>!p.models.length)?'Jalankan Sync models untuk provider kosong.':'Model kuota khas dan pengganda melebihi 1 ditapis bagi provider dipautkan.');
-    }catch{
-      if(version===revision)status.textContent='Senarai model tidak tersedia. Semak sesi DELIMa dan muat semula.';
+    }catch(e){
+      if(version===revision)status.textContent=(e.fusion?e.message:'Senarai model tidak tersedia. Muat semula portal.')+(items.length?' Senarai terdahulu dipaparkan.':'');
     }finally{if(version===revision){loading=false;render()}}
   }
   function choice(edit=false){
@@ -100,6 +98,8 @@
   };
   panel.ontoggle=()=>{if(panel.open&&!items.length)load()};
   get('planLoad').onclick=load;
+  window.addEventListener('online',()=>{if(panel.open&&!panel.hidden)load()});
+  window.addEventListener('offline',()=>{status.textContent='Peranti di luar talian. Senarai akan dimuat semula apabila bersambung.'});
   get('planCode').onclick=e=>e.target.select();
   provider.onchange=()=>{backup.value='';model.selectedIndex=-1;rebuild()};
   mode.onchange=format.onchange=model.onchange=backup.onchange=render;

@@ -2,7 +2,7 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
 const nodes={},get=id=>nodes[id]??={value:'',addEventListener(){},selectedOptions:[],replaceChildren(...items){this.items=items;this.value=items[0]?.value||''}};
 const state={user:{id:'a'},client:{auth:{getSession:async()=>({data:{session:{access_token:'local'}}})}}};
 const sources=[{id:'worker',name:'Xyrus',models:['m1','m2'],automatic:['m1']},{id:'p',name:'JeRouter',models:['flash'],automatic:['flash']}];
-const env={state,document:{getElementById:get,addEventListener(){}},window:{},Option:class{constructor(label,value){this.value=value}},AbortSignal,fetch:async()=>Response.json({code:'sample',sources})};
+const env={state,document:{getElementById:get,addEventListener(){}},window:{addEventListener(){},rphConnection:{models:async()=>({code:"sample",sources})}},Option:class{constructor(label,value){this.value=value}},AbortSignal,fetch:async()=>Response.json({code:'sample',sources})};
 get('rphFreshAi').checked=true;get('planMode').value='balanced';get('planFormat').value='standard';get('planSource').value='worker';
 vm.runInNewContext(fs.readFileSync('rph-plan.js','utf8').replace('window.rphPlan={reset,','window.rphPlan={identify,reset,'),env);
 const plan=env.window.rphPlan;

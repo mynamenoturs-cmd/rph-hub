@@ -9,23 +9,11 @@
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const toast=(m,ms=4000)=>{if(typeof window.toast==='function')return window.toast(m,ms);console.log('[fusion]',m)};
 
-  function token(){
-    // Fallback only when Supabase client session is not accessible.
-    try{
-      const ref=(location.origin,Object.keys(localStorage).find(k=>/^sb-.*-auth-token$/.test(k)));
-      if(!ref)return null;
-      const raw=JSON.parse(localStorage.getItem(ref)||'{}');
-      return raw?.access_token||raw?.currentSession?.access_token||null;
-    }catch{return null}
-  }
   async function sessionToken(){
-    try{ if(typeof state!=='undefined'&&state?.client){ const {data}=await state.client.auth.getSession(); if(data?.session?.access_token)return data.session.access_token; } }catch{}
-    return token();
+    if(window.rphConnection)return window.rphConnection.session();
+    return (await state.client.auth.getSession()).data?.session?.access_token;
   }
-
-  // Edit only the fields supported by RPH Hub's own edit/export mapping.
-  // In particular, steps inside TABLE cells are intentionally included.
-  // Immutable source/DSKP identifiers and textbook references are excluded.
+  // Only editable RPH fields, including steps inside table cells.
   const textOf=node=>String(node.innerText||node.textContent||'').replace(/\s+/g,' ').trim();
   function collect(host,instruction){
     const stepsOnly=/^(?:sila\s+|tolong\s+)?(?:ringkas(?:kan)?|pendekkan|padatkan)\s+(?:semua\s+)?(?:langkah(?:-langkah)?|aktiviti)(?:\s+(?:pdp|pdpc|pengajaran dan pembelajaran))?(?:\s+sahaja)?[.!\s]*$/i.test(instruction);
@@ -124,7 +112,7 @@
     return bar;
   }
 
-  let lastResult=null,lastNodes=null,ready=false;
+  let lastResult=null,lastNodes=null;
 
   function splitBatches(blocks){
     const batches=[];
@@ -177,7 +165,7 @@
       for(let i=0;i<batches.length;i++){
         const batch=batches[i];
         setPhase('Fusion sedang menyunting bahagian '+(i+1)+' daripada '+batches.length+'…',{busy:true,done:i,total:batches.length});
-        const response=await fetch(BRIDGE,{
+        const response=await (window.rphConnection?.submit||fetch)(BRIDGE,{
           method:'POST',
           headers:{'content-type':'application/json',authorization:'Bearer '+t},
           body:JSON.stringify({route,blocks:batch.blocks,instruction:stepsOnly
@@ -281,38 +269,20 @@
   function close(){ document.getElementById('fusionPanel')?.classList.add('hidden'); }
 
   function wireReadyUi(){
-    if(!ready)return;
-    toolbar();
-    panel(); // ensure the hidden panel and its event handlers already exist
+
+    const bar=toolbar();
+    const preview=document.getElementById('rphPreview');
+    if(bar.style)bar.style.display=preview&&!preview.classList.contains('hidden')?'flex':'none';
     document.getElementById('fusionOpen')?.addEventListener('click',open);
     document.getElementById('fusionQuickOpen')?.addEventListener('click',open);
     setQuickButton();
   }
-  async function probeReady(){
-    try{
-      const r=await fetch('/api/fusion/health',{cache:'no-store',signal:AbortSignal.timeout(20000)});
-      const j=await r.json().catch(()=>({}));
-      ready=Boolean(r.ok&&j.ok);
-      if(ready)wireReadyUi();
-      else console.warn('[fusion] jambatan belum bersedia:',j?.error||r.status);
-    }catch(e){console.warn('[fusion] jambatan tidak dapat dihubungi:',e.message)}
-    return ready;
-  }
   async function boot(){
-    // Health boleh lambat ketika Cloudflare cold start; jangan kunci UI berdasarkan satu cubaan.
     window.addEventListener?.('rph:generated',setQuickButton);
-    await probeReady();
-    // Cuba semula supaya butang AI tidak kekal tersembunyi jika health gagal sementara.
-    if(!ready){
-      let attempts=0;
-      const retry=setInterval(async()=>{
-        await probeReady();
-        if(ready||++attempts>=12)clearInterval(retry);
-      },5000);
-    }
+    wireReadyUi();
     // tunjuk bar hanya bila pratonton RPH wujud
     const preview=document.getElementById('rphPreview');
-    if(preview){
+    if(preview&&typeof MutationObserver!=='undefined'){
       new MutationObserver(()=>{
         const bar=document.getElementById('fusionBar');
         if(!bar)return;

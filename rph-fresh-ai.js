@@ -11,8 +11,7 @@
   async function generate({map,activities,btRef,uiEn,lessonTime,subject,signal}){
     const start=performance.now();
     const route=root.rphPlan?.choice();
-    const session=await withTimeout(state.client.auth.getSession(),12000,'Semakan sesi DELIMa');
-    const token=session.data?.session?.access_token;
+    const token=root.rphConnection?await root.rphConnection.session():(await withTimeout(state.client.auth.getSession(),12000,'Semakan sesi DELIMa')).data?.session?.access_token;
     if(!token)throw Error('Sesi DELIMa tamat. Log masuk semula.');
     const meta=map.source_evidence?.meta||{};
     const primary=String(meta.main_sp||map.sp||'').split(',')[0].trim();
@@ -43,7 +42,7 @@
       JSON.stringify(source)
     ].join('\n');
     if(instruction.length>6000)throw Error('Arahan sumber melebihi had Fusion 6,000 aksara.');
-    const response=await fetch('/api/fusion/edit',{
+    const response=await (root.rphConnection?.submit||fetch)('/api/fusion/edit',{
       method:'POST',signal:AbortSignal.any([signal,AbortSignal.timeout(route?.mode==="premium"?190000:route?.backup?140000:105000)]),
       headers:{'content-type':'application/json',authorization:'Bearer '+token},
       body:JSON.stringify({generation:true,route,instruction,blocks:fields.map(text=>({kind:'p',text}))})
