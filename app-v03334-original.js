@@ -10,9 +10,13 @@ const OCR_BATCH_PAGES = 12;
 let OCR_WORKER = null;
 let OCR_WORKER_LANG = '';
 
-if (window.pdfjsLib) {
+function preparePdfWorker(){
+  if(!window.pdfjsLib)return;
   window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
+
+if(window.pdfjsLib)preparePdfWorker();
+else document.querySelector('script[src*="/pdf.js/"]')?.addEventListener('load',preparePdfWorker,{once:true});
 
 let state={client:null,connected:false,user:null,profile:null,access:null,authBusy:false,currentSessionId:null,currentSessionStartedAt:null,heartbeatTimer:null,adminUsers:[],sessionLogs:[],classes:[],subjects:[],standards:[],students:[],transit:[],books:[],rpt:[],sources:[],sourceChunks:[],sourcePages:[],timetable:[],lessonMaps:[],rphRecords:[],activityHistory:[],studentPreview:[],detectedStandards:[],lessonCandidate:null,rphActivityLibrary:[],rphSubjectPedagogy:[],rphInductionLibrary:[]};
 let unsavedDirty=false;
@@ -332,19 +336,29 @@ async function handleSession(session,event='INITIAL_SESSION'){
     await loadAccess();await loadProfile();applyRoleUi();await recordSession(session,state.access?.status==='allowed'?'active':(state.access?.status||'pending'));subscribeRealtime();
     if(state.access?.status==='pending'){lockApp('Akaun DELIMa anda sah tetapi masih menunggu kelulusan Admin. Anda akan mendapat akses selepas Admin meluluskan akaun ini.');setGateStatus('Menunggu kelulusan Admin.','bad');return}
     if(state.access?.status==='blocked')return await securityExit('Akaun DELIMa ini telah diblok oleh Admin.','blocked');
-    unlockApp();setGateStatus('Login Google DELIMa berjaya.','ok');await loadAll();
+    if(state.access?.status!=='allowed')return lockApp('Akses akaun belum disahkan.');
+    unlockApp();setGateStatus('Login Google DELIMa berjaya.','ok');
+    try{await loadAll()}catch(error){
+      console.error('Portal data load failed',error);
+      lockApp('Akaun disahkan tetapi data portal gagal dimuatkan.');
+      setGateStatus('Muat semula untuk cuba lagi dengan sesi semasa.','bad');
+      $('#gateRetry').hidden=false;
+      return;
+    }
     if(event==='SIGNED_IN'||event==='INITIAL_SESSION')toast(`Login berjaya • ${roleLabel()} • ${delimaId(state.user.email)}`);
   }catch(e){console.error(e);state.user=null;state.profile=null;state.access=null;lockApp('Sesi tidak dapat disahkan. Sila login semula.');setGateStatus(e?.message||'Login gagal.','bad')}
   finally{state.authBusy=false;setPill()}
 }
 async function connect(){
   const cfg=localCfg();lockApp('Menyemak sesi guru…');
-  if(!cfg?.url||!cfg?.key||!window.supabase){state.connected=false;setGateStatus('Konfigurasi Supabase tidak lengkap.','bad');setPill();return}
+  if(!window.supabase){setGateStatus('Modul log masuk tidak dimuatkan. Semak internet dan muat semula dalam Chrome.','bad');return}
+  if(!cfg?.url||!cfg?.key){state.connected=false;setGateStatus('Konfigurasi Supabase tidak lengkap.','bad');setPill();return}
   try{
     state.client=window.supabase.createClient(cfg.url,cfg.key);state.connected=true;setPill();
+    resetGoogleButton();
     state.client.auth.onAuthStateChange((event,session)=>{setTimeout(()=>handleSession(session,event),0)});
     const {data:{session},error}=await state.client.auth.getSession();if(error)throw error;await handleSession(session,'INITIAL_SESSION');
-  }catch(e){console.error(e);state.connected=false;state.user=null;state.profile=null;lockApp('Supabase tidak dapat disambungkan. Data sistem kekal dikunci.');setGateStatus('Sambungan gagal: '+(e?.message||'Ralat tidak diketahui'),'bad');setPill()}
+  }catch(e){console.error(e);state.connected=false;resetGoogleButton();state.user=null;state.profile=null;lockApp('Supabase tidak dapat disambungkan. Data sistem kekal dikunci.');setGateStatus('Sambungan gagal: '+(e?.message||'Ralat tidak diketahui'),'bad');setPill()}
 }
 
 async function loadAll(){if(!requireAuth())return;
@@ -6181,15 +6195,51 @@ $('#saveConfig').addEventListener('click',()=>{if(!requireAuth()||!isAdmin())ret
 $('#resetConfig').addEventListener('click',()=>{if(!requireAuth()||!isAdmin())return;localStorage.removeItem('erph_supabase');dlg.close();location.reload()});
 $('#driveOpenLink')?.addEventListener('click',()=>{const link=$('#driveOpenLink');if(link?.dataset.href)window.open(link.dataset.href,'_blank','noopener')});
 
+let googleTimer,googleAttempt=0;
+function resetGoogleButton(){
+  clearTimeout(googleTimer);
+  googleAttempt++;
+  const btn=$('#gateGoogleLogin');
+  btn.disabled=!state.connected||!state.client;
+  btn.innerHTML='<span class="google-g">G</span><span>Teruskan dengan Google DELIMa</span>';
+  $('#gateRetry').hidden=!btn.disabled;
+  $('#gateDirect').hidden=true;
+  $('#gateDirect').removeAttribute('href');
+}
 async function signInGoogleDelima(){
-  if(!state.client||!state.connected){setGateStatus('Supabase belum bersambung.','bad');return}
-  const btn=$('#gateGoogleLogin');btn.disabled=true;btn.textContent='Membuka Google…';setGateStatus('Membuka login Google DELIMa…');
+  if(!state.client||!state.connected){setGateStatus('Muat semula untuk menyambung ke DELIMa.','bad');$('#gateRetry').hidden=false;return}
+  resetGoogleButton();
+  const attempt=googleAttempt;
+  const btn=$('#gateGoogleLogin');
+  btn.disabled=true;btn.textContent='Membuka Google…';
+  setGateStatus('Membuka pilihan akaun DELIMa…');
+  let target;
+  function recover(){
+    if(attempt!==googleAttempt)return;
+    resetGoogleButton();
+    $('#gateRetry').hidden=false;
+    if(target){$('#gateDirect').href=target;$('#gateDirect').hidden=false}
+    setGateStatus('Google belum dibuka. Cuba semula atau buka rph-hub.pages.dev dalam Chrome.','bad');
+  }
+  googleTimer=setTimeout(recover,8000);
   try{
-    const {error}=await state.client.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname,queryParams:{hd:DELIMA_DOMAIN,prompt:'select_account'}}});
-    if(error)throw error;
-  }catch(e){setGateStatus('Login Google gagal: '+(e?.message||'Ralat tidak diketahui'),'bad');btn.disabled=false;btn.innerHTML='<span class="google-g">G</span><span>Teruskan dengan Google DELIMa</span>'}
+    const {data,error}=await state.client.auth.signInWithOAuth({provider:'google',options:{skipBrowserRedirect:true,redirectTo:location.origin+location.pathname,queryParams:{hd:DELIMA_DOMAIN,prompt:'select_account'}}});
+    if(attempt!==googleAttempt)return;
+    if(error||!data?.url)throw new Error('OAuth URL unavailable');
+    const url=new URL(data.url);
+    if(url.protocol!=='https:'||url.origin!==new URL(localCfg().url).origin||url.pathname!=='/auth/v1/authorize'||url.searchParams.get('provider')!=='google')throw new Error('Invalid sign-in route');
+    // The authorization endpoint must redirect the browser, not return JSON.
+    url.searchParams.delete('skip_http_redirect');
+    target=url.href;
+    location.assign(target);
+  }catch{recover()}
 }
 $('#gateGoogleLogin').addEventListener('click',signInGoogleDelima);
+window.addEventListener('pageshow',event=>{
+  if(event.persisted&&$('#gateGoogleLogin').disabled&&state.connected){
+    resetGoogleButton();setGateStatus('Pilih akaun Google DELIMa untuk meneruskan.');
+  }
+});
 
 async function loadAdminData(){
   if(!requireAuth()||!isAdmin())return;
@@ -6214,7 +6264,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261230d';
+const RPH_RUNTIME_RELEASE='20261230e';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
@@ -6249,5 +6299,5 @@ if('serviceWorker' in navigator)window.addEventListener('load',async()=>{
     });
   }catch(error){console.warn(error)}
 });
-restoreHudState();
+try{restoreHudState()}catch{updateToggleIcon()}
 connect();
