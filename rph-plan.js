@@ -18,6 +18,22 @@
     if(options.some(([key])=>key===selected))node.value=selected;
   };
   const current=()=>items.find(x=>x.id===provider.value);
+  const search=get('planSearch');
+  function rateLabel(rate){
+    if(!rate)return '';
+    return (rate.special?' · Kuota khas':'')+(rate.multiplier==null?' · Kadar tidak diketahui':' · '+(rate.estimated?'anggaran ':'')+rate.multiplier+'×');
+  }
+  function filterModels(){
+    const src=current(),all=src?.models||[],q=search.value.trim().toLowerCase();
+    const matches=all.filter(id=>id.toLowerCase().includes(q));
+    const options=matches.map(id=>[id,id+rateLabel(src.rates?.[id])]);
+    if(src?.id==='worker'||!matches.length)options.unshift(['',matches.length?'Pilih model':'Tiada model sepadan']);
+    set(model,options,model.value);
+    model.disabled=!matches.length;
+    const origin=src?.catalog==='live'?' · Senarai langsung Xyrus':src?.catalog==='reference'?' · Xyrus tidak dapat disahkan. Katalog rujukan sahaja.':'';
+    get('planCount').textContent=matches.length+' daripada '+all.length+' model'+origin;
+  }
+  search.oninput=()=>{filterModels();render()};
   function render(){
     const source=current();
     get('manualField').hidden=mode.value!=='manual';
@@ -31,7 +47,7 @@
   }
   function rebuild(){
     const src=current();
-    set(model,(src?.models||[]).map(m=>[m,m]),model.value);
+    filterModels();
     set(backup,[['','Tiada'],...items.filter(p=>p!==src&&p.automatic.length).map(p=>[p.id,p.name])],backup.value);
     render();
   }
@@ -40,7 +56,7 @@
     revision++;reading++;owner=null;items=[];sections=[];loading=false;
     get('planCode').value=get('planWord').value=status.textContent='';
     get('wordHint').textContent='Hanya kategori tajuk digunakan. Susun atur A–G dikekalkan.';
-    mode.value='balanced';format.value='standard';panel.open=false;
+    search.value='';mode.value='balanced';format.value='standard';panel.open=false;
     get('planLink').open=false;
     set(provider,[['worker','Xyrus (Worker)']]);rebuild();
   }
@@ -80,7 +96,17 @@
     if(mode.value==='manual'&&!model.value)throw Error('Muat semula dan pilih model.');
     if(src&&mode.value!=='manual'&&!src.automatic.length)throw Error('Tiada model automatik. Semak Sync models atau pilih Manual.');
     if(!edit&&format.value==='custom'&&!sections.length)throw Error('Pilih dokumen Word yang mengandungi tajuk bahagian RPH.');
-    return {provider:provider.value,mode:mode.value,model:mode.value==='manual'?model.value:undefined,backup:backup.value||undefined,format:edit?'standard':format.value,sections:!edit&&format.value==='custom'?sections.slice():[]};
+    let quotaAck;
+    if(mode.value==='manual'&&provider.value==='worker'){
+      const id=model.value,rate=src?.rates?.[id];
+      if(!src?.models.includes(id)||!rate||loading)throw Error('Muat semula model Xyrus dan pilih semula.');
+      if(rate.special||rate.multiplier==null||rate.multiplier>1){
+        const msg=id+rateLabel(rate)+'\n'+(edit?'Setiap kelompok suntingan menggunakan kuota.':'Penjanaan ini menggunakan kuota Xyrus.')+' Teruskan?';
+        if(!window.confirm(msg))throw Error('Dibatalkan. Tiada permintaan dihantar kepada model.');
+        quotaAck=JSON.stringify([id,rate.multiplier,rate.special]);
+      }
+    }
+    return {quotaAck,provider:provider.value,mode:mode.value,model:mode.value==='manual'?model.value:undefined,backup:backup.value||undefined,format:edit?'standard':format.value,sections:!edit&&format.value==='custom'?sections.slice():[]};
   }
   const patterns={objektif:/objektif|learning objective/,kriteria:/kriteria|success criteria/,induksi:/induksi|induction/,aktiviti:/aktiviti|langkah|activities/,terbeza:/terbeza|pengayaan|pemulihan|differentiat/,pbd:/pentaksiran|pbd|assessment/,penutup:/penutup|closure/,kbat:/kbat|hots|aras tinggi/,pak21:/pak\s*-?\s*21|abad ke-?21/,emk:/emk|merentas kurikulum/,bbm:/bbm|bahan bantu/,refleksi:/refleksi|reflection/};
   function identify(lines){
@@ -106,7 +132,7 @@
   window.addEventListener('online',()=>{if(panel.open&&!panel.hidden)load()});
   window.addEventListener('offline',()=>{status.textContent='Peranti di luar talian. Senarai akan dimuat semula apabila bersambung.'});
   get('planCode').onclick=e=>e.target.select();
-  provider.onchange=()=>{backup.value='';model.selectedIndex=-1;rebuild()};
+  provider.onchange=()=>{search.value='';backup.value='';model.selectedIndex=-1;rebuild()};
   mode.onchange=format.onchange=model.onchange=backup.onchange=render;
   const route=()=>{panel.hidden=!get('rphFreshAi').checked||!!window.rphPersonal?.active()};
   get('rphRoute').addEventListener('change',route);

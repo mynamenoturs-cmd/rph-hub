@@ -1,7 +1,7 @@
 const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
 const nodes={},get=id=>nodes[id]??={value:'',addEventListener(){},selectedOptions:[],replaceChildren(...items){this.items=items;this.value=items[0]?.value||''}};
 const state={user:{id:'a'},client:{auth:{getSession:async()=>({data:{session:{access_token:'local'}}})}}};
-const sources=[{id:'worker',name:'Xyrus',models:['m1','m2'],automatic:['m1']},{id:'p',name:'JeRouter',models:['flash'],automatic:['flash']}];
+const sources=[{id:'worker',name:'Xyrus',models:['m1','m2'],automatic:['m1'],catalog:'live',rates:{m1:{multiplier:1,special:false},m2:{multiplier:20,special:true}}},{id:'p',name:'JeRouter',models:['flash'],automatic:['flash']}];
 const env={state,document:{getElementById:get,addEventListener(){}},window:{addEventListener(){},rphConnection:{models:async()=>({code:"sample",sources})}},Option:class{constructor(label,value){this.value=value}},AbortSignal,fetch:async()=>Response.json({code:'sample',sources})};
 get('rphFreshAi').checked=true;get('planMode').value='balanced';get('planFormat').value='standard';get('planSource').value='worker';
 vm.runInNewContext(fs.readFileSync('rph-plan.js','utf8').replace('window.rphPlan={reset,','window.rphPlan={identify,reset,'),env);
@@ -9,6 +9,18 @@ const plan=env.window.rphPlan;
 (async()=>{
 assert.equal(plan.choice().provider,'worker');
 await get('planLoad').onclick();
+get('planMode').value='manual';
+get('planSearch').value='M2';get('planSearch').oninput();
+assert.equal(get('planModel').items.length,2);
+assert.match(get('planCount').textContent,/1 daripada 2/);
+get('planModel').value='m2';
+env.window.confirm=()=>false;
+assert.throws(()=>plan.choice(),/Dibatalkan/);
+assert.throws(()=>plan.choice(true),/Dibatalkan/);
+env.window.confirm=msg=>msg.includes('20×')&&msg.includes('Kuota khas');
+assert.equal(plan.choice().quotaAck,JSON.stringify(['m2',20,true]));
+get('planSearch').value='none';get('planSearch').oninput();
+assert.throws(()=>plan.choice(),/pilih model/);
 get('planSource').value='p';get('planSource').onchange();get('planMode').value='manual';
 assert.equal(plan.choice().model,'flash');
 get('planBackup').value='worker';assert.equal(plan.choice().backup,'worker');

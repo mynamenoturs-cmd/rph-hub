@@ -223,7 +223,17 @@ export async function bridge(request, env) {
     }).catch(()=>null);
     const data=r?.ok?await r.json().catch(()=>null):null;
     if(!Array.isArray(data?.sources))return failure(503,{error:'ROUTE_UNAVAILABLE'});
-    return json({ok:true,code,sources:data.sources.map(({id,name,models,automatic})=>({id,name,models,automatic}))});
+    return json({ok:true,code,sources:data.sources.map(({id,name,models,automatic,rates,catalog})=>{
+      const source={id,name,models,automatic};
+      if(id==='worker'&&rates&&Array.isArray(models)){
+        source.catalog=catalog==='live'?'live':'reference';
+        source.rates=Object.fromEntries(models.map(key=>{
+          const r=rates[key];
+          return [key,{multiplier:Number.isFinite(r?.multiplier)?r.multiplier:null,special:r?.special===true,estimated:r?.estimated===true}];
+        }));
+      }
+      return source;
+    })});
   }
   if (path === 'edit') {
     const body = await request.json().catch(() => null);

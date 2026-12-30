@@ -34,7 +34,7 @@ reply=(_,opts)=>{
   const body=JSON.parse(opts.body);
   if(body.catalog){
     bound=opts.headers['x-rph-link'];
-    return Response.json({ok:true,sources:[{id:'worker',name:'Xyrus',models:['x'],automatic:['x'],key:'do-not-send'}]});
+    return Response.json({ok:true,sources:[{id:'worker',name:'Xyrus',models:['x'],automatic:['x'],catalog:'live',rates:{x:{multiplier:2,special:true,private:'hidden'}},key:'do-not-send'}]});
   }
   assert.equal(opts.headers['x-rph-link'],bound);
   return Response.json({ok:true,provider:'Xyrus',mode:body.route.mode,format:body.route.format});
@@ -43,6 +43,7 @@ const models=await bridge(new Request('https://hub.invalid/api/fusion/models',{h
 const catalog=await models.json();
 assert.match(catalog.code,/^RPH-[0-9a-f]{32}$/);
 assert.equal(catalog.sources[0].key,undefined);
+assert.deepEqual(catalog.sources[0].rates.x,{multiplier:2,special:true,estimated:false});
 const routed=await bridge(new Request('https://hub.invalid/api/fusion/edit',{method:'POST',headers:{authorization:'Bearer fake','x-rph-link':'spoof'},body:JSON.stringify({blocks,instruction:'Plan',route:{mode:'manual',format:'standard'}})}),env);
 assert.equal(routed.ok,true);
 console.log('PASS authenticated catalog and teacher-bound route');
