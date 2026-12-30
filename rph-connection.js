@@ -1,5 +1,9 @@
 (()=>{
   'use strict';
+  if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
+    const hint=document.getElementById('ownWarning');
+    if(hint&&window.rphPersonal)hint.hidden=true;
+  });
   const paths=['/api/rph-ai','/api/fusion'];
   let preferred=paths[0],confirmed=0,recovering;
   const offline=()=>navigator.onLine===false;
@@ -27,15 +31,18 @@
   }
   // A read-only check can change routes. A generation or edit POST must never be replayed.
   async function read(kind,token,signal){
-    let issue;
+    let issue,received=false,slow=false;
+    const stage=kind==='health'?'semakan Fusion':'senarai model';
+
     for(const path of [preferred,...paths.filter(p=>p!==preferred)]){
       if(offline())throw message('Peranti di luar talian. Sambung semula internet.');
       signal?.throwIfAborted();
-      const timeout=AbortSignal.timeout(kind==='health'?8000:30000);
+      const timeout=AbortSignal.timeout(kind==='health'?18000:30000);
       try{
         const response=await fetch(path+'/'+kind,{cache:'no-store',redirect:'error',
           signal:signal?AbortSignal.any([signal,timeout]):timeout,
           headers:token?{authorization:'Bearer '+token}:{}});
+        received=true;
         const data=await response.json().catch(()=>null);
         if(response.status===401&&token)return {expired:true};
         if(response.status===403)throw message('Akses guru tidak diluluskan. Semak akaun DELIMa.');
@@ -48,10 +55,24 @@
       }catch(e){
         if(e.fusion)throw e;
         signal?.throwIfAborted();
-        issue=timeout.aborted?'Portal mengambil masa terlalu lama untuk memberi respons.':'Peranti tidak dapat menghubungi API RPH Hub. Semak sambungan dan cuba muat semula model.';
+        slow=slow||timeout.aborted;
+        if(!timeout.aborted&&path===preferred){
+          await new Promise(resolve=>setTimeout(resolve,600));
+        }
       }
     }
-    confirmed=0;throw message(issue);
+    confirmed=0;
+    if(received)throw message(issue);
+    if(offline())throw message('Peranti di luar talian. Sambung semula internet.');
+    // No account data or authorization in this independent Pages check.
+    let reachable=false;
+    try{
+      const ping=await fetch('/api/fusion/ping',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(5000)});
+      reachable=ping.ok&&(await ping.json()).bridge==='rph-hub';
+    }catch{}
+    signal?.throwIfAborted();
+    const code=slow?'TIMEOUT':'FETCH';
+    throw message((reachable?'Portal bersambung. Gagal memuatkan '+stage:'API RPH Hub tidak dapat dicapai semasa memuatkan '+stage)+' ('+code+'). '+(reachable?'Tekan Muat semula model.':'Buka rph-hub.pages.dev dalam Chrome dan cuba rangkaian lain.')+(kind==='health'?' RPH belum dihantar.':''));
   }
   async function models(){
     const id=state.user?.id;

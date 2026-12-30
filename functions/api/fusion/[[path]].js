@@ -144,6 +144,7 @@ async function personal(request,env){
 export async function bridge(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api\/(?:fusion|rph-ai)\/?/, '') || 'health';
+  if(path==='ping'&&request.method==='GET')return json({ok:true,bridge:'rph-hub'});
   if(path==='personal')return personal(request,env);
   const fusionBase = String(env.FUSION_API_URL || '').replace(/\/$/, '');
   if (!fusionBase) return json({ ok: false, error: 'FUSION_API_URL belum diset' }, 503);

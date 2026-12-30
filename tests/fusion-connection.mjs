@@ -7,7 +7,7 @@ const state={user:{id:'a'},client:{auth:{
  getSession:async()=>({data:{session:{access_token:'initial',user:{id:'a'}}}}),
  refreshSession:async()=>{refresh++;return {data:{session:{access_token:'fresh',user:{id:'a'}}}}}
 }}};
-const env={window:{addEventListener(){}},state,withTimeout:p=>p,navigator:{onLine:true},AbortSignal,fetch:async(url,init)=>{
+const env={setTimeout,window:{addEventListener(){}},state,withTimeout:p=>p,navigator:{onLine:true},AbortSignal,fetch:async(url,init)=>{
  if(init.method==='POST'){
    submits++;
    if(mode==='disconnect')throw new TypeError('Failed to fetch');
@@ -16,6 +16,11 @@ const env={window:{addEventListener(){}},state,withTimeout:p=>p,navigator:{onLin
    return Response.json({ok:true});
  }
  reads.push(url);
+ if(mode==='partial'&&url.endsWith('/ping')){
+   assert.equal(init.credentials,'omit');assert.equal(init.headers,undefined);
+   return Response.json({ok:true,bridge:'rph-hub'});
+ }
+ if(mode==='partial')throw TypeError('Failed to fetch');
  if(mode==='network'||url.startsWith('/api/rph-ai/'))throw TypeError('Failed to fetch');
  if(mode==='refresh'&&init.headers.authorization==='Bearer initial')return Response.json({},{status:401});
  return Response.json({ok:true,sources:[]});
@@ -25,6 +30,10 @@ const conn=env.window.rphConnection;
 const post=()=>conn.submit(null,{method:'POST',signal:AbortSignal.timeout(5000)});
 mode='network';
 await assert.rejects(post(),/API RPH Hub/);assert.equal(submits,0);
+mode='partial';
+await assert.rejects(post(),/Portal bersambung.*FETCH.*belum dihantar/);assert.equal(submits,0);
+await assert.rejects(conn.models(),/senarai model.*FETCH/);
+assert.equal((await (await onRequest({request:new Request('https://portal.invalid/api/fusion/ping'),env:{}})).json()).bridge,'rph-hub');
 mode='refresh';await conn.models();assert.equal(refresh,1);
 assert.equal(reads.at(-1),'/api/fusion/models');
 mode='disconnect';await assert.rejects(post(),/tidak diketahui/);assert.equal(submits,1);
