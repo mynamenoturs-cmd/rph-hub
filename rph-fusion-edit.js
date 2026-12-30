@@ -106,7 +106,7 @@
     bar=document.createElement('div');
     bar.id='fusionBar';
     bar.className='fusion-bar';
-    bar.innerHTML='<div class="fusion-next"><b>Langkah 3</b><span>RPH sudah dijana. Beri arahan kepada AI jika mahu kemaskan kandungan.</span></div><button type="button" id="fusionOpen" class="primary">🧠 Kemaskan dengan AI</button>';
+    bar.innerHTML='<span>Draf untuk semakan</span><button type="button" id="fusionOpen" class="primary">Kemaskan dengan AI</button>';
     const preview=document.getElementById('rphPreview');
     if(preview&&preview.parentElement)preview.parentElement.insertBefore(bar,preview);
     return bar;
@@ -257,15 +257,6 @@
     const p=panel(); p.classList.remove('hidden');
     document.getElementById('fusionInstruction').focus();
   }
-  function setQuickButton(){
-    const button=document.getElementById('fusionQuickOpen');
-    const preview=document.getElementById('rphPreview');
-    if(!button)return;
-    const visible=Boolean(preview&&!preview.classList.contains('hidden'));
-    button.disabled=!visible;
-    button.textContent=visible?'✨ Kemaskan dengan AI':'AI menunggu RPH dijana';
-    button.classList.remove('hidden');
-  }
   function close(){ document.getElementById('fusionPanel')?.classList.add('hidden'); }
 
   function wireReadyUi(){
@@ -274,11 +265,8 @@
     const preview=document.getElementById('rphPreview');
     if(bar.style)bar.style.display=preview&&!preview.classList.contains('hidden')?'flex':'none';
     document.getElementById('fusionOpen')?.addEventListener('click',open);
-    document.getElementById('fusionQuickOpen')?.addEventListener('click',open);
-    setQuickButton();
   }
   async function boot(){
-    window.addEventListener?.('rph:generated',setQuickButton);
     wireReadyUi();
     // tunjuk bar hanya bila pratonton RPH wujud
     const preview=document.getElementById('rphPreview');
@@ -287,7 +275,6 @@
         const bar=document.getElementById('fusionBar');
         if(!bar)return;
         bar.style.display=preview.classList.contains('hidden')?'none':'flex';
-        setQuickButton();
       }).observe(preview,{attributes:true,attributeFilter:['class']});
     }
   }

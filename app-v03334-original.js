@@ -267,6 +267,7 @@ function setPill(){
   else{p.textContent=state.connected?'DIKUNCI • LOGIN':'OFFLINE';p.classList.add('demo');role.classList.add('hidden');$('#authButton').textContent='👤 Login'}
 }
 function clearProtectedState(){
+  window.rphDesk?.reset();
   window.rphPlan?.reset();
   resetDriveToken();
   CLASSROOM_ASSIGNMENTS=[];
@@ -2331,7 +2332,7 @@ function buildSourceActivities(map,ev,classId){
   return {activities:ordered.slice(0,6),similarity:ordered.reduce((m,s)=>Math.max(m,maxActivitySimilarity(s,map.subject_id,classId)),0),exactTextbookCount,usedActivityBook:ordered.some(x=>/^BA\b|^Workbook\b/i.test(x))}
 }
 function validateRphMap(map,ev,acts){const hasBtActivities=Number(acts.exactTextbookCount||0)>=1;const hasBtPages=Array.isArray(ev.bt)&&ev.bt.length>0;const checks=[{n:'Lesson Map disahkan',ok:map.verification_status==='verified'},{n:'Source Match ≥ 85%',ok:Number(map.confidence_score)>=85},{n:'Buku Teks berhalaman',ok:!!map.textbook_page_start&&hasBtPages},{n:'Tugasan Buku Teks sebenar dikesan',ok:hasBtActivities},{n:'Minggu & SK/SP cross-check',ok:Boolean(map.week_exact)&&Boolean(map.sp_crosscheck)},{n:'SK/SP tersedia',ok:!!map.sk&&!!map.sp},{n:'SP Utama ditetapkan',ok:!!(map.source_evidence?.meta?.main_sp)},{n:'Objektif & kriteria khusus dan boleh ukur',ok:isLogicalObjectiveText(map.objective)&&isLogicalObjectiveText(map.success_criteria)},{n:'Aktiviti khusus sumber',ok:acts.activities.length>=1},{n:'Anti-repeat membungkus, bukan mengganti sumber',ok:true}];if(ev.hasBA)checks.push({n:'Buku Aktiviti opsyenal',ok:true});const score=Math.round(checks.filter(x=>x.ok).length/checks.length*100);return {checks,score}}
-function renderRphGate(v){const el=$('#rphAccuracyGate');if(!el)return;if(!v){el.innerHTML='<b>Accuracy Gate:</b> pilih kelas/subjek/minggu. RPH hanya boleh dijana daripada Lesson Map yang disahkan.';return}const cls=v.score>=90?'good':v.score>=75?'warn':'bad';el.innerHTML=`<div class="gate-score ${cls}"><strong>${v.score}%</strong><span>Validation</span></div><div class="gate-checks">${v.checks.map(x=>`<span>${x.ok?'✓':'✕'} ${escapeHtml(x.n)}</span>`).join('')}</div>`}
+function renderRphGate(v){window.rphDesk?.review(v);const el=$('#rphAccuracyGate');if(!el)return;if(!v){el.innerHTML='<b>Accuracy Gate:</b> pilih kelas/subjek/minggu. RPH hanya boleh dijana daripada Lesson Map yang disahkan.';return}const cls=v.score>=90?'good':v.score>=75?'warn':'bad';el.innerHTML=`<div class="gate-score ${cls}"><strong>${v.score}%</strong><span>Semakan</span></div><div class="gate-checks">${v.checks.map(x=>`<span>${x.ok?'✓':'✕'} ${escapeHtml(x.n)}</span>`).join('')}</div>`}
 
 function scoreChunk(chunk,week,focus=''){const text=chunk.content.toLowerCase();let score=0;const type=chunk.doc?.source_type;if(type==='rpt')score+=3;if(type==='dskp')score+=2;if(type==='textbook'||type==='activity_book'||type==='rph_example')score+=1;[`minggu ${week}`,`minggu ke-${week}`,`week ${week}`].forEach(q=>{if(text.includes(q))score+=10});if(focus){focus.toLowerCase().split(/\s+/).filter(x=>x.length>2).forEach(t=>{if(text.includes(t))score+=2})}return score}
 function snippet(text,max=900){const t=normalizeText(text);return t.length>max?t.slice(0,max)+'…':t}
@@ -2848,26 +2849,26 @@ function ensureRphClassroomBrowser(){
       <div>
         <b>Google Classroom</b>
         <small>
-          Buka Classroom dan Assignment tanpa perlu Generate RPH.
+          Pilih kelas dan tugasan atau tetapkan simpanan Drive.
         </small>
       </div>
 
       <button id="loadClassrooms"
               class="ghost"
               type="button">
-        🔗 Connect Classroom
+        Hubungkan Classroom
       </button>
     </div>
 
     <div class="drive-account-picker">
       <label>
-        Google Workspace account
+        Akaun Google Workspace
         <select id="rphDriveAccountMode">
           <option value="current">
-            Use signed-in DELIMa account${email?': '+email:''}
+            Akaun DELIMa semasa${email?': '+email:''}
           </option>
           <option value="other">
-            Choose another Google account
+            Pilih akaun Google lain
           </option>
         </select>
       </label>
@@ -2928,11 +2929,11 @@ function ensureRphClassroomBrowser(){
 
     <small id="rphClassroomStatus"
            class="classroom-status">
-      Connect Classroom untuk melihat kelas dan Assignment.
+      Hubungkan akaun untuk melihat kelas dan tugasan.
     </small>
   `;
 
-  gate.insertAdjacentElement('afterend',panel);
+  $('#rphCloudPane').appendChild(panel);
 
   $('#loadClassrooms')?.addEventListener(
     'click',
@@ -5617,9 +5618,10 @@ async function generateRph(){
     await withTimeout(generateRphContent(job.signal),window.rphPlan?.extended()?225000:150000,'Penjanaan RPH');
     const preview=$('#rphPreview');
     if(preview&&!preview.classList.contains('hidden')){
+      window.rphDesk?.draft();
       hud?.phase('done');
       preview.scrollIntoView({behavior:'smooth',block:'start'});
-    }else hud?.phase('blocked');
+    }else {hud?.phase('blocked');window.rphDesk?.showIssue()}
   }catch(error){
     hud?.phase('error');
     console.error('Generate RPH failed:',error);
@@ -5632,7 +5634,8 @@ async function generateRph(){
     if(empty){empty.innerHTML=`<b>RPH tidak dapat dipaparkan.</b><br>${escapeHtml(raw)}${escapeHtml(hint)}<br><button id="retryGenerateRph" class="ghost" type="button">Cuba Jana Semula</button>`;empty.classList.remove('hidden')}
     if(preview)preview.classList.add('hidden');
     $('#retryGenerateRph')?.addEventListener('click',generateRph,{once:true});
-    toast('Jana RPH gagal: '+raw,8000);
+    window.rphDesk?.draft();
+    empty?.scrollIntoView?.({block:'nearest'});
   }finally{hud?.lock(false);job.abort();if(btn)btn.disabled=false;if(box)box.disabled=false}
 }
 async function generateRphContent(signal=new AbortController().signal){
@@ -5937,7 +5940,7 @@ async function generateRphContent(signal=new AbortController().signal){
   <div class="rph-section-header"><span class="rph-section-num">G</span><h3>${uiEn?'Closure and Reflection':'Penutup dan Refleksi'}</h3></div><div class="rph-section-body"><div class="rph-closure" data-rph-edit="closure">${escapeHtml(pedagogy.penutup)}</div>${approvedContext?'':rphAdditionalRowsHtml(rphClosureDetailRows(pedagogy,uiEn))}</div></div>
 
   <div class="source-proof"><b>${uiEn?'Source trail':'Jejak sumber'}</b><p>${escapeHtml(evidenceRefs.join(' • ')||(uiEn?'Page evidence is stored in the Lesson Map.':'Bukti halaman disimpan dalam Lesson Map.'))}</p><details><summary>${uiEn?'View page excerpts':'Lihat petikan halaman'}</summary><pre>${escapeHtml([...ev.bt,...ev.ba].map(p=>`[${p.doc?.file_name} • ${uiEn?'p.':'m/s'} ${p.printed_page||p.page_no}]\n${snippet(p.content,650)}`).join('\n\n'))}</pre></details></div>
-  ${(()=>{const L=reflectionLabels(uiEn);const total=state.students.filter(s=>s.class_id===classId).length;const email=escapeHtml(state.user?.email||'');const driveLabel=uiEn?'Google Workspace account':'Akaun Google Workspace';const currentLabel=uiEn?`Use signed-in DELIMa account${email?': '+email:''}`:`Guna akaun DELIMa login semasa${email?': '+email:''}`;const otherLabel=uiEn?'Choose another Google account':'Pilih akaun Google lain';return `<section class="rph-reflection no-print-export"><h3>${L.title}</h3><div class="reflection-grid"><label>${L.total}<input id="rphRefTotal" type="number" min="0" value="${total}"></label><label>${L.present}<input id="rphRefPresent" type="number" min="0" value="${total}"></label><label>${L.achieved}<input id="rphRefAchieved" type="number" min="0"></label><label>${L.active}<input id="rphRefActive" type="number" min="0"></label></div><label>${L.note}<textarea id="rphRefNote" rows="2" placeholder="${L.placeholder}"></textarea></label><button id="generateRphReflection" type="button" class="ghost">✨ ${L.generate}</button><textarea id="rphReflectionText" rows="4" placeholder="${L.empty}"></textarea><div id="rphReflectionView" class="reflection-output-view hidden"></div></section><div class="rph-action-grid no-print-export"><button id="editGeneratedRph" class="ghost" type="button">✏️ Edit RPH</button><button id="saveGeneratedRph" class="primary" type="button">💾 ${L.save}</button><button id="downloadRphWord" class="ghost" type="button">📄 ${L.word}</button><button id="uploadRphDrive" class="ghost" type="button">☁️ ${L.drive}</button><button id="sendRphClassroom" class="ghost" type="button">🏫 ${uiEn?'Send Classroom Draft':'Hantar Draf Classroom'}</button><button id="printGeneratedRph" class="ghost" type="button">🖨️ ${L.print}</button></div>`})()}`;
+  ${(()=>{const L=reflectionLabels(uiEn);const total=state.students.filter(s=>s.class_id===classId).length;const email=escapeHtml(state.user?.email||'');const driveLabel=uiEn?'Akaun Google Workspace':'Akaun Google Workspace';const currentLabel=uiEn?`Akaun DELIMa semasa${email?': '+email:''}`:`Guna akaun DELIMa login semasa${email?': '+email:''}`;const otherLabel=uiEn?'Pilih akaun Google lain':'Pilih akaun Google lain';return `<section class="rph-reflection no-print-export"><h3>${L.title}</h3><div class="reflection-grid"><label>${L.total}<input id="rphRefTotal" type="number" min="0" value="${total}"></label><label>${L.present}<input id="rphRefPresent" type="number" min="0" value="${total}"></label><label>${L.achieved}<input id="rphRefAchieved" type="number" min="0"></label><label>${L.active}<input id="rphRefActive" type="number" min="0"></label></div><label>${L.note}<textarea id="rphRefNote" rows="2" placeholder="${L.placeholder}"></textarea></label><button id="generateRphReflection" type="button" class="ghost">✨ ${L.generate}</button><textarea id="rphReflectionText" rows="4" placeholder="${L.empty}"></textarea><div id="rphReflectionView" class="reflection-output-view hidden"></div></section><div class="rph-action-grid no-print-export"><button id="editGeneratedRph" class="ghost" type="button">✏️ Edit RPH</button><button id="saveGeneratedRph" class="primary" type="button">💾 ${L.save}</button><button id="downloadRphWord" class="ghost" type="button">📄 ${L.word}</button><button id="uploadRphDrive" class="ghost" type="button">☁️ ${L.drive}</button><button id="sendRphClassroom" class="ghost" type="button">🏫 ${uiEn?'Send Classroom Draft':'Hantar Draf Classroom'}</button><button id="printGeneratedRph" class="ghost" type="button">🖨️ ${L.print}</button></div>`})()}`;
   $('#rphPreview').innerHTML=html;if(!approvedContext)$('#rphPreview').removeAttribute('data-approved-rph');$('#rphPreview').classList.remove('hidden');$('#rphEmpty').classList.add('hidden');
   state.currentGeneratedRph={map,classId,subjectId,date,week,lessonTime,teacherName,className:cls.name,activities,validation,built,html,uiEn,btRef,pedagogy,evidenceRefs,edited:{},editBaseline:null,editMode:false,...(approvedContext?{approvedLibrary:approvedContext.approvedLibrary}:{})};
   if(approvedContext){
@@ -6101,7 +6104,7 @@ async function detectStandards(){if(!requireAuth())return;
 }
 async function importDetectedStandards(){if(!requireAuth())return;const subjectId=$('#sourceSubject').value,year=Number($('#sourceYear').value);const selected=$$('.detect-check:checked').map(cb=>{const i=cb.dataset.i,code=$(`.detect-code[data-i="${i}"]`).value.trim(),description=$(`.detect-desc[data-i="${i}"]`).value.trim();return {subject_id:subjectId,year,code,description:description||'Perlu semakan guru',sk_code:code.split('.').slice(0,2).join('.'),source_ref:'Auto-detect daripada fail upload'}}).filter(x=>x.code);if(!selected.length)return toast('Tiada SP dipilih.');if(state.connected&&state.user){const {error}=await state.client.from('curriculum_standards').upsert(selected,{onConflict:'subject_id,year,code'});if(error)return toast('Import SP gagal: '+error.message);await logAudit('IMPORT_STANDARDS',{count:selected.length,subject_id:subjectId,year});await loadAll()}else{selected.forEach(x=>{if(!state.standards.some(s=>s.subject_id===x.subject_id&&s.year===x.year&&s.code===x.code))state.standards.push({id:crypto.randomUUID(),...x})});hydrate()}toast(`${selected.length} SP berjaya diimport.`)}
 
-function go(id){if(!requireAuth())return;$$('.view').forEach(v=>v.classList.toggle('active',v.id===id));$$('.hud-nav button,.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.go===id));const labels={dashboard:'Dashboard',sources:'Sumber & Upload',lessonmap:'Lesson Map',setupdata:'Setup Data',rph:'RPH Generator',transit:'Transit PBD',books:'Semakan Buku',analytics:'Analisis PBD',admin:'Admin Akses'};$('#pageTitle').textContent=labels[id]||'e-RPH & PBD Hub';$('#hud').classList.remove('open');$('#hudOverlay').classList.remove('show');updateToggleIcon();if(id==='analytics')renderAnalytics();if(id==='sources'){renderSources();renderSourceReadiness()}if(id==='lessonmap'){renderLessonMaps();updateLessonMapLanguageUI();if(!$('#mapWeek').value)$('#mapWeek').value=weekFromDate(today);setTimeout(()=>refreshWeekCoverage({silent:true}),0)}if(id==='rph'){ensureRphClassroomBrowser();renderRphClassHelper();renderTeacherScheduleForDate({autoPick:true,silent:true});renderRphBadges();renderRphLessonOptions();setTimeout(()=>syncRphWeekFromDate({silent:true}),0)}if(id==='transit'){renderTransitLessonOptions()}if(id==='admin'){if(!isAdmin())return toast('Akses Admin diperlukan.');loadAdminData()};window.scrollTo({top:0,behavior:'smooth'})}
+function go(id){if(!requireAuth())return;$$('.view').forEach(v=>v.classList.toggle('active',v.id===id));$$('.hud-nav button,.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.go===id));const labels={dashboard:'Utama',sources:'Sumber',lessonmap:'Lesson Map',setupdata:'Kelas dan murid',rph:'Rancangan pengajaran',transit:'Transit PBD',books:'Semakan Buku',analytics:'Analisis PBD',admin:'Admin Akses'};$('#pageTitle').textContent=labels[id]||'e-RPH & PBD Hub';$('#hud').classList.remove('open');$('#hudOverlay').classList.remove('show');updateToggleIcon();if(id==='analytics')renderAnalytics();if(id==='sources'){renderSources();renderSourceReadiness()}if(id==='lessonmap'){renderLessonMaps();updateLessonMapLanguageUI();if(!$('#mapWeek').value)$('#mapWeek').value=weekFromDate(today);setTimeout(()=>refreshWeekCoverage({silent:true}),0)}if(id==='rph'){ensureRphClassroomBrowser();renderRphClassHelper();renderTeacherScheduleForDate({autoPick:true,silent:true});renderRphBadges();renderRphLessonOptions();setTimeout(()=>syncRphWeekFromDate({silent:true}),0)}if(id==='transit'){renderTransitLessonOptions()}if(id==='admin'){if(!isAdmin())return toast('Akses Admin diperlukan.');loadAdminData()};window.scrollTo({top:0,behavior:'smooth'})}
 
 $$('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));
 // v0.3.3.37: Delegate clicks inside the RPT week preview for auto-fill.
@@ -6211,16 +6214,17 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261230c';
+const RPH_RUNTIME_RELEASE='20261230d';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
   const badge=document.createElement('div');
   badge.id='rphRuntimeBadge';
   badge.textContent='RPH Hub • '+RPH_RUNTIME_RELEASE;
-  btn.parentElement.insertAdjacentElement('afterend',badge);
+  (document.querySelector('.hud-foot')||btn.parentElement).appendChild(badge);
   if(!$('#rphRoute')||!window.__RPH_FRESH_AI__?.generate){
     btn.disabled=true;
+    btn.parentElement.appendChild(badge);
     badge.textContent+=' • Modul tidak lengkap. ';
     const link=document.createElement('a');
     link.href='./?fusion='+RPH_RUNTIME_RELEASE;
@@ -6241,6 +6245,7 @@ if('serviceWorker' in navigator)window.addEventListener('load',async()=>{
       link.href='./?update='+Date.now();
       link.textContent='Muat semula selepas simpan draf';
       badge.append(' • ',link);
+      document.querySelector('.rph-filter')?.appendChild(badge);
     });
   }catch(error){console.warn(error)}
 });

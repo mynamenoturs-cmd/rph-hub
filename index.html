@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#0d1030" />
   <meta name="color-scheme" content="light" />
-  <title>e-RPH & PBD Hub Secure v0.3.3.34</title>
+  <title>RPH Hub · Portal Guru</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style-v03334.css" />
-  <link rel="stylesheet" href="style-premium.css?v=20261230c" />
+  <link rel="stylesheet" href="style-premium.css?v=20261230d" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" integrity="sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
@@ -17,7 +17,8 @@
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <link rel="stylesheet" href="hub-display.css?v=20261230c">
+  <link rel="stylesheet" href="hub-display.css?v=20261230d">
+  <link rel="stylesheet" href="workspace.css?v=20261230d">
 </head>
 <body class="auth-locked">
   <svg id="rphIconSprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -58,15 +59,15 @@
   <aside class="hud" id="hud">
     <div class="brand-block">
       <div class="brand-mark">R</div>
-      <div><div class="eyebrow">Guru Workspace</div><strong>e-RPH & PBD Hub</strong><small>Secure Source-First v0.3.3.34<br>BUILD 20260817-2140</small></div>
+      <div><div class="eyebrow">Portal Guru</div><strong>e-RPH & PBD Hub</strong></div>
     </div>
     <nav class="hud-nav">
       <div class="hud-nav-label">Utama</div>
-      <button class="active" data-go="dashboard"><svg class="nav-ico" aria-hidden="true"><use href="#ico-home"></use></svg><span>Dashboard</span></button>
+      <button class="active" data-go="dashboard"><svg class="nav-ico" aria-hidden="true"><use href="#ico-home"></use></svg><span>Utama</span></button>
       <div class="hud-nav-label">Kurikulum</div>
-      <button data-go="sources"><svg class="nav-ico" aria-hidden="true"><use href="#ico-library"></use></svg><span>Sumber &amp; Upload</span></button>
+      <button data-go="sources"><svg class="nav-ico" aria-hidden="true"><use href="#ico-library"></use></svg><span>Sumber</span></button>
       <button data-go="lessonmap"><svg class="nav-ico" aria-hidden="true"><use href="#ico-compass"></use></svg><span>Lesson Map</span></button>
-      <button data-go="rph"><svg class="nav-ico" aria-hidden="true"><use href="#ico-pen"></use></svg><span>RPH Generator</span></button>
+      <button data-go="rph"><svg class="nav-ico" aria-hidden="true"><use href="#ico-pen"></use></svg><span>Rancangan pengajaran</span></button>
       <div class="hud-nav-label">Pentaksiran</div>
       <button data-go="transit"><svg class="nav-ico" aria-hidden="true"><use href="#ico-clipboard"></use></svg><span>Transit PBD</span></button>
       <button data-go="books"><svg class="nav-ico" aria-hidden="true"><use href="#ico-bookopen"></use></svg><span>Semakan Buku</span></button>
@@ -75,10 +76,6 @@
       <button data-go="setupdata"><svg class="nav-ico" aria-hidden="true"><use href="#ico-users"></use></svg><span>Subjek / Kelas / Murid</span></button>
       <button data-go="admin" class="admin-only hidden"><svg class="nav-ico" aria-hidden="true"><use href="#ico-shield"></use></svg><span>Admin Akses</span></button>
     </nav>
-    <div class="hud-note">
-      <b>Prinsip</b>
-      <p>Source-First: RPH hanya dijana daripada sumber yang disahkan guru.</p>
-    </div>
     <div class="hud-foot">
       <span id="connectionPill" class="pill demo">DIKUNCI</span>
       <span id="rolePill" class="pill role-pill hidden">GURU</span>
@@ -91,7 +88,7 @@
 
   <header class="topbar">
     <button id="toggleHud" class="icon-btn" title="Tutup/Buka menu">☰</button>
-    <div><div class="eyebrow">RPH HUB • PORTAL GURU</div><h1 id="pageTitle">Dashboard</h1></div>
+    <div><div class="eyebrow">RPH HUB • PORTAL GURU</div><h1 id="pageTitle">Utama</h1></div>
     <div class="top-actions"><span id="topSubjectHint" class="muted">RPH • PBD • Sumber</span></div>
     <button type="button" id="hubTheme" aria-label="Tema Midnight Aurora" aria-pressed="false" title="Tukar tema">☾</button>
   </header>
@@ -103,7 +100,7 @@
           <div class="eyebrow">PERANCANGAN PENGAJARAN</div>
           <h2>Ruang kerja guru</h2>
           <p id="hubOverview">Semak sumber dan sediakan RPH untuk sesi seterusnya.</p>
-          <div class="hero-actions"><button class="primary" data-go="rph">Jana RPH →</button><button class="ghost" data-go="sources">Semak sumber</button></div>
+          <div class="hero-actions"><button class="primary" data-go="rph">Jana RPH →</button></div>
         </div>
         <div class="mapMeter"><div class="mapDial"><strong id="mapPercent">—</strong></div>
           <div><b>Lesson Map disahkan</b><small id="mapCount">Menunggu data</small></div>
@@ -117,28 +114,23 @@
       </div>
       <section class="card panel quick-section portal-section">
         <div class="panel-head">
-          <div><div class="eyebrow">PORTAL MODUL</div><h3>Aliran Kerja Guru</h3></div>
-          <span class="portal-hint">7 MODUL</span>
+          <div><h3>Modul guru</h3></div>
+          
         </div>
         <div class="quick-grid portal-grid">
           <button data-go="sources" class="portal-tile">
             <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-upload"></use></svg></span>
-            <span class="portal-copy"><strong>Upload RPT/DSKP/Buku</strong><small>Muat naik sumber kurikulum</small></span>
+            <span class="portal-copy"><strong>Sumber</strong><small>Muat naik sumber kurikulum</small></span>
             <span class="portal-go" aria-hidden="true">→</span>
           </button>
           <button data-go="setupdata" class="portal-tile">
             <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-users"></use></svg></span>
-            <span class="portal-copy"><strong>Import Murid</strong><small>Subjek, kelas &amp; senarai murid</small></span>
+            <span class="portal-copy"><strong>Kelas &amp; murid</strong><small>Subjek, kelas &amp; senarai murid</small></span>
             <span class="portal-go" aria-hidden="true">→</span>
           </button>
           <button data-go="lessonmap" class="portal-tile">
             <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-check"></use></svg></span>
-            <span class="portal-copy"><strong>Sahkan Lesson Map</strong><small>Semak SK/SP sebelum jana</small></span>
-            <span class="portal-go" aria-hidden="true">→</span>
-          </button>
-          <button data-go="rph" class="portal-tile">
-            <span class="portal-ico"><svg class="nav-ico" aria-hidden="true"><use href="#ico-sparkles"></use></svg></span>
-            <span class="portal-copy"><strong>Generate RPH</strong><small>Jana draf RPH dengan AI</small></span>
+            <span class="portal-copy"><strong>Lesson Map</strong><small>Semak SK/SP sebelum jana</small></span>
             <span class="portal-go" aria-hidden="true">→</span>
           </button>
           <button data-go="transit" class="portal-tile">
@@ -160,7 +152,7 @@
       </section>
       <div class="two-col">
         <section class="card panel">
-          <div class="panel-head"><div><div class="eyebrow">KESIAPAN SUMBER</div><h3>Source-First Curriculum Hub</h3></div><button class="ghost" data-go="sources">Urus sumber</button></div>
+          <div class="panel-head"><div><div class="eyebrow">KESIAPAN SUMBER</div><h3>Bahan kurikulum</h3></div><button class="ghost" data-go="sources">Urus sumber</button></div>
           <div id="sourceSummary" class="source-summary"></div>
         </section>
         <section class="card panel">
@@ -171,7 +163,7 @@
     </section>
 
     <section id="sources" class="view">
-      <div class="section-head"><div><div class="eyebrow">PUSAT SUMBER UNIVERSAL</div><h2>Upload bahan untuk bina RPH apa-apa subjek</h2><p>Pilih subjek + tahun, kemudian masukkan RPT, DSKP, contoh RPH, buku teks/aktiviti, jadual atau borang transit. Sistem mengindeks kandungan mengikut halaman/sektion, menyimpan fail asal ke Storage, dan menyediakan bukti sumber untuk Lesson Map sebelum RPH boleh dijana.</p></div></div>
+      <div class="section-head"><div><div class="eyebrow">PUSAT SUMBER UNIVERSAL</div><h2>Muat naik bahan pengajaran</h2><p>Pilih subjek + tahun, kemudian masukkan RPT, DSKP, contoh RPH, buku teks/aktiviti, jadual atau borang transit. Sistem mengindeks kandungan mengikut halaman/sektion, menyimpan fail asal ke Storage, dan menyediakan bukti sumber untuk Lesson Map sebelum RPH boleh dijana.</p></div></div>
       <div class="card filters source-filter">
         <label>Subjek<select id="sourceSubject"></select></label>
         <label>Tahun Murid<select id="sourceYear"><option value="1">Tahun 1</option><option value="2">Tahun 2</option><option value="3">Tahun 3</option><option value="4">Tahun 4</option><option value="5">Tahun 5</option><option value="6">Tahun 6</option></select></label>
@@ -179,7 +171,7 @@
         <label>Kelas (opsyenal)<select id="sourceClass"><option value="">Semua kelas</option></select></label>
         <div class="align-end"><button class="ghost" data-go="setupdata">+ Tambah Subjek/Kelas</button></div>
       </div>
-      <div class="source-selection-note"><b>Pilihan aktif:</b> Subjek/Tahun digunakan untuk RPT, DSKP dan buku. <b>Jadual Waktu Guru adalah global</b> dan hanya perlu diupload sekali.</div>
+      <div class="source-selection-note"><b>Pilihan aktif:</b> Subjek/Tahun digunakan untuk RPT, DSKP dan buku. <b>Jadual Waktu Guru adalah global</b> dan hanya perlu dimuat naik sekali.</div>
 
       <section class="card panel">
         <div class="panel-head">
@@ -244,7 +236,7 @@
         <article class="upload-card card" data-type="dskp"><div class="upload-icon">📑</div><h3>DSKP</h3><p>SK, SP dan Standard Prestasi.</p><input class="source-file" data-type="dskp" type="file" multiple accept=".pdf,.docx,.xlsx,.xls,.csv,.txt"><small>PDF • DOCX • XLSX • CSV</small></article>
         <article class="upload-card card" data-type="rph_example"><div class="upload-icon">📝</div><h3>Contoh RPH</h3><p>Gaya, format dan susunan RPH guru.</p><input class="source-file" data-type="rph_example" type="file" multiple accept=".pdf,.docx,.txt"><small>PDF • DOCX • TXT</small></article>
         <article class="upload-card card" data-type="textbook"><div class="upload-icon">📕</div><h3>Buku Teks</h3><p>Kandungan, aktiviti dan rujukan halaman.</p><input class="source-file" data-type="textbook" type="file" multiple accept=".pdf,.docx,.txt"><small>PDF • DOCX</small></article>
-        <article class="upload-card card" data-type="activity_book"><div class="upload-icon">📗</div><h3>Buku Aktiviti <small>(Opsyenal)</small></h3><p>Jika tidak diupload, engine tidak akan mencarinya. RPH terus menggunakan RPT + DSKP + Buku Teks.</p><input class="source-file" data-type="activity_book" type="file" multiple accept=".pdf,.docx,.xlsx,.xls,.txt"><small>PDF • DOCX • XLSX</small></article>
+        <article class="upload-card card" data-type="activity_book"><div class="upload-icon">📗</div><h3>Buku Aktiviti <small>(Opsyenal)</small></h3><p>Jika tidak dimuat naik, engine tidak akan mencarinya. RPH terus menggunakan RPT + DSKP + Buku Teks.</p><input class="source-file" data-type="activity_book" type="file" multiple accept=".pdf,.docx,.xlsx,.xls,.txt"><small>PDF • DOCX • XLSX</small></article>
         <article class="upload-card card" data-type="transit_template"><div class="upload-icon">🧾</div><h3>Borang Transit</h3><p>Template transit atau rekod sedia ada.</p><input class="source-file" data-type="transit_template" type="file" multiple accept=".pdf,.docx,.xlsx,.xls,.csv,.txt"><small>PDF • DOCX • XLSX • CSV</small></article>
         <article class="upload-card card" data-type="other"><div class="upload-icon">📎</div><h3>Lain-lain</h3><p>Modul, lembaran kerja, panduan atau bahan sokongan.</p><input class="source-file" data-type="other" type="file" multiple accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg"><small>Dokumen sokongan</small></article>
       </div>
@@ -276,7 +268,7 @@
       <div class="three-col">
         <section class="card panel"><div class="eyebrow">SUBJEK</div><h3>Tambah Subjek</h3><label>Kod<input id="newSubjectCode" placeholder="cth. MAT"></label><label>Nama Subjek<input id="newSubjectName" placeholder="Matematik"></label><button id="addSubject" class="primary">Tambah Subjek</button><div id="subjectList" class="mini-list"></div></section>
         <section class="card panel"><div class="eyebrow">KELAS</div><h3>Tambah Kelas</h3><label>Tahun<select id="newClassYear"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label><label>Nama Kelas<input id="newClassName" placeholder="cth. 1 Crystal"></label><button id="addClass" class="primary">Tambah Kelas</button><div id="classList" class="mini-list"></div></section>
-        <section class="card panel"><div class="eyebrow">IMPORT MURID</div><h3>CSV / Excel</h3><label>Kelas<select id="studentImportClass"></select></label><label>Fail<input id="studentImportFile" type="file" accept=".xlsx,.xls,.csv"></label><p class="muted">Header yang dikenali: Nama/Nama Murid, Bil/No, ID DELIMa/Email.</p><button id="previewStudents" class="ghost">Preview Import</button><button id="importStudents" class="primary hidden">Import Murid</button></section>
+        <section class="card panel"><div class="eyebrow">IMPORT MURID</div><h3>CSV / Excel</h3><label>Kelas<select id="studentImportClass"></select></label><label>Fail<input id="studentImportFile" type="file" accept=".xlsx,.xls,.csv"></label><p class="muted">Header yang dikenali: Nama/Nama Murid, Bil/No, ID DELIMa/Email.</p><button id="previewStudents" class="ghost">Preview Import</button><button id="importStudents" class="primary hidden">Kelas &amp; murid</button></section>
       </div>
       <section id="studentPreviewCard" class="card panel hidden"><div class="panel-head"><div><div class="eyebrow">PREVIEW</div><h3>Senarai Murid Dikesan</h3></div><span id="studentPreviewCount" class="pill"></span></div><div class="table-wrap"><table><thead><tr><th>Bil</th><th>Nama</th><th>ID/Email</th></tr></thead><tbody id="studentPreviewRows"></tbody></table></div></section>
     </section>
@@ -307,8 +299,8 @@
           <label><span id="mapLabelCompEvidence">Evidens Sokongan / Complementary Evidence</span><textarea id="mapComplementaryEvidence" rows="3" placeholder="Evidens daripada SP sokongan"></textarea></label>
           <div class="three-col compact-fields"><label><span id="mapLabelBtStart">BT m/s bercetak mula</span><input id="mapBtStart" type="number" min="1"></label><label><span id="mapLabelBtEnd">BT m/s bercetak akhir</span><input id="mapBtEnd" type="number" min="1"></label><label><span id="mapLabelBa">BA m/s bercetak (opsyenal)</span><input id="mapBaPage" placeholder="Kosong jika BA tidak digunakan"></label></div><small id="mapPageNote" class="field-note">Nombor ini ialah muka surat bercetak dalam buku, bukan nombor halaman fail PDF. Engine akan memetakan PDF → m/s buku apabila bukti mencukupi.</small>
           <label><span id="mapLabelProgression">Tahap Perkembangan</span><select id="mapProgression"><option value="introduction">Pengenalan</option><option value="guided">Latihan berpandu</option><option value="application">Aplikasi</option><option value="assessment">PBD / Pengukuhan</option><option value="enrichment">Pengayaan</option></select></label>
-          <label><span id="mapLabelActivities">Aktiviti khusus sumber</span><textarea id="mapActivities" rows="6" placeholder="Aktiviti sebenar daripada Buku Teks; BA hanya jika diupload"></textarea></label>
-          <div class="setup-actions"><button id="saveLessonDraft" class="ghost" type="button">Simpan Draf</button><button id="verifyLessonMap" class="primary" type="button">✓ Sahkan Lesson Map</button></div>
+          <label><span id="mapLabelActivities">Aktiviti khusus sumber</span><textarea id="mapActivities" rows="6" placeholder="Aktiviti sebenar daripada Buku Teks; BA hanya jika dimuat naik"></textarea></label>
+          <div class="setup-actions"><button id="saveLessonDraft" class="ghost" type="button">Simpan Draf</button><button id="verifyLessonMap" class="primary" type="button">✓ Lesson Map</button></div>
         </section>
         <section class="card panel">
           <div class="panel-head"><div><div class="eyebrow">BUKTI SUMBER</div><h3>Cross-check RPT ↔ DSKP ↔ Buku Teks (BA opsyenal)</h3></div><button id="runAccuracyTest" class="ghost">Uji Ketepatan</button></div>
@@ -322,37 +314,43 @@
     </section>
 
     <section id="rph" class="view">
-      <div class="section-head"><div><div class="eyebrow">RPH DENGAN AI</div><h2>Jana, kemaskan dan simpan RPH</h2><p>Pilih AI Fusion untuk draf baharu daripada sumber sesi atau Library untuk menggunakan templat.</p></div></div>
-      <ol class="rph-flow" aria-label="Langkah menjana RPH">
-        <li><b>1</b><span><strong>Sahkan sumber</strong><small>RPT · DSKP · Buku Teks</small></span></li>
-        <li><b>2</b><span><strong>Pilih laluan</strong><small>AI Fusion atau Library</small></span></li>
-        <li><b>3</b><span><strong>Jana draf RPH</strong><small>Semak aktiviti dan penjajaran SK/SP</small></span></li>
-        <li><b>4</b><span><strong>Semak & simpan</strong><small>Guru kekal sebagai pelulus</small></span></li>
-      </ol>
-      <button id="rphAdvancedToggle" type="button" class="ghost rph-advanced-toggle" aria-expanded="false">Tetapan lanjutan ▾</button>
+      <nav class="desk-tabs" aria-label="Ruang RPH">
+        <button type="button" data-desk="rphDraftPane" aria-controls="rphDraftPane" aria-pressed="true"><svg class="nav-ico" aria-hidden="true"><use href="#ico-pen"></use></svg>Jana RPH</button>
+        <button type="button" data-desk="rphCloudPane" aria-controls="rphCloudPane" aria-pressed="false"><svg class="nav-ico" aria-hidden="true"><use href="#ico-bookopen"></use></svg>Classroom</button>
+        <button type="button" data-desk="rphVersionHistory" aria-controls="rphVersionHistory" aria-pressed="false"><svg class="nav-ico" aria-hidden="true"><use href="#ico-clipboard"></use></svg>Sejarah</button>
+      </nav>
+      <div id="rphDraftPane">
       <div class="card filters rph-filter">
+        <div class="lessonFields">
         <label>Tarikh<input id="rphDate" type="date"></label>
-        <label>Sesi Jadual Guru<select id="rphSchedule"><option value="">Auto ikut tarikh guru</option></select><small class="field-note">Tarikh → jadual guru login → kelas/subjek/masa diisi automatik.</small></label>
-        <label>Masa Mengajar<input id="rphTime" type="text" readonly placeholder="Auto daripada jadual guru"></label>
         <label>Kelas<select id="rphClass"></select></label>
+        <label>Subjek<select id="rphSubject"></select></label>
+        <label>Minggu RPT<input id="rphWeek" type="number" min="1" max="53" value="1"></label>
+        </div>
         <div id="rphClassHelper" class="rph-class-helper hidden">
           <div><b>Belum ada kelas dalam database.</b><small>Lesson Map boleh dikongsi mengikut Tahun, tetapi RPH perlu kelas sebenar untuk rekod PBD dan simpanan RPH.</small></div>
           <label>Tahun<select id="rphQuickYear"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
           <label>Nama Kelas<input id="rphQuickClassName" placeholder="cth. 2 Sapphire"></label>
           <button id="rphQuickAddClass" type="button" class="ghost">＋ Tambah Kelas</button>
         </div>
-        <label>Subjek<select id="rphSubject"></select></label>
-        <label>Minggu RPT<input id="rphWeek" type="number" min="1" max="53" value="1"><small id="rphWeekHint" class="field-note">Minggu ditentukan daripada julat tarikh RPT, bukan ISO/calendar week.</small></label>
-        <label>Lesson / Sesi<select id="rphLessonMap"><option value="">Auto ikut minggu</option></select></label>
+        <details id="sessionDetails" class="desk-row">
+          <summary>Jadual &amp; sesi <span id="sessionBrief">Automatik</span></summary>
+          <div class="lessonFields">
+        <label>Sesi Jadual Guru<select id="rphSchedule"><option value="">Auto ikut tarikh guru</option></select></label>
+        <label>Masa Mengajar<input id="rphTime" type="text" readonly placeholder="Auto daripada jadual guru"></label>
+        <label>Sesi RPT<select id="rphLessonMap"><option value="">Auto ikut minggu</option></select></label>
+          </div>
+          <small id="rphWeekHint" class="field-note">Pilih minggu mengikut RPT.</small>
+        </details>
         <fieldset id="rphRoute">
-          <legend>Laluan penjanaan</legend>
+          <legend>Kaedah penjanaan</legend>
           <div class="route-options">
             <label><input type="radio" name="rphRouteChoice" id="rphFreshAi" value="fusion" checked><span>AI Fusion</span></label>
             <label><input type="radio" name="rphRouteChoice" id="rphLibraryMode" value="library"><span>Library</span></label>
           </div>
           <small id="rphModeInfo" aria-live="polite">Jana draf baharu daripada sumber sesi tanpa templat Library.</small>
         </fieldset>
-        <details id="aiPlan">
+        <details id="aiPlan" class="desk-row">
           <summary>Model &amp; format <span id="planSummary">Xyrus · Balanced · Standard</span></summary>
           <fieldset id="planControls">
             <div class="prefGrid">
@@ -372,7 +370,7 @@
             </details>
           </fieldset>
         </details>
-        <details id="hubPrefs">
+        <details id="hubPrefs" class="desk-row">
           <summary>Gaya pengajaran <span id="prefSummary"></span></summary>
           <div class="prefGrid">
             <label>Gaya<select id="prefStyle"><option>Seimbang</option><option>Berpusatkan murid</option><option>Bimbingan guru</option></select></label>
@@ -386,18 +384,24 @@
           </div>
           <small id="prefNote">Pilihan disimpan untuk akaun ini pada peranti ini. Tiga aras aktiviti kekal dalam format RPH.</small>
         </details>
+        <details id="sourceReview" class="desk-row">
+          <summary>Semakan sumber <span id="reviewBrief" role="status">Pilih sesi</span></summary>
+          <div id="rphSourceBadges" class="source-badges"></div>
+          <div id="rphAccuracyGate" class="accuracy-gate"></div>
+        </details>
         <div id="hubCore" data-phase="idle">
           <div id="hubOrb" aria-hidden="true"></div>
           <div class="coreCopy"><small>AI FUSION</small><strong id="hubPhase" role="status">Pilih sesi untuk bermula</strong>
             <div class="stageLine" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
           <button id="hubMotion" type="button" title="Animasi 3D" aria-pressed="false">3D</button>
         </div>
-        <div class="rph-generate-actions align-end"><button id="generateRph" class="primary">✨ Jana dengan AI Fusion</button><button id="fusionQuickOpen" type="button" class="ghost" disabled>AI sedang menyediakan…</button></div>
+        <div class="rph-generate-actions align-end"><button id="generateRph" class="primary">✨ Jana dengan AI Fusion</button></div>
       </div>
-      <div id="rphSourceBadges" class="source-badges"></div>
-      <div id="rphAccuracyGate" class="accuracy-gate card"></div>
-      <div id="rphEmpty" class="empty card">Bina dan sahkan Lesson Map dahulu. Generator tidak akan mereka-reka kandungan apabila sumber belum disahkan.</div>
+      <div id="rphEmpty" class="empty card hidden" role="status"></div>
       <article id="rphPreview" class="card rph-preview hidden"></article>
+      </div>
+      <div id="rphCloudPane" hidden></div>
+      <section id="rphVersionHistory" class="card" hidden></section>
     </section>
 
     <section id="transit" class="view">
@@ -415,7 +419,7 @@
     </section>
 
     <section id="books" class="view">
-      <div class="section-head"><div><div class="eyebrow">SEMAKAN BUKU</div><h2>Buku Latihan / Aktiviti</h2><p>Rekod semakan boleh menjadi evidens PBD. Buku aktiviti yang diupload juga tersedia sebagai sumber RPH.</p></div></div>
+      <div class="section-head"><div><div class="eyebrow">SEMAKAN BUKU</div><h2>Buku Latihan / Aktiviti</h2><p>Rekod semakan boleh menjadi evidens PBD. Buku aktiviti yang dimuat naik juga tersedia sebagai sumber RPH.</p></div></div>
       <div class="card filters">
         <label>Kelas<select id="bookClass"></select></label><label>Subjek<select id="bookSubject"></select></label>
         <label>Jenis Buku<select id="bookType"><option>Buku Aktiviti</option><option>Buku Latihan</option><option>Lembaran Kerja</option></select></label>
@@ -466,9 +470,10 @@
 
   <dialog id="driveSuccessDialog"><form method="dialog" class="setup-card"><div class="panel-head"><div><div class="eyebrow">GOOGLE DRIVE</div><h3 id="driveSuccessTitle">Upload Berjaya</h3></div><button class="icon-btn" value="cancel">✕</button></div><p id="driveSuccessMsg">Fail berjaya dimuat naik ke Google Drive.</p><p><b id="driveSuccessFile">—</b></p><p id="driveSuccessRoute">—</p><div class="setup-actions"><button id="driveOpenLink" type="button" class="primary">Buka di Drive</button><button value="cancel" class="ghost">Tutup</button></div></form></dialog>
 
-  <script src="rph-connection.js?v=20261230c"></script>
-  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261230c"></script>
-  <script src="rph-plan.js?v=20261230c"></script>
-  <script src="hub-display.js?v=20261230c"></script>
+  <script src="rph-connection.js?v=20261230d"></script>
+  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261230d"></script>
+  <script src="rph-plan.js?v=20261230d"></script>
+  <script src="rph-workspace.js?v=20261230d"></script>
+  <script src="hub-display.js?v=20261230d"></script>
 </body>
 </html>
