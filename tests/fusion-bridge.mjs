@@ -22,6 +22,13 @@ for(const [status,error,provider] of [[502,'MODEL_EMPTY_RESPONSE'],[502,'MODEL_B
  assert.notEqual(res.status,401);
  assert.ok(!JSON.stringify(data).includes('private'));
 }
+for(const reason of ['JE_MODEL','JE_AUTH','JE_LIMIT','JE_REQUEST','private']){
+ reply=()=>Response.json({error:'MODEL_REQUEST_FAILED',status:400,reason,detail:'private'},{status:502});
+ const result=await (await call()).json();
+ assert.equal(result.providerStatus,400);
+ if(reason!=='private')assert.ok(result.detail.includes(reason));
+ assert.ok(!JSON.stringify(result).includes('private'));
+}
 reply=()=>new Response('private',{status:503});
 assert.equal((await (await call()).json()).error,'FUSION_RESPONSE');
 reply=()=>{throw new DOMException('private','TimeoutError')};

@@ -97,7 +97,18 @@ function failure(status, payload) {
   const code = failures.has(payload?.error) ? payload.error : 'FUSION_RESPONSE';
   const provider = code === 'MODEL_REQUEST_FAILED' && Number.isInteger(payload.status)
     && payload.status >= 400 && payload.status <= 599 ? payload.status : null;
-  const hint = new Map([
+  const je = provider===400 && typeof payload.reason==='string' && new Map([
+    ['JE_QUOTA','JeRouter melaporkan kuota atau baki tidak mencukupi. Semak akaun penyedia.'],
+    ['JE_AUTH','JeRouter menolak pengesahan. Semak kunci melalui Test di Fusion → Providers.'],
+    ['JE_CONTEXT','Input terlalu panjang untuk model JeRouter ini. Ringkaskan arahan atau pilih model lain.'],
+    ['JE_MODEL','Model atau saluran JeRouter tidak tersedia. Tekan Sync models di Fusion, kemudian muat semula model di RPH Hub.'],
+    ['JE_ENDPOINT','JeRouter melaporkan masalah laluan API. Pilih model yang menyokong Chat Completions.'],
+    ['JE_LIMIT','JeRouter menolak tetapan had token. Cuba model teks lain.'],
+    ['JE_STREAM','JeRouter melaporkan masalah penstriman. Semak sokongan model di Fusion.'],
+    ['JE_PARAMS','JeRouter menolak parameter atau format mesej. Cuba model Chat Completions lain.'],
+    ['JE_REQUEST','JeRouter menolak permintaan tanpa sebab yang dikenal pasti. Semak Test dan Sync models di Fusion → Providers.']
+  ]).get(payload.reason);
+  const hint = je ? payload.reason+' · '+je : new Map([
     [401,'Penyedia model menolak pengesahan pelayan.'],
     [403,'Penyedia tidak membenarkan akses kepada model.'],
     [404,'Semak alamat API dan model yang dipilih.'],
