@@ -55,6 +55,8 @@ async function loadRphActivityLibrary(force=false){
   }
   if(referenceLibrariesLoaded&&!force)return;
 
+  const libraryOwner=state.user;
+  const current=()=>libraryOwner===state.user&&state.access?.status==='allowed';
   const lib=await fetchAllRows(
     state.client
       .from('rph_activity_library')
@@ -63,6 +65,7 @@ async function loadRphActivityLibrary(force=false){
       .order('priority',{ascending:true})
   );
 
+  if(!current())return;
   if(lib.error){
     console.warn('RPH Activity Library:',lib.error);
     state.rphActivityLibrary=[];
@@ -77,6 +80,7 @@ async function loadRphActivityLibrary(force=false){
       .eq('active',true)
   );
 
+  if(!current())return;
   if(ped.error){
     console.warn('RPH Subject Pedagogy:',ped.error);
     state.rphSubjectPedagogy=[];
@@ -92,6 +96,7 @@ async function loadRphActivityLibrary(force=false){
       .order('priority',{ascending:true})
   );
 
+  if(!current())return;
   if(ind.error){
     console.warn('RPH Induction Library:',ind.error);
     state.rphInductionLibrary=[];
@@ -282,9 +287,11 @@ function clearProtectedState(){
   R2_AUTH_TICKET='';R2_AUTH_TICKET_EXP=0;
   clearSourceReadCache();
   referenceLibrariesLoaded=false;
+  state.rphActivityLibrary=[];state.rphSubjectPedagogy=[];state.rphInductionLibrary=[];
   state.classes=[];state.subjects=[];state.standards=[];state.students=[];state.transit=[];state.books=[];state.rpt=[];state.sources=[];state.sourceChunks=[];state.sourcePages=[];state.timetable=[];state.lessonMaps=[];state.rphRecords=[];state.rphRecordVersions=[];state.rphLegacyRecords=[];state.rphVersionReadError=null;state.currentGeneratedRph=null;state.activityHistory=[];state.studentPreview=[];state.detectedStandards=[];state.lessonCandidate=null;state.adminUsers=[];state.sessionLogs=[];
 }
 function lockApp(message='Login guru diperlukan.'){
+  if(retryPortal)resetGoogleButton();
   clearProtectedState();document.body.classList.add('auth-locked');$('#authGate').hidden=false;$('#authGateMessage').textContent=message;setPill();
 }
 function unlockApp(){document.body.classList.remove('auth-locked');$('#authGate').hidden=true;setPill()}
@@ -327,27 +334,25 @@ function applyRoleUi(){
 }
 async function handleSession(session,event='INITIAL_SESSION'){
   if(state.authBusy&&event!=='SIGNED_OUT')return;
+  if(session||event==='SIGNED_OUT')resetGoogleButton();
   if(!session){state.user=null;state.profile=null;state.access=null;lockApp('Sila login dengan Google DELIMa untuk mengakses RPH, data murid dan PBD.');setGateStatus(state.connected?'Supabase bersedia. Gunakan akaun Google DELIMa guru.':'Sambungan Supabase belum tersedia.');return}
   state.authBusy=true;
+  $('#gateGoogleLogin').disabled=true;
+  setGateStatus('Menyemak akses guru…');
   try{
     const {data,error}=await state.client.auth.getUser();if(error||!data?.user)throw error||new Error('Sesi login tidak sah.');
+    if(state.user&&state.user.id!==data.user.id)lockApp('Menyemak akaun baharu…');
     state.user=data.user;
     if(!isDelimaTeacherEmail(state.user.email)){await recordSession(session,'rejected');return await securityExit('Akses ditolak. Hanya ID DELIMa guru g-...@moe-dl.edu.my dibenarkan.','rejected')}
     await loadAccess();await loadProfile();applyRoleUi();await recordSession(session,state.access?.status==='allowed'?'active':(state.access?.status||'pending'));subscribeRealtime();
     if(state.access?.status==='pending'){lockApp('Akaun DELIMa anda sah tetapi masih menunggu kelulusan Admin. Anda akan mendapat akses selepas Admin meluluskan akaun ini.');setGateStatus('Menunggu kelulusan Admin.','bad');return}
     if(state.access?.status==='blocked')return await securityExit('Akaun DELIMa ini telah diblok oleh Admin.','blocked');
     if(state.access?.status!=='allowed')return lockApp('Akses akaun belum disahkan.');
-    unlockApp();setGateStatus('Login Google DELIMa berjaya.','ok');
-    try{await loadAll()}catch(error){
-      console.error('Portal data load failed',error);
-      lockApp('Akaun disahkan tetapi data portal gagal dimuatkan.');
-      setGateStatus('Muat semula untuk cuba lagi dengan sesi semasa.','bad');
-      $('#gateRetry').hidden=false;
-      return;
-    }
+    if(event==='TOKEN_REFRESHED'&&$('#authGate').hidden)return;
+    if(!await openTeacherPortal())return;
     if(event==='SIGNED_IN'||event==='INITIAL_SESSION')toast(`Login berjaya • ${roleLabel()} • ${delimaId(state.user.email)}`);
   }catch(e){console.error(e);state.user=null;state.profile=null;state.access=null;lockApp('Sesi tidak dapat disahkan. Sila login semula.');setGateStatus(e?.message||'Login gagal.','bad')}
-  finally{state.authBusy=false;setPill()}
+  finally{state.authBusy=false;$('#gateGoogleLogin').disabled=!state.connected;setPill()}
 }
 async function connect(){
   const cfg=localCfg();lockApp('Menyemak sesi guru…');
@@ -361,31 +366,89 @@ async function connect(){
   }catch(e){console.error(e);state.connected=false;resetGoogleButton();state.user=null;state.profile=null;lockApp('Supabase tidak dapat disambungkan. Data sistem kekal dikunci.');setGateStatus('Sambungan gagal: '+(e?.message||'Ralat tidak diketahui'),'bad');setPill()}
 }
 
+async function openTeacherPortal(){
+  const user=state.user;
+  const active=()=>user&&state.user===user&&state.access?.status==='allowed';
+  if(!active())return false;
+  resetGoogleButton();
+  const btn=$('#gateGoogleLogin');
+  btn.disabled=true;
+  btn.textContent='Memuatkan portal…';
+  $('#authGateTitle').textContent='Akaun DELIMa disahkan';
+  $('#authGateMessage').textContent='Menyediakan ruang kerja guru.';
+  setGateStatus('Memuatkan data portal…');
+  try{
+    await loadAll();
+    if(!active())return false;
+    resetGoogleButton();
+    unlockApp();
+    setGateStatus('Login Google DELIMa berjaya.','ok');
+    return true;
+  }catch(error){
+    if(!active())return false;
+    const stage=error?.portalStage||'paparan portal';
+    console.warn('Portal load failed',stage,error?.name);
+    lockApp('Sesi masih aktif. Cuba muatkan data semula.');
+    resetGoogleButton();
+    retryPortal=true;
+    $('#authGateTitle').textContent='Akaun DELIMa disahkan';
+    btn.textContent='Cuba semula muat data';
+    $('#gateRetry').hidden=false;
+    setGateStatus('Gagal memuatkan '+stage+' · 20261230j.','bad');
+    return false;
+  }
+}
 async function loadAll(){if(!requireAuth())return;
-  const c=state.client;
-  await loadRphActivityLibrary();
-  const qs=await Promise.all([
-    fetchAllRows(c.from('classes').select('*').order('year').order('name')),
-    fetchAllRows(c.from('subjects').select('*').order('name')),
-    fetchAllRows(c.from('curriculum_standards').select('*').order('year').order('code')),
-    fetchAllRows(c.from('students').select('*').eq('is_active',true).order('name')),
-    fetchAllRows(c.from('transit_records').select('*').order('assessment_date',{ascending:false})),
-    fetchAllRows(c.from('book_checks').select('*').order('check_date',{ascending:false})),
-    fetchAllRows(c.from('rpt_lessons').select('*').order('week_no')),
-    fetchAllRows(c.from('source_documents').select('*').order('created_at',{ascending:false})),
-    fetchAllRows(c.from('timetable_entries').select('*').order('day_of_week').order('start_time')),
-    fetchAllRows(c.from('lesson_maps').select('*').order('academic_year',{ascending:false}).order('week_no').order('session_no')),
-    fetchAllRows(c.from('rph_records').select('*').eq('teacher_id',state.user.id).order('lesson_date',{ascending:false}).order('id')),
-    c.from('rph_activity_history').select('subject_id,class_id,activity_text,lesson_date').order('lesson_date',{ascending:false}).limit(300)
-  ]);
+  const c=state.client,user=state.user;
+  const active=()=>user&&state.user===user&&state.access?.status==='allowed';
+  const check=()=>{if(!active())throw Error('Sesi berubah')};
+  const loaders=[
+    ()=>fetchAllRows(c.from('classes').select('*').order('year').order('name')),
+    ()=>fetchAllRows(c.from('subjects').select('*').order('name')),
+    ()=>fetchAllRows(c.from('curriculum_standards').select('*').order('year').order('code')),
+    ()=>fetchAllRows(c.from('students').select('*').eq('is_active',true).order('name')),
+    ()=>fetchAllRows(c.from('transit_records').select('*').order('assessment_date',{ascending:false})),
+    ()=>fetchAllRows(c.from('book_checks').select('*').order('check_date',{ascending:false})),
+    ()=>fetchAllRows(c.from('rpt_lessons').select('*').order('week_no')),
+    ()=>fetchAllRows(c.from('source_documents').select('*').order('created_at',{ascending:false})),
+    ()=>fetchAllRows(c.from('timetable_entries').select('*').order('day_of_week').order('start_time')),
+    ()=>fetchAllRows(c.from('lesson_maps').select('*').order('academic_year',{ascending:false}).order('week_no').order('session_no')),
+    ()=>fetchAllRows(c.from('rph_records').select('*').eq('teacher_id',state.user.id).order('lesson_date',{ascending:false}).order('id')),
+    ()=>c.from('rph_activity_history').select('subject_id,class_id,activity_text,lesson_date').order('lesson_date',{ascending:false}).limit(300)
+  ];
+  const labels=['kelas','subjek','standard','murid','Transit PBD','semakan buku','RPT','sumber','jadual','Lesson Map','rekod RPH','sejarah aktiviti'];
+  const qs=[];
+  // Limit simultaneous reads on mobile. Retry only transient reads, never writes.
+  for(let i=0;i<loaders.length;i+=4){
+    const batch=await Promise.all(loaders.slice(i,i+4).map(async (read,n)=>{
+      for(let attempt=0;attempt<2;attempt++){
+        check();
+        try{
+          const result=await withTimeout(read(),60000,labels[i+n]);
+          if(!result.error||result.status&&result.status<500&&result.status!==408)return result;
+          if(result.error.code&&!/fetch|network|timeout/i.test(result.error.message||''))return result;
+        }catch{check()}
+        if(!attempt)await new Promise(resolve=>setTimeout(resolve,600));
+      }
+      if(i+n===11)return {data:[]};
+      throw Object.assign(Error('Bacaan gagal'),{portalStage:labels[i+n]});
+    }));
+    qs.push(...batch);
+  }
+  check();
   const [classes,subjects,standards,students,transit,books,rpt,sources,timetable,lessonMaps,rphRecords,activityHistory]=qs;
   const errs=qs.filter(x=>x.error);if(errs.length)console.warn(errs.map(x=>x.error));
   state.classes=classes.data||[];state.subjects=subjects.data||[];state.standards=standards.data||[];state.students=students.data||[];state.transit=transit.data||[];state.books=books.data||[];state.rpt=rpt.data||[];state.sources=sources.data||[];clearSourceReadCache();state.timetable=timetable.data||[];state.lessonMaps=lessonMaps.data||[];state.rphRecords=rphRecords.data||[];state.activityHistory=activityHistory.data||[];
   state.rphLegacyRecords=[...state.rphRecords];
-  if(window.loadRphRecordVersionHistory)await window.loadRphRecordVersionHistory();
+  if(window.loadRphRecordVersionHistory){try{await window.loadRphRecordVersionHistory()}catch(error){check();state.rphVersionReadError=error}}
+  check();
   const legacyTimetable=state.timetable;
-  await loadMySchoolTimetable(legacyTimetable);
+  try{await loadMySchoolTimetable(legacyTimetable)}catch{check();state.timetable=legacyTimetable}
+  check();
   hydrate();
+  // Reference tables are optional and should not delay entry to the dashboard.
+  if(!referenceLibrariesLoaded)loadRphActivityLibrary().catch(()=>console.warn('Library belum tersedia'));
+
 }
 function subscribeRealtime(){
   if(!state.client||!state.user)return;state.client.removeAllChannels();
@@ -396,7 +459,7 @@ function subscribeRealtime(){
     .on('postgres_changes',{event:'*',schema:'public',table:'lesson_maps'},()=>state.access?.status==='allowed'&&safeRealtimeReload('Lesson Map',['lessonMaps'])).subscribe();
   const email=normEmail(state.user.email);
   state.client.channel('my-security')
-    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'authorized_users',filter:`email=eq.${email}`},async payload=>{state.access=payload.new;applyRoleUi();if(payload.new.status==='allowed'){toast('Akses anda telah diluluskan oleh Admin.');unlockApp();await loadAll()}else if(payload.new.status==='blocked'){await securityExit('Akaun anda telah diblok oleh Admin.','blocked')}else{lockApp('Akaun anda sedang menunggu kelulusan Admin.')}})
+    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'authorized_users',filter:`email=eq.${email}`},async payload=>{state.access=payload.new;applyRoleUi();if(payload.new.status==='allowed'){toast('Akses anda telah diluluskan oleh Admin.');await openTeacherPortal()}else if(payload.new.status==='blocked'){await securityExit('Akaun anda telah diblok oleh Admin.','blocked')}else{lockApp('Akaun anda sedang menunggu kelulusan Admin.')}})
     .on('postgres_changes',{event:'UPDATE',schema:'public',table:'profiles',filter:`user_id=eq.${state.user.id}`},async payload=>{state.profile={...state.profile,...payload.new};applyRoleUi();const kick=payload.new.force_logout_at;if(kick&&state.currentSessionStartedAt&&new Date(kick)>new Date(state.currentSessionStartedAt))await securityExit('Sesi anda telah ditamatkan (kick) oleh Admin.','kicked')}).subscribe();
   if(isAdmin())state.client.channel('admin-security').on('postgres_changes',{event:'*',schema:'public',table:'authorized_users'},()=>loadAdminData()).on('postgres_changes',{event:'*',schema:'public',table:'login_sessions'},()=>loadAdminData()).subscribe();
 }
@@ -446,7 +509,7 @@ function renderDashboard(){
   $('#statSubjects').textContent=state.subjects.length;$('#statSources').textContent=state.sources.length;$('#statStudents').textContent=state.students.length;
   const rows=latestTpRows();const med=median(rows.map(x=>Number(x.tp)));$('#statTp').textContent=med?`TP${med}`:'—';$('#tpBars').innerHTML=barsHtml(tpCounts(rows));
   const counts={};Object.keys(SOURCE_TYPES).forEach(k=>counts[k]=state.sources.filter(x=>x.source_type===k).length);
-  renderHomeInsights(rows,counts);
+  try{renderHomeInsights(rows,counts)}catch{console.warn('Ringkasan tambahan tidak tersedia')}
 }
 function renderHomeInsights(rows,counts,now=new Date()){
   const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuching',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
@@ -6237,8 +6300,10 @@ $('#saveConfig').addEventListener('click',()=>{if(!requireAuth()||!isAdmin())ret
 $('#resetConfig').addEventListener('click',()=>{if(!requireAuth()||!isAdmin())return;localStorage.removeItem('erph_supabase');dlg.close();location.reload()});
 $('#driveOpenLink')?.addEventListener('click',()=>{const link=$('#driveOpenLink');if(link?.dataset.href)window.open(link.dataset.href,'_blank','noopener')});
 
-let googleTimer,googleAttempt=0;
+let googleTimer,googleAttempt=0,retryPortal=false;
 function resetGoogleButton(){
+  retryPortal=false;
+  $('#authGateTitle').textContent='Login Guru Diperlukan';
   clearTimeout(googleTimer);
   googleAttempt++;
   const btn=$('#gateGoogleLogin');
@@ -6249,6 +6314,21 @@ function resetGoogleButton(){
   $('#gateDirect').removeAttribute('href');
 }
 async function signInGoogleDelima(){
+  if(state.authBusy)return;
+  if(retryPortal){
+    const btn=$('#gateGoogleLogin');
+    btn.disabled=true;
+    setGateStatus('Menyemak sesi sedia ada…');
+    try{
+      const {data,error}=await withTimeout(state.client.auth.getSession(),12000,'Sesi DELIMa');
+      if(error)throw error;
+      if(!retryPortal)return;
+      resetGoogleButton();
+      await handleSession(data?.session||null,'RETRY');
+    }catch{if(retryPortal)setGateStatus('Gagal menyemak sesi. Cuba lagi.','bad')}
+    finally{if(!state.authBusy)btn.disabled=!state.connected}
+    return;
+  }
   if(!state.client||!state.connected){setGateStatus('Muat semula untuk menyambung ke DELIMa.','bad');$('#gateRetry').hidden=false;return}
   resetGoogleButton();
   const attempt=googleAttempt;
@@ -6278,7 +6358,7 @@ async function signInGoogleDelima(){
 }
 $('#gateGoogleLogin').addEventListener('click',signInGoogleDelima);
 window.addEventListener('pageshow',event=>{
-  if(event.persisted&&$('#gateGoogleLogin').disabled&&state.connected){
+  if(event.persisted&&!state.authBusy&&!retryPortal&&$('#gateGoogleLogin').disabled&&state.connected){
     resetGoogleButton();setGateStatus('Pilih akaun Google DELIMa untuk meneruskan.');
   }
 });
@@ -6306,7 +6386,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261230i';
+const RPH_RUNTIME_RELEASE='20261230j';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
