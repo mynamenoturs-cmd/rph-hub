@@ -9,7 +9,37 @@
   const weekOf=a=>Number(a?.title?.match(/\bminggu\s*0*(\d+)\b/i)?.[1]);
   const admin=c=>!!c?.canPublish&&isAdmin()&&driveAccountMode()==='current';
   const buttons=['weeklySend','addRphMyWork','weeklyCreate','weeklyReport'];
-  let busy=false;
+  let busy=false,sequence=0;
+  const results=new WeakMap();
+  const manual='Simpan Word ke Drive, buka tugasan, lampirkan fail dan tekan Hantar di Classroom.';
+  async function inspect(){
+    const seq=++sequence,c=course(),a=task(),rev=classroomRevision,owner=state.user?.id;
+    if(!c||!a||c.canPublish||busy||driveAccountMode()!=='current')return;
+    const current=()=>seq===sequence&&rev===classroomRevision&&c===course()&&a===task()&&state.user?.id===owner&&state.access?.status==='allowed';
+    function show(message){
+      if(!current())return;
+      if(message)results.set(a,message);else results.delete(a);
+      render(c,a);
+    }
+    show('Menyemak tugasan dan status penghantaran dengan Google…');
+    try{
+      const token=await classroomReadToken();
+      if(!current())return;
+      const live=await googleJson(workURL(c,a),token,{signal:AbortSignal.timeout(15000)});
+      if(!current())return;
+      if(live.id!==a.id||live.title!==a.title||live.courseId!==c.id)return show('Tugasan berubah. Hubungkan semula Classroom.');
+      const sub=await withTimeout(listMySubmission(token,c.id,a.id),15000,'Semakan tugasan');
+      if(!current())return;
+      if(!sub?.id||sub.courseWorkId!==a.id)return show('Rekod penghantaran belum ditemui. Semak akaun dan buka tugasan.');
+      if(sub.state==='TURNED_IN')return show('Sudah dihantar. Buka tugasan untuk melihat rekod di Classroom.');
+      if(live.state!=='PUBLISHED'||live.workType!=='ASSIGNMENT')return show('Tugasan ini tidak aktif untuk penghantaran terus.');
+      if(live.associatedWithDeveloper!==true||sub.associatedWithDeveloper!==true)
+        return show('Google tidak mengesahkan pautan tugasan ini kepada projek RPH Hub. '+manual);
+      if(!['NEW','CREATED','RETURNED','RECLAIMED_BY_STUDENT'].includes(sub.state))return show('Semak status tugasan di Classroom sebelum meneruskan.');
+      Object.assign(a,{associatedWithDeveloper:true,state:live.state,workType:live.workType});
+      show('');
+    }catch{show('Kelayakan belum dapat disahkan. Semak semula atau buka tugasan di Classroom.')}
+  }
   const say=msg=>{node('weeklyResult').textContent=msg};
   function destination(){
     const c=course(),a=task();
@@ -17,6 +47,7 @@
     if(!c)return ['rphClassroomCourse','Pilih kelas di Classroom'];
     if(c.canPublish)return ['rphClassroomAssignment','Urus tugasan Classroom'];
     if(!a)return ['rphClassroomAssignment','Pilih tugasan Classroom'];
+    if(results.has(a))return ['weeklyCheck','Classroom · Semak status'];
     if(!eligible(a))return ['openClassroomAssignment','Classroom · Hantar manual'];
     if(driveAccountMode()!=='current')return ['rphDriveAccountMode','Classroom · Pilih akaun DELIMa'];
     return ['weeklySend','Classroom · Semak & hantar'];
@@ -36,7 +67,9 @@
     shortcut();
     if(!node('weeklyTools'))return;
     const manage=admin(c),participant=c&&!c.canPublish;
-    const ready=participant&&eligible(a)&&driveAccountMode()==='current'&&!!state.currentGeneratedRph;
+    node('weeklyCheck').hidden=!(participant&&a&&driveAccountMode()==='current');
+    node('weeklyCheck').disabled=busy;
+    const ready=participant&&!results.has(a)&&eligible(a)&&driveAccountMode()==='current'&&!!state.currentGeneratedRph;
     node('weeklyTools').hidden=!manage&&!participant;
     node('weeklyAdmin').hidden=!manage;
     node('weeklyCounts').textContent='';
@@ -46,7 +79,8 @@
     for(const id of ['weeklySend','addRphMyWork'])node(id).hidden=!ready;
     node('weeklyHint').textContent=manage?'Pilih tugasan untuk menyemak status atau terbitkan tugasan baharu.':
       !a?'Pilih tugasan pentadbir. ★ menandakan minggu RPT yang sepadan.':
-      !eligible(a)?'Penghantaran manual · Simpan Word ke Drive, buka tugasan, lampirkan fail dan tekan Hantar di Classroom.':
+      results.has(a)?results.get(a):
+      !eligible(a)?'Penghantaran manual · '+manual:
       driveAccountMode()!=='current'?'Sambungkan akaun DELIMa semasa untuk penghantaran terus.':
       !ready?'Tugasan dipautkan. Jana dan semak RPH dahulu.':
       'Tugasan dipautkan · Lampir setiap RPH. Tekan Simpan & Hantar pada RPH terakhir sahaja untuk menghantar semua lampiran.';
@@ -73,7 +107,7 @@
   async function submit(final){
     const {c,a,token,check}=begin();
     const ctx=state.currentGeneratedRph;
-    guard(ctx&&eligible(a)&&!ctx.editMode,'Selesaikan suntingan dan pilih tugasan yang dipautkan dahulu.');
+    guard(ctx&&!results.has(a)&&eligible(a)&&!ctx.editMode,'Selesaikan suntingan dan pilih tugasan yang dipautkan dahulu.');
     guard(ctx.validation?.checks?.length&&ctx.validation.checks.every(x=>x.ok),'Semakan ketepatan RPH perlu lulus dahulu.');
     guard(!ctx._saveFlowBusy&&!ctx._classBusy&&!ctx._drivePending&&!ctx._versionSaveBusy,'Simpanan lain sedang berjalan.');
     guard(!weekOf(a)||weekOf(a)===Number(ctx.week),'Minggu tugasan berbeza daripada minggu RPH.');
@@ -135,6 +169,7 @@
       const done=await listMySubmission(token,c.id,a.id);
       safe();
       guard(done?.id===attached.id&&done.state==='TURNED_IN','Status belum disahkan. Semak di Classroom.');
+      results.set(a,'Sudah dihantar. Buka tugasan untuk melihat rekod di Classroom.');render(c,a);
       say('Dihantar · '+a.title);toast('Penghantaran disahkan oleh Google Classroom.');
     }finally{ctx._classBusy=false}
   }
@@ -205,11 +240,12 @@
     }
   }
   function bind(){
+    node('weeklyCheck').onclick=inspect;
     node('weeklySend').onclick=()=>run(()=>submit(true));
     node('addRphMyWork').onclick=()=>run(()=>submit(false));
     node('weeklyCreate').onclick=()=>run(()=>manage(true));
     node('weeklyReport').onclick=()=>run(()=>manage(false));
     node('weeklyNumber').value=node('rphWeek')?.value||'';
   }
-  window.rphWeekly={bind,render,shortcut,focusTarget};
+  window.rphWeekly={bind,render,shortcut,focusTarget,inspect};
 })();

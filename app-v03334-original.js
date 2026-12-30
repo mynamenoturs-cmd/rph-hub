@@ -394,7 +394,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20261231e.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20261231f.','bad');
     return false;
   }
 }
@@ -3018,7 +3018,7 @@ function ensureRphClassroomBrowser(){
       <input id="hubDriveAuto" type="checkbox">
       <span>Simpan Word ke Google Drive selepas saya tekan Simpan RPH</span>
     </label>
-    <small>Hubungkan akaun DELIMa dahulu. Draf Classroom turut menyimpan fail Word ke Drive. Pilih tugasan untuk menyemak cara penghantaran.</small>
+    <small>Simpanan Drive sahaja tidak menghantar tugasan. Pilih tugasan untuk menyemak kelayakan.</small>
     <label class="classroom-auto">
       <input id="rphClassroomAuto" type="checkbox">
       <span>Cipta draf bahan Classroom selepas Simpan RPH</span>
@@ -3053,6 +3053,7 @@ function ensureRphClassroomBrowser(){
 
     <section id="weeklyTools" hidden>
       <p id="weeklyHint" role="status"></p>
+      <button id="weeklyCheck" class="ghost" type="button" hidden>Semak semula kelayakan</button>
       <button type="button" class="primary" id="weeklySend" hidden>Simpan &amp; Hantar</button>
       <div id="weeklyAdmin" hidden>
         <h3>Tugasan mingguan eRPH</h3>
@@ -3093,7 +3094,7 @@ function ensureRphClassroomBrowser(){
 
   $('#rphClassroomAssignment')?.addEventListener(
     'change',
-    updateClassroomAssignmentActions
+    ()=>{updateClassroomAssignmentActions();window.rphWeekly?.inspect()}
   );
 
   window.rphWeekly?.bind();
@@ -3234,6 +3235,7 @@ function updateClassroomAssignmentActions(){
    */
   if(auto){
     auto.disabled=!isTeacher;
+    auto.closest('label').hidden=!isTeacher;
 
     if(!isTeacher){
       auto.checked=false;
@@ -6352,7 +6354,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261231e';
+const RPH_RUNTIME_RELEASE='20261231f';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
