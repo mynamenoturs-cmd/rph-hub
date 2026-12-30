@@ -108,12 +108,16 @@ function failure(status, payload) {
     ['JE_PARAMS','JeRouter menolak parameter atau format mesej. Cuba model Chat Completions lain.'],
     ['JE_REQUEST','JeRouter menolak permintaan tanpa sebab yang dikenal pasti. Semak Test dan Sync models di Fusion → Providers.']
   ]).get(payload.reason);
-  const hint = je ? payload.reason+' · '+je : new Map([
+  const timedOut=code==='MODEL_TIMEOUT'&&status===504&&new Map([
+    ['JE_HEADER_TIMEOUT','JeRouter belum memberi respons dalam had masa. Cuba model lebih pantas atau guna Xyrus.'],
+    ['JE_BODY_TIMEOUT','Respons JeRouter bermula tetapi tidak lengkap. Cuba format Compact atau model lebih pantas.']
+  ]).get(payload.reason);
+  const hint = timedOut || (je ? payload.reason+' · '+je : new Map([
     [401,'Penyedia model menolak pengesahan pelayan.'],
     [403,'Penyedia tidak membenarkan akses kepada model.'],
     [404,'Semak alamat API dan model yang dipilih.'],
     [429,'Had permintaan atau kuota penyedia dicapai. Cuba kemudian.']
-  ]).get(provider) || failures.get(code);
+  ]).get(provider) || failures.get(code));
   const http = [400,413,422,429,503,504].includes(status) ? status : 502;
   const ms=Number.isInteger(payload?.ms)&&payload.ms>=0&&payload.ms<=300000?payload.ms:null;
   return json({ok:false,error:code,detail:ms===null?hint:hint+" ("+(ms<100?ms+" ms":(ms/1000).toFixed(1)+" s")+")",fusionStatus:status,providerStatus:provider},http);

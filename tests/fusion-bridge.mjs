@@ -62,3 +62,11 @@ for(const error of ['MODEL_REDIRECT','MODEL_CONFIGURATION','MODEL_CONNECTION_FAI
   assert.doesNotMatch(result.detail,/private/);
 }
 console.log('PASS transport diagnostics and millisecond precision');
+
+for(const [reason,pattern] of [['JE_HEADER_TIMEOUT',/belum memberi/],['JE_BODY_TIMEOUT',/tidak lengkap/],['private',/Penyedia/]]){
+ reply=()=>Response.json({error:'MODEL_TIMEOUT',reason,ms:90020},{status:504});
+ const result=await (await call()).json();
+ assert.match(result.detail,pattern);
+ assert.ok(!result.detail.includes('private'));
+ assert.equal(result.fusionStatus,504);
+}
