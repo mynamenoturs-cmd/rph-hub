@@ -20,3 +20,11 @@ document.readyState='interactive';document.DOMContentLoaded();
 assert.equal(root.width,'100%');timers[540]();assert.equal(root.hidden,true);
 const slow=launch();slow.timers[15000]();slow.boot.finish();assert.equal(slow.root.hidden,true);
 const failed=launch();failed.boot.dismiss();failed.boot.step(80,'data');assert.equal(failed.root.hidden,true);
+assert.ok(manifest.icons.some(i=>i.purpose==='maskable'));
+const worker=fs.readFileSync('sw.js','utf8');
+for(const icon of manifest.icons){
+  const png=fs.readFileSync(icon.src);
+  assert.equal(png.toString('ascii',1,4),'PNG');
+  assert.equal(icon.sizes,png.readUInt32BE(16)+'x'+png.readUInt32BE(20));
+  assert.ok(worker.includes('./'+icon.src));
+}
