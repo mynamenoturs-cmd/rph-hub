@@ -116,3 +116,41 @@ const ev={text:'Baca petikan'},candidate={weekExact:true,spCrosscheck:true,sk:'1
  for(const word of ['Membaca','Unit','1.2.3','SK','dan'])
    assert.ok(!rules.sessionTitleMatch({...row,title:word,context:word},{...page,content:word}).title);
 }
+
+// Exercise the workbook parser, printed page routing and PDF.js flat text together.
+{
+ const lib={sourceActivityLines:()=>[],cleanSourceActivityPhrase:s=>s,isManualReviewActivityPlaceholder:()=>false};
+ const line=name=>js.split('\n').find(x=>x.startsWith('function '+name+'('))+'\n';
+ vm.runInNewContext(['normalizeText','normKey','validSpCode','extractSkSp','cleanLessonTitle','suspiciousTitle'].map(line).join('')+
+   part('const KNOWN_BOOK_PROFILES','function bookFamilyForDoc')+
+   part('function declaredBookRefs','function murniSpFocusFromBlock')+
+   part('function mappedRptField','function englishMurniWeekTitle')+
+   part('function isGenericRptSessionTitle','function subjectRPTSessionLimit')+
+   part('function sessionTitleMatch','async function buildLessonCandidate'),lib);
+ const doc={source_type:'textbook',file_name:'BM-Tahun-3-SK-Jilid-1.pdf'};
+ for(const [i,title,sp] of [[1,'Suria Pagi','1.1.1'],[2,'Bantu-membantu di Dapur','2.1.1']]){
+   const row='Mapping_ID: BM3-2026B-W02-S'+i+' | Generate_Flag: YES | Learning_Standard: '+sp+
+    ' | LS_Description: Fokus | Title: '+title+' | Textbook_Jilid: Jilid 1 | BT_Printed_Range: '+(i+1)+' | BT_PDF_Range: '+(i+7);
+   const session=lib.extractMurniWeekSessions(row,2)[0];
+   assert.equal(session.title,title);
+   assert.equal(session.bt.volume,1);
+   assert.equal(lib.extractWorkbookMappedSessions(row.replace('YES','NO'),2).length,0);
+   const content=process.env.BM_TEST_PAGES?fs.readFileSync(process.env.BM_TEST_PAGES+(i+1),'utf8').replace(/\s+/g,' '):
+     'Nota Guru. '+title+' • Bimbing murid. '+sp+' (i) Aktiviti';
+   const pages=[{page_no:i+5,doc:{...doc,file_name:'BM-Tahun-3-SK-Jilid-2.pdf'}},
+      {page_no:i+1,doc},{page_no:i+7,doc,content}];
+   const bt=lib.routeExactDeclaredBookPage(pages,session.bt);
+   assert.equal(bt.page_no,i+7);
+   assert.equal(lib.sessionTitleMatch(session,bt).title,title);
+   assert.ok(lib.sessionTitleMatch(session,{...bt,content:'Teks lain '+sp}).unconfirmed);
+   assert.ok(lib.sessionTitleMatch(session,{...bt,content:'Nota '+title+' 9.9.9'}).conflict);
+   assert.equal(lib.routeExactDeclaredBookPage(pages,{...session.bt,pdfStart:20}),null);
+   const unspecified={...session.bt,volume:null,pdfStart:null};
+   const noVolume={...session,bt:unspecified};
+   assert.equal(lib.routeExactDeclaredBookPage(pages,unspecified,noVolume).page_no,i+7);
+   assert.equal(lib.routeExactDeclaredBookPage([{...pages[0],content},...pages.slice(1)],unspecified,noVolume),null);
+   const bare={...session,title:'',context:'SP '+sp+'\nBT1 m/s '+(i+1)};
+   assert.equal(lib.sessionTitleMatch(bare,bt).title,title);
+   assert.ok(!lib.sessionTitleMatch({...bare,spCodes:['5.1.1']},bt).title);
+ }
+}
