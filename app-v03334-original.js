@@ -157,18 +157,31 @@ function localCfg(){
     return saved?.url&&saved?.key?saved:DEFAULT_SUPABASE_CONFIG;
   }catch{return DEFAULT_SUPABASE_CONFIG}
 }
+async function sourceStorageError(response){
+  const data=await response.json().catch(()=>null);
+  if(data?.code==='R2_NOT_BOUND')return 'Storan R2 belum disambungkan. Admin perlu memautkan RPH_SOURCE_FILES pada projek Cloudflare Pages dan menerbitkan semula portal.';
+  if(response.status===401||response.status===403)return 'Akses storan ditolak. Semak sesi DELIMa dan kebenaran akaun.';
+  if(response.status===413)return 'Fail terlalu besar untuk permintaan ini.';
+  if(response.status>=500)return 'Storan sumber tidak tersedia buat sementara waktu (HTTP '+response.status+'). Cuba sebentar lagi.';
+  return 'Permintaan storan gagal (HTTP '+response.status+').';
+}
+function sourceCategory(type,name){
+  if(!['rpt','dskp'].includes(type))return type;
+  const tokens=String(name).toLowerCase().split(/[^a-z0-9]+/);
+  const other=type==='rpt'?'dskp':'rpt';
+  if(tokens.includes(type)||!tokens.includes(other))return type;
+  return confirm(name+' dipilih di ruang '+type.toUpperCase()+'. Muat naik sebagai '+other.toUpperCase()+'? Tekan Batal untuk memilih semula.')?other:null;
+}
 async function r2AuthHeaders(){
   if(!state.client)throw new Error('Sambungan Supabase diperlukan.');
   if(R2_AUTH_TICKET&&Date.now()+R2_TICKET_REFRESH_SKEW_MS<R2_AUTH_TICKET_EXP)return {'x-r2-upload-ticket':R2_AUTH_TICKET};
   const {data:{session}}=await state.client.auth.getSession();const token=session?.access_token;
   if(!token)throw new Error('Sesi login tamat. Login semula.');
-  try{
-    const response=await fetch('/api/source-files?action=ticket',{method:'POST',headers:{authorization:`Bearer ${token}`}});
-    if(response.ok){
-      const data=await response.json();const ticket=String(data?.ticket||''),expiresAt=Number(data?.expires_at||0);
-      if(ticket&&Number.isFinite(expiresAt)&&expiresAt>Date.now()){R2_AUTH_TICKET=ticket;R2_AUTH_TICKET_EXP=expiresAt;return {'x-r2-upload-ticket':ticket}}
-    }
-  }catch(error){console.warn('R2 auth ticket:',error)}
+  const response=await fetch('/api/source-files?action=ticket',{method:'POST',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw new Error(await sourceStorageError(response));
+  const data=await response.json();const ticket=String(data?.ticket||''),expiresAt=Number(data?.expires_at||0);
+  if(state.user?.id!==session.user.id)throw new Error('Akaun berubah. Pilih fail semula.');
+  if(ticket&&Number.isFinite(expiresAt)&&expiresAt>Date.now()){R2_AUTH_TICKET=ticket;R2_AUTH_TICKET_EXP=expiresAt;return {'x-r2-upload-ticket':ticket}}
   return {authorization:`Bearer ${token}`};
 }
 function median(a){if(!a.length)return null;const x=[...a].sort((a,b)=>a-b),m=Math.floor(x.length/2);return x.length%2?x[m]:(x[m-1]+x[m])/2}
@@ -285,6 +298,7 @@ function clearProtectedState(){
   $('#rphPreview')?.classList.add('hidden');
   window.hubDisplay?.phase('idle');
   R2_AUTH_TICKET='';R2_AUTH_TICKET_EXP=0;
+  document.querySelectorAll('.uploadResult').forEach(el=>el.remove());
   clearSourceReadCache();
   referenceLibrariesLoaded=false;
   state.rphActivityLibrary=[];state.rphSubjectPedagogy=[];state.rphInductionLibrary=[];
@@ -396,7 +410,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20261231p.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20261231q.','bad');
     return false;
   }
 }
@@ -638,15 +652,15 @@ function hideUploadProgress(){
 async function uploadBinary(file,path,onProgress){
   if(!state.client||!state.user)return {path:null,status:'demo'};
   const headers=await r2AuthHeaders(),apiPath='/api/source-files/'+path.split('/').map(encodeURIComponent).join('/');
-  const readError=async r=>{let msg='';try{const body=await r.json();msg=body?.error||''}catch{try{msg=await r.text()}catch{}}return msg||`HTTP ${r.status}`};
+  const readError=sourceStorageError;
   if(file.size<=8*1024*1024){
     const form=new FormData();form.append('path',path);form.append('file',file,file.name);
     const r=await fetch('/api/source-files',{method:'POST',headers,body:form});
-    if(!r.ok)throw new Error(`Cloudflare R2 gagal: ${await readError(r)}. Semak binding RPH_SOURCE_FILES.`);
+    if(!r.ok)throw new Error(`Cloudflare R2 gagal: ${await readError(r)}`);
     onProgress(100);return await r.json();
   }
   const create=await fetch(`${apiPath}?action=mpu-create`,{method:'POST',headers:{...headers,'x-file-content-type':file.type||'application/octet-stream'}});
-  if(!create.ok)throw new Error(`Cloudflare R2 gagal: ${await readError(create)}. Semak binding RPH_SOURCE_FILES.`);
+  if(!create.ok)throw new Error(`Cloudflare R2 gagal: ${await readError(create)}`);
   const {uploadId}=await create.json();if(!uploadId)throw new Error('Cloudflare R2 tidak memulangkan uploadId.');
   const partSize=8*1024*1024,total=Math.ceil(file.size/partSize),parts=[];
   try{
@@ -1123,31 +1137,57 @@ function applyTeacherScheduleSession(session,{silent=false}={}){
 }
 function applyTimetableSuggestion(){return renderTeacherScheduleForDate({autoPick:true,silent:true})}
 
-async function handleSourceFiles(type,files){if(!requireAuth())return;
+async function handleSourceFiles(selectedType,files){if(!requireAuth())return;
   const subjectId=$('#sourceSubject').value,year=Number($('#sourceYear').value),academicYear=Number($('#sourceAcademicYear').value||new Date().getFullYear()),classId=$('#sourceClass').value||null;if(!subjectId)return toast('Pilih subjek dahulu.');if(!files.length)return;
-  const card=$(`.upload-card[data-type="${type}"]`);card?.classList.add('busy');
+  const owner=state.user.id;
+  const card=$(`.upload-card[data-type="${selectedType}"]`);
+  if(card?.classList.contains('busy'))return;
+  const result=card?.querySelector('.uploadResult')||document.createElement('div');
+  result.className='uploadResult field-note';result.setAttribute('role','status');
+  result.replaceChildren();card?.append(result);
+  const report=text=>{const line=document.createElement('p');line.textContent=text;result.append(line)};
+  const checkOwner=()=>{if(!state.connected||state.user?.id!==owner||state.access?.status!=='allowed')throw Error('Sesi berubah. Pilih fail semula.')};
+  card?.classList.add('busy');
+  let changed=false;
+  try{
   for(const file of files){
+    const type=sourceCategory(selectedType,file.name);
+    if(!type){report('Dibatalkan. Pilih fail semula di ruang yang betul.');continue}
+
     let extraction={text:'',pageCount:null,method:'none',pages:[]},storagePath=null,storageStatus='pending',storageBucket='r2',savedDocId=null;
     try{
+      checkOwner();
+      showUploadProgress('Menyemak storan '+type.toUpperCase(),file.name,2);
+      await r2AuthHeaders();
+      checkOwner();
       showUploadProgress(`Memproses ${SOURCE_TYPES[type]}`,file.name,5);
       extraction=await extractTextFromFile(file,msg=>showUploadProgress(`Memproses ${SOURCE_TYPES[type]}`,msg,20));
+      checkOwner();
       const wasTruncated=extraction.text.length>MAX_INDEX_CHARS;const chunks=chunkText(extraction.text);
       if(state.connected&&state.user){
         const stamp=Date.now(),path=`${state.user.id}/${subjectId}/${type}/${stamp}_${safeName(file.name)}`;
         const up=await uploadBinary(file,path,p=>showUploadProgress(`Upload ${file.name}`,p+'% ke Cloudflare R2',20+Math.round(p*.35)));storagePath=up.path;storageStatus=up.status;storageBucket='r2';
+        checkOwner();
         const indexPath=`${state.user.id}/${subjectId}/indexes/${stamp}_${safeName(file.name)}.json`;
         const indexFile=new File([JSON.stringify({version:1,chunks,pages:(extraction.pages||[]).filter(p=>p.content)})],`${safeName(file.name)}.json`,{type:'application/json'});
         await uploadBinary(indexFile,indexPath,p=>showUploadProgress(`Indeks ${file.name}`,p+'% ke Cloudflare R2',55+Math.round(p*.17)));
         showUploadProgress(`Indeks ${file.name}`,`${chunks.length} bahagian teks`,72);
+        checkOwner();
         const {data:doc,error}=await state.client.from('source_documents').insert({teacher_id:state.user.id,subject_id:subjectId,class_id:classId,year,academic_year:academicYear,source_type:type,title:file.name.replace(/\.[^.]+$/,''),file_name:file.name,mime_type:file.type||'',file_size:file.size,storage_bucket:storageBucket,storage_path:storagePath,extraction_status:chunks.length?(wasTruncated?'indexed_partial':'indexed'):(extraction.method==='image-no-ocr'?'stored_no_ocr':'stored_only'),extracted_chars:Math.min(extraction.text.length,MAX_INDEX_CHARS),page_count:extraction.pageCount,notes:null,metadata:{method:extraction.method,page_indexed:(extraction.pages||[]).length,r2_index_path:indexPath,r2_index_version:1}}).select().single();if(error)throw error;
-        savedDocId=doc.id;
+        savedDocId=doc.id;changed=true;
         await logAudit('UPLOAD_SOURCE',{document_id:doc.id,source_type:type,file_name:file.name,storage_status:storageStatus,chunks:chunks.length});
       }
       if(type==='timetable')await attemptTimetableImport(file,savedDocId,subjectId,classId);
       showUploadProgress(`Siap: ${file.name}`,`${chunks.length} bahagian teks disimpan di Cloudflare R2`,100);toast(`${file.name} selesai diproses.`)
-    }catch(e){console.error(e);toast(`Gagal proses ${file.name}: ${e.message}`,6000)}
+      report(type.toUpperCase()+' · '+file.name+' disimpan.');
+    }catch(e){
+      if(state.user?.id!==owner)break;
+      const message=(savedDocId?'Fail disimpan tetapi proses susulan gagal. ':'Gagal memuat naik '+type.toUpperCase()+'. ')+(e.name==='TimeoutError'?'Semakan storan tamat masa. Cuba lagi.':e.message);
+      report(file.name+' — '+message);toast(message,6500);
+    }
   }
-  card?.classList.remove('busy');hideUploadProgress();if(state.connected&&state.user)await loadAll();else{renderSources();renderDashboard();renderSourceReadiness();renderRphBadges()}
+  }finally{card?.classList.remove('busy');hideUploadProgress()}
+  if(changed&&state.connected&&state.user?.id===owner)await loadAll();
 }
 
 function textDensity(doc){const pages=Math.max(1,Number(doc?.page_count||1));return Math.round(Number(doc?.extracted_chars||0)/pages)}
@@ -5927,7 +5967,7 @@ async function generateRph(){
     clearSourceReadCache();
     const raw=error?.name==='TimeoutError'?'AI Fusion melebihi 105 saat. Cuba lagi.':String(error?.message||'Ralat tidak diketahui.');
     const sourceIssue=/RPH_SOURCE_FILES|Cloudflare R2|Google API|HTTP 5\d\d|failed to fetch|network|melebihi/i.test(raw);
-    const hint=sourceIssue&&!job.signal.aborted&&!error?.fusion?' Fail sumber tidak dapat dibaca. Semak sambungan internet dan binding Cloudflare R2 (RPH_SOURCE_FILES), kemudian cuba lagi.':'';
+    const hint=sourceIssue&&!job.signal.aborted&&!error?.fusion?' Fail sumber tidak dapat dibaca. Semak sambungan dan status storan.':'';
     const empty=$('#rphEmpty'),preview=$('#rphPreview');
     if(empty){empty.innerHTML=`<b>RPH tidak dapat dipaparkan.</b><br>${escapeHtml(raw)}${escapeHtml(hint)}<br><button id="retryGenerateRph" class="ghost" type="button">Cuba Jana Semula</button>`;empty.classList.remove('hidden')}
     if(preview)preview.classList.add('hidden');
@@ -6505,7 +6545,7 @@ $('#schoolTimetableImportBtn')?.addEventListener('click',async()=>{
   }
 });
 
-$$('.source-file').forEach(inp=>inp.addEventListener('change',async e=>{const files=[...e.target.files];await handleSourceFiles(e.target.dataset.type,files);e.target.value=''}));
+$$('.source-file').forEach(inp=>inp.addEventListener('change',async e=>{const files=[...e.target.files];try{await handleSourceFiles(e.target.dataset.type,files)}finally{e.target.value=''}}));
 
 const dlg=$('#setupDialog');
 $('#openSetup').addEventListener('click',()=>{if(!requireAuth())return;if(!isAdmin())return toast('Tetapan database hanya untuk Admin.');const c=localCfg()||DEFAULT_SUPABASE_CONFIG;$('#setupUrl').value=c.url||'';$('#setupKey').value=c.key||'';dlg.showModal()});
@@ -6599,7 +6639,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261231p';
+const RPH_RUNTIME_RELEASE='20261231q';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

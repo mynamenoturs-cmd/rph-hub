@@ -2,7 +2,7 @@ const encoder = new TextEncoder();
 const R2_TICKET_TTL_MS = 5 * 60 * 1000;
 
 function ticketSecret(env) {
-  return String(env.R2_UPLOAD_TICKET_SECRET || env.SUPABASE_ANON_KEY || '');
+  return String(env.R2_UPLOAD_TICKET_SECRET || '');
 }
 
 function randomHex(bytes = 16) {
@@ -96,14 +96,14 @@ function keyFor(ctx, user, supplied = '') {
 }
 
 export async function onRequestPost(ctx) {
-  if (!ctx.env.RPH_SOURCE_FILES) return new Response('R2 belum dikonfigurasi', { status: 503 });
+  if (!ctx.env.RPH_SOURCE_FILES) return json({code:'R2_NOT_BOUND',error:'Storan sumber belum disambungkan. Admin perlu memautkan RPH_SOURCE_FILES dalam Cloudflare Pages.'}, {status:503,headers:{'cache-control':'no-store'}});
   const action = new URL(ctx.request.url).searchParams.get('action');
 
   if (action === 'ticket') {
     const user = await allowedUserByBearer(ctx.request, ctx.env);
     if (!user) return new Response('Unauthorized', { status: 401 });
     const ticket = await issueTicket(user, ctx.env);
-    if (!ticket) return errorResponse('Konfigurasi ticket R2 tidak lengkap.', 503);
+    if (!ticket) return json({useBearer:true}, {headers:{'cache-control':'no-store'}});
     return json(ticket, { headers: { 'cache-control': 'no-store' } });
   }
 
@@ -153,7 +153,7 @@ export async function onRequestPost(ctx) {
 }
 
 export async function onRequestPut(ctx) {
-  if (!ctx.env.RPH_SOURCE_FILES) return new Response('R2 belum dikonfigurasi', { status: 503 });
+  if (!ctx.env.RPH_SOURCE_FILES) return json({code:'R2_NOT_BOUND',error:'Storan sumber belum disambungkan. Admin perlu memautkan RPH_SOURCE_FILES dalam Cloudflare Pages.'}, {status:503,headers:{'cache-control':'no-store'}});
   const user = await allowedUser(ctx.request, ctx.env);
   if (!user) return new Response('Unauthorized', { status: 401 });
   const url = new URL(ctx.request.url), action = url.searchParams.get('action');
@@ -173,7 +173,7 @@ export async function onRequestPut(ctx) {
 }
 
 export async function onRequestGet(ctx) {
-  if (!ctx.env.RPH_SOURCE_FILES) return new Response('R2 belum dikonfigurasi', { status: 503 });
+  if (!ctx.env.RPH_SOURCE_FILES) return json({code:'R2_NOT_BOUND',error:'Storan sumber belum disambungkan. Admin perlu memautkan RPH_SOURCE_FILES dalam Cloudflare Pages.'}, {status:503,headers:{'cache-control':'no-store'}});
   const user = await allowedUser(ctx.request, ctx.env), key = user && keyFor(ctx, user);
   if (!user) return new Response('Unauthorized', { status: 401 });
   if (!key) return new Response('Path tidak sah', { status: 400 });
@@ -184,7 +184,7 @@ export async function onRequestGet(ctx) {
 }
 
 export async function onRequestDelete(ctx) {
-  if (!ctx.env.RPH_SOURCE_FILES) return new Response('R2 belum dikonfigurasi', { status: 503 });
+  if (!ctx.env.RPH_SOURCE_FILES) return json({code:'R2_NOT_BOUND',error:'Storan sumber belum disambungkan. Admin perlu memautkan RPH_SOURCE_FILES dalam Cloudflare Pages.'}, {status:503,headers:{'cache-control':'no-store'}});
   const user = await allowedUser(ctx.request, ctx.env), key = user && keyFor(ctx, user);
   if (!user) return new Response('Unauthorized', { status: 401 });
   if (!key) return new Response('Path tidak sah', { status: 400 });
