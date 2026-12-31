@@ -410,7 +410,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101b.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101c.','bad');
     return false;
   }
 }
@@ -723,7 +723,14 @@ function sourceAcademicSpanIncludes(doc,academicYear){
   const m=/(?:^|[^\d])(20\d{2})\s*[-–—\/ ]\s*(20\d{2})(?!\d)/.exec(text);if(!m)return false;
   const a=Number(m[1]),b=Number(m[2]);return target>=Math.min(a,b)&&target<=Math.max(a,b);
 }
-function sourceDocMatchScore(doc,subjectId,year,academicYear=null){if(Number(doc.year)!==Number(year))return -999;let score=0;if(doc.subject_id===subjectId)score+=100;const hay=normKey(`${doc.file_name||''} ${doc.title||''}`);for(const t of subjectSourceTerms(subjectId)){if(t&&hay.includes(t))score+=30}const strictSession=['rpt','timetable'].includes(doc.source_type);if(academicYear){if(Number(doc.academic_year)===Number(academicYear))score+=20;else if(sourceAcademicSpanIncludes(doc,academicYear))score+=14;else if(strictSession)return -999;else score-=5}return score}
+function sourceLevelMismatch(doc){
+  if(!['rpt','dskp','textbook','activity_book'].includes(doc.source_type))return false;
+  const name=normKey(doc.file_name||doc.title);
+  const years=[...name.matchAll(/\b(?:tahun|thn)\s*([1-6])\b/g)];
+  if(years.length!==1||/\b(?:tahun|thn)\s*[1-6]\s+(?:hingga |dan |ke )?[1-6]\b/.test(name))return false;
+  return Number(years[0][1])!==Number(doc.year)?Number(years[0][1]):false;
+}
+function sourceDocMatchScore(doc,subjectId,year,academicYear=null){if(Number(doc.year)!==Number(year)||sourceLevelMismatch(doc))return -999;let score=0;if(doc.subject_id===subjectId)score+=100;const hay=normKey(`${doc.file_name||''} ${doc.title||''}`);for(const t of subjectSourceTerms(subjectId)){if(t&&hay.includes(t))score+=30}const strictSession=['rpt','timetable'].includes(doc.source_type);if(academicYear){if(Number(doc.academic_year)===Number(academicYear))score+=20;else if(sourceAcademicSpanIncludes(doc,academicYear))score+=14;else if(strictSession)return -999;else score-=5}return score}
 function smartSourceDocs(subjectId,year,academicYear=null,types=null){const allowed=types?new Set(types):null;const scored=state.sources.map(d=>({...d,_smartScore:sourceDocMatchScore(d,subjectId,year,academicYear),_autoLinked:d.subject_id!==subjectId}));const filtered=scored.filter(d=>(!allowed||allowed.has(d.source_type))&&d._smartScore>=30);if(filtered.length||types)return filtered.sort((a,b)=>b._smartScore-a._smartScore||String(b.created_at||'').localeCompare(String(a.created_at||'')));return scored.filter(d=>(!allowed||allowed.has(d.source_type))&&d._smartScore>=-50).sort((a,b)=>b._smartScore-a._smartScore||String(b.created_at||'').localeCompare(String(a.created_at||'')))}
 function sourceRef(doc,extra=''){if(!doc)return extra;const bits=[doc.file_name||doc.title||'Sumber'];if(doc._autoLinked)bits.push('auto-padan subjek');if(extra)bits.push(extra);return bits.join(' • ')}
 function parseDay(v){const s=normKey(v);const days={isnin:1,monday:1,selasa:2,tuesday:2,rabu:3,wednesday:3,khamis:4,thursday:4,jumaat:5,jumat:5,friday:5,sabtu:6,saturday:6,ahad:7,sunday:7};for(const [k,n] of Object.entries(days))if(s.includes(k))return n;const num=Number(v);return num>=1&&num<=7?num:null}
@@ -1152,6 +1159,8 @@ async function handleSourceFiles(selectedType,files){if(!requireAuth())return;
   try{
   for(const file of files){
     const type=sourceCategory(selectedType,file.name);
+    const detected=sourceLevelMismatch({file_name:file.name,source_type:type,year});
+    if(detected){report(file.name+' menyatakan Tahun '+detected+'. Semak Tahun Murid dan Tahun Sesi sebelum memilih semula fail ini.');continue}
     if(!type){report('Dibatalkan. Pilih fail semula di ruang yang betul.');continue}
 
     let extraction={text:'',pageCount:null,method:'none',pages:[]},storagePath=null,storageStatus='pending',storageBucket='r2',savedDocId=null;
@@ -1268,7 +1277,15 @@ async function migrateLegacySourcesToR2(){
   clearSourceReadCache();hideUploadProgress();await loadAll();toast(`${done} sumber berjaya dipindahkan ke Cloudflare R2.`,6000);
 }
 function sourceCount(type,subjectId,year,academicYear=null){return smartSourceDocs(subjectId,year,academicYear,[type]).length}
-function renderSourceReadiness(){const sub=$('#sourceSubject')?.value,year=Number($('#sourceYear')?.value||1),ay=Number($('#sourceAcademicYear')?.value||new Date().getFullYear());if(!sub)return;$('#sourceReadiness').innerHTML=Object.entries(SOURCE_TYPES).filter(([k])=>!['timetable','other'].includes(k)).map(([k,v])=>{const n=sourceCount(k,sub,year,ay);return `<span class="ready-chip ${n?'yes':'no'}">${n?'✓':'○'} ${v}${n?` (${n})`:''}</span>`}).join('')}
+function renderSourceReadiness(){const sub=$('#sourceSubject')?.value,year=Number($('#sourceYear')?.value||1),ay=Number($('#sourceAcademicYear')?.value||new Date().getFullYear());if(!sub)return;$('#sourceReadiness').innerHTML=Object.entries(SOURCE_TYPES).filter(([k])=>!['timetable','other'].includes(k)).map(([k,v])=>{const n=sourceCount(k,sub,year,ay);return `<span class="ready-chip ${n?'yes':'no'}">${n?'✓':'○'} ${v}${n?` (${n})`:''}</span>`}).join('')
+  const skipped=state.sources.filter(d=>d.subject_id===sub&&Number(d.year)===year&&Number(d.academic_year)===ay&&sourceLevelMismatch(d));
+  if(skipped.length){
+    const note=document.createElement('p');
+    note.className='field-note';
+    note.textContent=skipped.length+' fail dikecualikan kerana nama fail menunjukkan tahun murid yang berbeza. Semak Tahun Murid dan Tahun Sesi. Fail asal dikekalkan.';
+    $('#sourceReadiness').append(note);
+  }
+}
 function renderRphBadges(){const sub=$('#rphSubject')?.value,cls=getClass($('#rphClass')?.value),year=cls?.year,ay=Number(cls?.academic_year||String($('#rphDate')?.value||today).slice(0,4)||new Date().getFullYear());renderRphClassHelper();if(!sub||!year){if($('#rphSourceBadges'))$('#rphSourceBadges').innerHTML=!state.classes.length?'<span class="source-badge">○ Tambah kelas untuk aktifkan RPH</span>':'';renderRphGate(null);return}const required=['rpt','dskp','textbook'],ttCount=state.timetable.filter(x=>
   x.class_id===$('#rphClass')?.value&&
   x.subject_id===sub&&
@@ -1549,9 +1566,26 @@ function isLogicalObjectiveText(text=''){
   return observable&&measurable;
 }
 
+// Use the actual sentence type and skill in the textbook instruction, even
+// when OCR has split the DSKP description or wrapped the activity across lines.
+function bmSentenceOutcome(code,bookText,btPage,subjectId){
+  if(!btPage||!/\b(?:bahasa melayu|bm)\b/.test(normKey(getSubject(subjectId)?.name)))return null;
+  const text=normalizeText(bookText).replace(/\s+/g,' ');
+  if(code==='1.1.1'&&/\bmendengar dan menyebut ayat tunggal[.!]/i.test(text))return {
+    objective:'Pada akhir PdP, murid dapat mendengar dan menyebut semula sekurang-kurangnya dua ayat tunggal daripada dialog pada halaman '+btPage+' dengan betul.',
+    criteria:'Murid menyebut semula dua ayat tunggal yang didengar dengan sebutan dan susunan perkataan yang betul.'
+  };
+  if(code==='2.1.1'&&/\bmembaca ayat tunggal dan ayat majmuk dengan sebutan dan intonasi yang betul[.!]/i.test(text))return {
+    objective:'Pada akhir PdP, murid dapat membaca satu ayat tunggal dan satu ayat majmuk daripada petikan pada halaman '+btPage+' dengan sebutan dan intonasi yang betul.',
+    criteria:'Murid membaca kedua-dua ayat dengan sebutan yang betul dan intonasi yang sesuai dengan tanda baca.'
+  };
+  return null;
+}
 function measurableObjective(mainDetail=null,bookText='',btPage=null,subjectId=null,year=1){
   if(!mainDetail?.code)return '';
   const lang=lessonLanguage(subjectId),code=String(mainDetail.code);
+  const sentence=bmSentenceOutcome(code,bookText,btPage,subjectId);
+  if(sentence)return sentence.objective;
   const desc=standardDescriptionForObjective(mainDetail,bookText,subjectId);
   const d=cleanLearningStandardStatement(desc).toLowerCase();
   const ref=btPage?(lang==='en'?` using the source on Student's Book p. ${btPage}`:` berpandukan sumber pada Buku Teks m/s ${btPage}`):'';
@@ -1595,6 +1629,8 @@ function complementaryEvidenceText(details=[],bookText='',btPage=null,subjectId=
 function measurableCriteria(mainDetail=null,complementaryDetails=[],bookText='',btPage=null,subjectId=null,year=1){
   if(!mainDetail?.code)return '';
   const lang=lessonLanguage(subjectId),code=String(mainDetail.code);
+  const sentence=bmSentenceOutcome(code,bookText,btPage,subjectId);
+  if(sentence)return sentence.criteria;
   const desc=standardDescriptionForObjective(mainDetail,bookText,subjectId);
   const d=cleanLearningStandardStatement(desc).toLowerCase();
   const ref=btPage?(lang==='en'?` from Student's Book p. ${btPage}`:` dengan merujuk Buku Teks m/s ${btPage}`):(lang==='en'?' from the source':' dengan merujuk sumber');
@@ -1796,11 +1832,12 @@ function sourceActivityLines(text='',limit=4){
 }
 function exactBookTaskLines(text='',limit=8){
   const src=normalizeText(text);if(!src)return [];
+  const sentenceTask=src.replace(/\s+/g,' ').match(/\b(?:Mendengar dan menyebut ayat tunggal|Membaca ayat tunggal dan ayat majmuk dengan sebutan dan intonasi yang betul)[.!]/i)?.[0];
   const lines=src.split(/\n+/).map(x=>cleanSourceActivityPhrase(x)).filter(Boolean);
   const meta=/^(?:strategi|emk|nota guru|info bahasa|aktiviti|mendengar dan bertutur\s*$|membaca\s*$|menulis\s*$|seni bahasa\s*$|tatabahasa\s*$|unit\s+\d+|tema\s+\d+|ba\s*[12]?\s*:|bt\s*[12]?\s*:|\d{1,2}\.\d{1,2}(?:\.\d{1,2})?(?:\s|$))/i;
-  const task=/^(?:bimbing\s+murid|minta\s+murid|murid\s+|baca(?:lah)?\b|jawab\b|tulis\b|padankan\b|lengkapkan\b|bina\b|kenal\s+pasti\b|lakukan\b|gunakan\b|salin\b|nyatakan\b|senaraikan\b|jelaskan\b|pilih\b|bulatkan\b|gariskan\b|warnakan\b|susun\b|catat\b|dengar\b|sebut\b|tutur\b|ceritakan\b|lakonkan\b|simulasikan\b|perhati(?:kan)?\b|dekatkan\b|ulangi\b|mengamati\b|kelaskan\b|mengelaskan\b|bandingkan\b|mengukur\b|sukat\b|rekod(?:kan)?\b|menyiasat\b|siasat\b|uji\b|meramal\b|buat\s+inferens\b|membina\b|menulis\b|membaca\b|memberikan\b|mengenal\b|mempersembahkan\b|melafazkan\b|menyanyikan\b|bercerita\b|bertutur\b|menjawab\b|melengkapkan\b|memadankan\b|menggunakan\b|menyusun\b|mencatat\b|menghasilkan\b|create\b|read\b|write\b|answer\b|match\b|complete\b|identify\b|observe\b|classify\b|compare\b|sequence\b|measure\b|record\b|investigate\b|test\b|infer\b|predict\b|draw\b|label\b|build\b|design\b|communicate\b|solve\b|listen\b|say\b|ask\b|tell\b|choose\b|tick\b|circle\b|look\b|work\b|practise\b|practice\b|role[- ]?play\b|present\b)/i;
+  const task=/^(?:bimbing\s+murid|minta\s+murid|murid\s+|baca(?:lah)?\b|jawab\b|tulis\b|padankan\b|lengkapkan\b|bina\b|kenal\s+pasti\b|lakukan\b|gunakan\b|salin\b|nyatakan\b|senaraikan\b|jelaskan\b|pilih\b|bulatkan\b|gariskan\b|warnakan\b|susun\b|catat\b|dengar\b|mendengar\s+dan\s+(?:menyebut|memberikan|menyatakan|mengulang|mengecam|memahami|menjawab)\b|sebut\b|tutur\b|ceritakan\b|lakonkan\b|simulasikan\b|perhati(?:kan)?\b|dekatkan\b|ulangi\b|mengamati\b|kelaskan\b|mengelaskan\b|bandingkan\b|mengukur\b|sukat\b|rekod(?:kan)?\b|menyiasat\b|siasat\b|uji\b|meramal\b|buat\s+inferens\b|membina\b|menulis\b|membaca\b|memberikan\b|mengenal\b|mempersembahkan\b|melafazkan\b|menyanyikan\b|bercerita\b|bertutur\b|menjawab\b|melengkapkan\b|memadankan\b|menggunakan\b|menyusun\b|mencatat\b|menghasilkan\b|create\b|read\b|write\b|answer\b|match\b|complete\b|identify\b|observe\b|classify\b|compare\b|sequence\b|measure\b|record\b|investigate\b|test\b|infer\b|predict\b|draw\b|label\b|build\b|design\b|communicate\b|solve\b|listen\b|say\b|ask\b|tell\b|choose\b|tick\b|circle\b|look\b|work\b|practise\b|practice\b|role[- ]?play\b|present\b)/i;
   const boiler=/pembelajaran\s+(?:konstruktivisme|kontekstual)|kemahiran\s+berfikir|nilai\s+murni|verbal[- ]linguistik|interpersonal|mengembangkan\s+idea|menjanakan\s+idea/i;
-  let out=[];
+  let out=sentenceTask?[sentenceTask]:[];
   for(const line of lines){const s=line.replace(/^[-–—•▪◦\s]+/,'').trim();if(!s||s.length<12||s.length>360||meta.test(s)||boiler.test(s))continue;if(task.test(s))out.push(s)}
   for(const s0 of cleanInstructionSentences(src)){const s=cleanSourceActivityPhrase(s0);if(!s||meta.test(s)||boiler.test(s))continue;if(task.test(s))out.push(s)}
   const expanded=[];const secondVerb=/^(?:membina|menulis|membaca|mengenal|memberikan|mempersembahkan|melafazkan|menyanyikan|bercerita|bertutur|menjawab|melengkapkan|memadankan|menghasilkan|menyusun|mencatat|menggunakan)\b/i;
@@ -2000,14 +2037,19 @@ function extractMurniSummaryTableMarks(src='',weekNo=null,maxSessions=5){
   const n=next.exec(src);
   const block=src.slice(hit.index,n?n.index:src.length);
   const er=/\bSP\s+(\d+\.\d+\.\d+)\s*(?:\|\s*)?BT\s+(\d{1,3})(?:\s*\(Jilid\s*(\d)\))?(?:\s*\|\s*([^|\n]{3,140}))?/gi;
-  return [...block.matchAll(er)].slice(0,Math.max(1,Number(maxSessions)||5)).map((m,i)=>({
-    raw:`M${String(w).padStart(2,'0')}-S${i+1}`,
-    week:w,session:i+1,index:hit.index+(m.index||0),
-    context:[`SP ${m[1]}`,`BT ${m[2]}${m[3]?` (Jilid ${m[3]})`:''}`,m[4]].filter(Boolean).join('\n'),
-    titleHint:cleanLessonTitle(m[4]||''),
-    spCode:m[1],
-    bt:{raw:`BT ${m[2]}`,volume:m[3]?Number(m[3]):null,pages:[Number(m[2])]}
-  }));
+  return [...block.matchAll(er)].slice(0,Math.max(1,Number(maxSessions)||5)).map((m,i)=>{
+    // Word tables can put the title before SP. Never borrow it from the previous row.
+    const prefix=block.slice(block.lastIndexOf('\n',m.index)+1,m.index);
+    const left=prefix.match(/(?:^|\|)\s*([^|\n]{2,110}?)\s*\|\s*$/)?.[1]?.trim();
+    const title=cleanLessonTitle(left||m[4]||'');
+    return {
+      raw:'M'+String(w).padStart(2,'0')+'-S'+(i+1),
+      week:w,session:i+1,index:hit.index+(m.index||0),
+      context:[left&&'Tajuk: '+left,'SP '+m[1],'BT '+m[2]+(m[3]?' (Jilid '+m[3]+')':''),m[4]].filter(Boolean).join('\n'),
+      titleHint:title,spCode:m[1],
+      bt:{raw:'BT '+m[2],volume:m[3]?Number(m[3]):null,pages:[Number(m[2])]}
+    };
+  });
 }
 function mappedRptField(row='',label=''){
   const re=new RegExp('(?:^|\\|\\s*)'+label+'\\s*:\\s*([^|\\n]*)','i');
@@ -2301,7 +2343,7 @@ function sessionTitleMatch(session,bt){
   const flat=clean(bt.content).replace(/[‐‑–—]/g,'-');
   const codes=flat.match(/\b\d{1,2}\.\d{1,2}\.\d{1,2}\b/g)||[];
   const sp=session.spCodes?.[0];
-  if(/^BM3-/i.test(session.id)&&sp&&codes.length&&!codes.includes(sp))return {conflict:true};
+  if((/^BM3-/i.test(session.id)||(bt.doc&&knownBookProfile(bt.doc)?.family?.startsWith('bm-y3-')))&&sp&&codes.length&&!codes.includes(sp))return {conflict:true};
   const inline=raw=>{
     if(b.length||!sp||!codes.includes(sp)||!/\s/.test(raw))return '';
     const needle=raw.replace(/[‐‑–—]/g,'-').replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
@@ -2323,7 +2365,7 @@ function sessionTitleMatch(session,bt){
   }
   if(matches.size>1)return {conflict:true};
   if(matches.size===1)return {title:[...matches.values()][0],page,session:session.id};
-  if((r.length||possible(parsed))&&/^BM3-/i.test(session.id))return {unconfirmed:true};
+  if((r.length||possible(parsed))&&(/^BM3-/i.test(session.id)||(bt.doc&&knownBookProfile(bt.doc)?.family?.startsWith('bm-y3-'))))return {unconfirmed:true};
   return {};
 }
 async function buildLessonCandidate(request){if(!requireAuth())return;
@@ -6741,7 +6783,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101b';
+const RPH_RUNTIME_RELEASE='20270101c';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

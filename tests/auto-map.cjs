@@ -154,3 +154,38 @@ const ev={text:'Baca petikan'},candidate={weekExact:true,spCrosscheck:true,sk:'1
    assert.ok(!lib.sessionTitleMatch({...bare,spCodes:['5.1.1']},bt).title);
  }
 }
+
+// DOCX weekly summary, wrapped OCR and real approval gates (no external writes).
+(async()=>{
+ const subjects=[{name:'Bahasa Melayu',id:'bm',code:'BM'}];
+ const docs=['rpt','dskp','textbook'].map((source_type,i)=>({source_type,id:String(i),subject_id:'bm',year:3,academic_year:2026,
+   file_name:['RPT_BM_Tahun3_2026.docx','DSKP BM THN 3.pdf','BM-Tahun-3-SK-Jilid-1.pdf'][i]}));
+ const block='2\n\n19.01.2026 - 23.01.2026\n\nUNIT 1: Keluarga Cergas\n\nSuria Pagi | SP 1.1.1 | BT 2 (Jilid 1)\n\nBantu-membantu di Dapur | SP 2.1.1 | BT 3 (Jilid 1)\n\n3\n26.01.2026 - 30.01.2026';
+ const chunks=[block,'1.1.1 Mendengar dan menyebut ayat tunggal. 2.1.1 Membaca ayat tunggal dan ayat majmuk.']
+   .map((content,i)=>({content,doc:docs[i],document_id:docs[i].id,chunk_no:0}));
+ const pages=['Suria Pagi\nAktiviti :\nMendengar dan menyebut ayat tunggal.',
+   'Bantu-membantu di Dapur\nAktiviti\nMembaca ayat tunggal dan ayat majmuk dengan sebutan dan\nintonasi yang betul.']
+   .map((content,i)=>({content,doc:docs[2],document_id:'2',page_no:8+i}));
+ const env={window:{},console,state:{subjects,sources:docs,user,lessonMaps:[],activityHistory:[],standards:[],rpt:[]},
+  getChunksForSubject:async()=>chunks,getPagesForSubject:async()=>pages,scienceTaskPattern:()=>'',rphVerifiedVisualContext:()=>false,
+  requireAuth:()=>true,isLowTextPdf:()=>false,$:()=>null,escapeHtml:x=>x};
+ const one=n=>js.split('\n').find(x=>x.startsWith('function '+n+'('))+'\n';
+ vm.runInNewContext(['normalizeText','getSubject','normKey','isScienceSubject','snippet','sourceRef'].map(one).join('')+
+  part('const SUBJECT_SOURCE_ALIASES','function sourceRef')+part('const STOPWORDS','async function saveLessonMap')+
+  part('function buildSourceActivities','function renderRphGate')+part('function matchedShortTitle','async function prepareRphMap'),env);
+ for(const d of docs)assert.equal(env.sourceDocMatchScore({...d,year:1},'bm',1,2026),-999);
+ for(const session_no of [1,2]){
+   const f={subject_id:'bm',year:3,academic_year:2026,week_no:2,session_no};
+   const {candidate}=await env.buildLessonCandidate(f);
+   const p=env.autoMapPayload(f,candidate);
+   assert.equal(p.title,['Suria Pagi','Bantu-membantu di Dapur'][session_no-1]);
+   assert.equal(env.autoMapIssue(p),'');
+   const ev={bt:[env.applyKnownBookProfilePages(pages)[session_no-1]],hasBA:false};
+   const acts=env.buildSourceActivities(p,ev,null);
+   assert.ok(acts.exactTextbookCount);
+   assert.equal(env.validateRphMap(p,ev,acts).score,100);
+ }
+ const other=env.extractMurniSummaryTableMarks(block.replace('Suria Pagi | SP 1.1.1 | BT 2 (Jilid 1)','SP 1.1.1 | BT 2 | Tajuk Asal'),2);
+ assert.equal(other[0].titleHint,'Tajuk Asal');
+ console.log('DOCX and source validation passed');
+})();
