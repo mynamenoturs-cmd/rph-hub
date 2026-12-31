@@ -269,7 +269,7 @@ function isDelimaTeacherEmail(v=''){return /^g-[^@]+@moe-dl\.edu\.my$/i.test(nor
 function delimaId(v=''){return normEmail(v).split('@')[0]||''}
 function decodeJwt(token=''){try{const p=token.split('.')[1];const b=p.replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(decodeURIComponent(escape(atob(b))))}catch{return {}}}
 function accessLabel(){const s=state.access?.status;return s==='allowed'?'DILULUSKAN':s==='pending'?'MENUNGGU ADMIN':s==='blocked'?'DIBLOK':'BELUM DIKENAL'}
-function setGateStatus(msg,type=''){const el=$('#gateStatus');if(!el)return;el.textContent=msg;el.className='auth-status'+(type?' '+type:'')}
+function setGateStatus(msg,type=''){if(type==='bad')globalThis.portalBoot?.dismiss();const el=$('#gateStatus');if(!el)return;el.textContent=msg;el.className='auth-status'+(type?' '+type:'')}
 function setPill(){
   const p=$('#connectionPill'),role=$('#rolePill');
   if(state.connected&&state.user){p.textContent='SUPABASE LIVE';p.classList.remove('demo');role.textContent=roleLabel();role.classList.remove('hidden');$('#authButton').textContent='👤 Akaun'}
@@ -338,6 +338,7 @@ async function handleSession(session,event='INITIAL_SESSION'){
   if(!session){state.user=null;state.profile=null;state.access=null;lockApp('Sila login dengan Google DELIMa untuk mengakses RPH, data murid dan PBD.');setGateStatus(state.connected?'Supabase bersedia. Gunakan akaun Google DELIMa guru.':'Sambungan Supabase belum tersedia.');return}
   state.authBusy=true;
   $('#gateGoogleLogin').disabled=true;
+  globalThis.portalBoot?.step(45,'Menyemak akses guru…');
   setGateStatus('Menyemak akses guru…');
   try{
     const {data,error}=await state.client.auth.getUser();if(error||!data?.user)throw error||new Error('Sesi login tidak sah.');
@@ -352,7 +353,7 @@ async function handleSession(session,event='INITIAL_SESSION'){
     if(!await openTeacherPortal())return;
     if(event==='SIGNED_IN'||event==='INITIAL_SESSION')toast(`Login berjaya • ${roleLabel()} • ${delimaId(state.user.email)}`);
   }catch(e){console.error(e);state.user=null;state.profile=null;state.access=null;lockApp('Sesi tidak dapat disahkan. Sila login semula.');setGateStatus(e?.message||'Login gagal.','bad')}
-  finally{state.authBusy=false;$('#gateGoogleLogin').disabled=!state.connected;setPill()}
+  finally{globalThis.portalBoot?.finish();state.authBusy=false;$('#gateGoogleLogin').disabled=!state.connected;setPill()}
 }
 async function connect(){
   const cfg=localCfg();lockApp('Menyemak sesi guru…');
@@ -376,6 +377,7 @@ async function openTeacherPortal(){
   btn.textContent='Memuatkan portal…';
   $('#authGateTitle').textContent='Akaun DELIMa disahkan';
   $('#authGateMessage').textContent='Menyediakan ruang kerja guru.';
+  globalThis.portalBoot?.step(56,'Memuatkan data guru…');
   setGateStatus('Memuatkan data portal…');
   try{
     await loadAll();
@@ -394,7 +396,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20261231k.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20261231l.','bad');
     return false;
   }
 }
@@ -434,6 +436,7 @@ async function loadAll(){if(!requireAuth())return;
       throw Object.assign(Error('Bacaan gagal'),{portalStage:labels[i+n]});
     }));
     qs.push(...batch);
+    globalThis.portalBoot?.step(56+Math.round(33*qs.length/loaders.length),qs.length===loaders.length?'Menyediakan jadual…':'Memuatkan data guru…');
   }
   check();
   const [classes,subjects,standards,students,transit,books,rpt,sources,timetable,lessonMaps,rphRecords,activityHistory]=qs;
@@ -445,6 +448,7 @@ async function loadAll(){if(!requireAuth())return;
   const legacyTimetable=state.timetable;
   try{await loadMySchoolTimetable(legacyTimetable)}catch{check();state.timetable=legacyTimetable}
   check();
+  globalThis.portalBoot?.step(94,"Menyusun paparan…");
   hydrate();
   // Reference tables are optional and should not delay entry to the dashboard.
   if(!referenceLibrariesLoaded)loadRphActivityLibrary().catch(()=>console.warn('Library belum tersedia'));
@@ -6365,7 +6369,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20261231k';
+const RPH_RUNTIME_RELEASE='20261231l';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
@@ -6401,4 +6405,5 @@ if('serviceWorker' in navigator)window.addEventListener('load',async()=>{
   }catch(error){console.warn(error)}
 });
 try{restoreHudState()}catch{updateToggleIcon()}
-connect();
+globalThis.portalBoot?.step(34,'Menyemak sesi DELIMa…');
+connect().finally(()=>{if(!state.authBusy)globalThis.portalBoot?.finish()});

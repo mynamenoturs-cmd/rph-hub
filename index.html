@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <meta name="theme-color" content="#0d1030" />
+  <meta name="theme-color" content="#0b1223" />
   <meta name="color-scheme" content="light" />
   <title>RPH Hub · Portal Guru</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style-v03334.css" />
-  <link rel="stylesheet" href="style-premium.css?v=20261231k" />
+  <link rel="stylesheet" href="style-premium.css?v=20261231l" />
   <script async src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" integrity="sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
   <script async src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
@@ -16,11 +16,101 @@
   <script async src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <link rel="stylesheet" href="hub-display.css?v=20261231k">
-  <link rel="stylesheet" href="workspace.css?v=20261231k">
-  <link rel="stylesheet" href="aurora.css?v=20261231k">
+  <link rel="stylesheet" href="hub-display.css?v=20261231l">
+  <link rel="stylesheet" href="workspace.css?v=20261231l">
+  <link rel="stylesheet" href="aurora.css?v=20261231l">
+  <style>
+    html:has(#hubLaunch:not([hidden])){background:#0b1223}
+    #hubLaunch[hidden]{display:none!important}
+    #hubLaunch{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse 55% 42% at 50% 43%,#223875 0%,#121e42 46%,transparent 100%),#0b1223;color:#f7fbff;font:500 14px/1.4 'Plus Jakarta Sans',system-ui,sans-serif;transition:opacity .24s}
+    #hubLaunch.launchOut{opacity:0;pointer-events:none}
+    .launchMark{width:min(72vw,286px)}
+    .launchMark svg{display:block;margin:auto;width:86%;max-height:38vh;filter:drop-shadow(0 6px 12px #678bff66)}
+    .launchGem{animation:gemFloat 2.6s ease-in-out infinite;filter:drop-shadow(0 0 10px #7ecbff)}
+    .launchOrbit{animation:orbitDash 4s linear infinite}
+    .launchMark strong{display:block;font-size:clamp(32px,8vw,42px);font-weight:800;letter-spacing:-.055em;color:white}
+    .launchMark strong span{color:#95eeff}
+    .launchMark small{display:block;color:#bdcdf9;font-size:11px;font-weight:700;letter-spacing:.3em;padding-left:.3em}
+    .launchTrack{height:6px;background:#27365b;border-radius:8px;margin:clamp(14px,5vh,38px) 0 16px;box-shadow:0 0 0 1px #aec5ff24}
+    .launchTrack i{display:block;position:relative;overflow:hidden;border-radius:inherit;height:100%;width:var(--bar,0%);background:linear-gradient(90deg,#8273ff,#6eabff,#7ffffa);box-shadow:0 0 14px #5fd8ff99;transition:width .28s ease-out}
+    .launchTrack i:after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,#fffc,transparent 80%);animation:barLight 1.45s infinite}
+    #launchStatus{color:#d2def9;min-height:2.8em}
+    @keyframes gemFloat{50%{transform:translateY(-9px)}}
+    @keyframes orbitDash{to{stroke-dashoffset:-315}}
+    @keyframes barLight{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+    @media(prefers-reduced-motion:reduce){#hubLaunch,#hubLaunch *,#hubLaunch i:after{animation:none;transition:none}}
+  </style>
 </head>
 <body class="auth-locked">
+  <div id="hubLaunch" hidden>
+    <div class="launchMark">
+      <svg viewBox="0 0 240 174" aria-hidden="true">
+        <defs>
+          <linearGradient id="icePage" x2="0.2" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#9befff"/><stop offset="1" stop-color="#646bfc"/></linearGradient>
+          <linearGradient id="iceSide" x2="1" y2="1"><stop stop-color="#717aff"/><stop offset="1" stop-color="#ccacff"/></linearGradient>
+        </defs>
+        <g fill="none" stroke="#80c6ff" stroke-opacity=".35">
+          <ellipse cx="120" cy="140" rx="96" ry="19"/>
+          <ellipse cx="120" cy="140" rx="84" ry="15" stroke-dasharray="2 5"/>
+          <circle cx="120" cy="75" r="63" stroke-dasharray="1 6"/>
+        </g>
+        <g class="launchGem">
+          <path d="M120 20 94 64 120 94 146 64Z" fill="url(#iceSide)" stroke="#c5ecff"/>
+          <path d="M120 20 111 61 94 64ZM111 61 146 64 120 94Z" fill="url(#icePage)"/>
+          <path d="M111 61 120 20 132 61Z" fill="#e6ffff"/>
+          <path d="M132 61 146 64 120 94Z" fill="#655ee8"/>
+        </g>
+        <g transform="rotate(-16 120 63)">
+          <ellipse cx="120" cy="63" rx="76" ry="16" fill="none" stroke="#9fefff" stroke-opacity=".6" stroke-dasharray="135 30 90 60" class="launchOrbit"/>
+          <circle cx="44" cy="63" r="3" fill="#baffff"/><circle cx="196" cy="63" r="2" fill="#fff"/>
+        </g>
+        <g stroke-linejoin="round">
+          <path d="M54 105V138Q89 131 120 146Q151 131 186 138V105" fill="#333596" stroke="#999aff" stroke-width="3"/>
+          <path d="M60 96Q89 92 120 112Q151 92 180 96V132Q150 128 120 142Q90 128 60 132Z" fill="url(#icePage)" stroke="#defaff"/>
+          <path d="M120 112Q148 94 180 96V132Q150 128 120 142Z" fill="url(#iceSide)"/>
+          <path d="M120 112V142M69 107Q90 106 111 117M69 115Q90 114 111 125M129 117Q150 106 171 107M129 125Q150 114 171 115" stroke="#efffff" fill="none" stroke-width="1.6"/>
+        </g>
+      </svg>
+      <strong>RPH <span>Hub</span></strong>
+      <small>PORTAL GURU</small>
+      <div class="launchTrack" aria-hidden="true"><i></i></div>
+      <div role="status" id="launchStatus">Membuka portal…</div>
+    </div>
+  </div>
+  <script>
+  (()=>{
+    const root=document.getElementById('hubLaunch'),label=document.getElementById('launchStatus');
+    let stage=0,closed=false,ready=false;
+    function step(value,text){
+      if(closed||value<=stage)return;
+      stage=value;
+      root.style.setProperty('--bar',value+'%');
+      label.textContent=text;
+    }
+    function dismiss(){
+      closed=true;
+      root.hidden=true;
+      clearTimeout(limit);
+    }
+    function finish(){
+      if(closed)return;
+      ready=true;
+      if(document.readyState==='loading')return;
+      step(100,'Portal tersedia');
+      closed=true;
+      clearTimeout(limit);
+      setTimeout(()=>root.classList.add('launchOut'),290);
+      setTimeout(dismiss,540);
+    }
+    const limit=setTimeout(dismiss,15000);
+    document.addEventListener('DOMContentLoaded',()=>{if(ready)finish()},{once:true});
+    window.addEventListener('pagehide',dismiss,{once:true});
+    window.portalBoot={step,finish,dismiss};
+    root.hidden=false;
+    step(12,'Membuka portal…');
+  })();
+  </script>
+
   <svg id="rphIconSprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
     <symbol id="ico-home" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></g></symbol>
     <symbol id="ico-library" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></g></symbol>
@@ -51,7 +141,7 @@
         <p id="authGateMessage">Sila login sebelum mengakses RPH, data murid, Transit PBD, semakan buku dan fail sumber.</p>
         <button id="gateGoogleLogin" disabled type="button" class="google-login auth-primary"><span class="google-g">G</span><span>Teruskan dengan Google DELIMa</span></button>
         <div id="gateStatus" role="status" class="auth-status">Menyediakan log masuk DELIMa…</div>
-        <a id="gateRetry" href="./?login=20261231k">Muat semula jika tersekat</a>
+        <a id="gateRetry" href="./?login=20261231l">Muat semula jika tersekat</a>
         <a id="gateDirect" hidden>Teruskan ke Google</a>
         <small>Hanya ID DELIMa guru <b>g-...@moe-dl.edu.my</b> dibenarkan. Akaun baharu akan berstatus <b>Menunggu Kelulusan Admin</b> sehingga diluluskan.</small>
       </div>
@@ -374,7 +464,7 @@
           </div>
           <small id="rphModeInfo" aria-live="polite">Jana draf baharu daripada sumber sesi tanpa templat Library.</small>
         </fieldset>
-        <div id="ownWarning" role="status">Pilihan Gemini dan GPT belum dimuatkan. <a href="./?update=20261231k">Muat semula selepas simpan draf</a></div>
+        <div id="ownWarning" role="status">Pilihan Gemini dan GPT belum dimuatkan. <a href="./?update=20261231l">Muat semula selepas simpan draf</a></div>
         <details class="desk-row" id="aiSettings">
           <summary>Tetapan AI <span id="planSummary">Xyrus · Balanced · Standard</span><span id="personalBrief" hidden></span></summary>
         <fieldset id="ownAI" class="desk-row" hidden>
@@ -564,13 +654,14 @@
 
   <dialog id="driveSuccessDialog"><form method="dialog" class="setup-card"><div class="panel-head"><div><div class="eyebrow">GOOGLE DRIVE</div><h3 id="driveSuccessTitle">Upload Berjaya</h3></div><button class="icon-btn" value="cancel">✕</button></div><p id="driveSuccessMsg">Fail berjaya dimuat naik ke Google Drive.</p><p><b id="driveSuccessFile">—</b></p><p id="driveSuccessRoute">—</p><div class="setup-actions"><button id="driveOpenLink" type="button" class="primary">Buka di Drive</button><button value="cancel" class="ghost">Tutup</button></div></form></dialog>
 
+  <script>window.portalBoot?.step(24,"Memuatkan modul portal…")</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous"></script>
-  <script src="rph-connection.js?v=20261231k"></script>
-  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261231k"></script>
-  <script src="rph-weekly.js?v=20261231k"></script>
-  <script src="rph-plan.js?v=20261231k"></script>
-  <script src="rph-workspace.js?v=20261231k"></script>
-  <script src="rph-personal.js?v=20261231k"></script>
-  <script src="hub-display.js?v=20261231k"></script>
+  <script src="rph-connection.js?v=20261231l"></script>
+  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261231l"></script>
+  <script src="rph-weekly.js?v=20261231l"></script>
+  <script src="rph-plan.js?v=20261231l"></script>
+  <script src="rph-workspace.js?v=20261231l"></script>
+  <script src="rph-personal.js?v=20261231l"></script>
+  <script src="hub-display.js?v=20261231l"></script>
 </body>
 </html>
