@@ -289,6 +289,7 @@ function setPill(){
   else{p.textContent=state.connected?'DIKUNCI • LOGIN':'OFFLINE';p.classList.add('demo');role.classList.add('hidden');$('#authButton').textContent='👤 Login'}
 }
 function clearProtectedState(){
+  window.rphStorage?.reset();
   window.rphDesk?.reset();
   window.rphPlan?.reset();
   resetDriveToken();
@@ -410,7 +411,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101d.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101e.','bad');
     return false;
   }
 }
@@ -1242,39 +1243,9 @@ function renderSources(){
   $('#sourceRows').innerHTML=docs.map(d=>{const s=getSubject(d.subject_id),low=isLowTextPdf(d),om=ocrProgressMeta(d);let status=d.storage_path?`<span class="status-ok">${d.storage_bucket==='r2'?'R2':'Cloud'} ✓</span>`:state.connected?'<span class="status-warn">Teks sahaja</span>':'<span class="status-warn">Sesi demo</span>';if(low&&!om.complete)status+='<br><span class="status-warn">⚠ PDF scan / OCR perlu</span>';if(om.complete)status+='<br><span class="status-ok">OCR ✓</span>';const ocrEligible=['textbook','activity_book','dskp','rpt'].includes(d.source_type);const ocrBtn=state.connected&&d.storage_path&&/pdf/i.test(String(d.mime_type||d.file_name||''))&&!om.complete&&(low||om.done||ocrEligible)?`<button class="ghost ocr-source" data-id="${d.id}">${om.done?'Sambung OCR':(low?'OCR 12 hlm':'OCR pilihan')}</button>`:'';return `<tr><td>${escapeHtml(SOURCE_TYPES[d.source_type]||d.source_type)}</td><td><b>${escapeHtml(d.file_name||d.title)}</b></td><td>${escapeHtml(s?.name||'—')}<br><small>Tahun ${d.year||'—'} • Sesi ${d.academic_year||'—'}</small></td><td>${bytes(d.file_size)}</td><td>${Number(d.extracted_chars||0).toLocaleString()} aksara${d.page_count?`<br><small>${d.page_count} halaman • ${textDensity(d)} aks/hlm</small>`:''}</td><td>${status}<br><small>${escapeHtml(d.extraction_status||'—')}</small></td><td><div class="row-actions">${ocrBtn}<button class="danger delete-source" data-id="${d.id}">Buang</button></div></td></tr>`}).join('')||`<tr><td colspan="7">${emptyMsg}</td></tr>`;
   $$('.delete-source').forEach(b=>b.addEventListener('click',()=>deleteSource(b.dataset.id)));$$('.ocr-source').forEach(b=>b.addEventListener('click',()=>ocrSourceBatch(b.dataset.id)));
 }
-async function deleteSource(id){const d=state.sources.find(x=>x.id===id);if(!d)return;if(!confirm(`Buang sumber ${d.file_name||d.title}?`))return;if(state.connected&&state.user){try{if(d.storage_path){if(d.storage_bucket==='r2')await r2Fetch(d.storage_path,{method:'DELETE'});else{const {error:se}=await state.client.storage.from(d.storage_bucket||'source-files').remove([d.storage_path]);if(se)throw se}}if(d.metadata?.r2_index_path)await r2Fetch(d.metadata.r2_index_path,{method:'DELETE'});const {error}=await state.client.from('source_documents').delete().eq('id',id);if(error)throw error;await loadAll()}catch(e){return toast('Gagal buang: '+e.message)}}toast('Sumber dibuang.')}
-async function migrateLegacySourcesToR2(){
-  if(!requireAuth())return;
-  const docs=state.sources.filter(d=>!d.metadata?.r2_index_path&&(!d.teacher_id||d.teacher_id===state.user.id));
-  if(!docs.length)return toast('Semua sumber akaun ini sudah menggunakan indeks Cloudflare R2.');
-  if(!confirm(`Pindahkan ${docs.length} sumber lama ke Cloudflare R2? Proses ini membaca setiap fail sekali daripada Supabase sebelum salinan lama dibuang.`))return;
-  let done=0;
-  for(const doc of docs){
-    try{
-      showUploadProgress('Migrasi Cloudflare R2',`${done+1}/${docs.length} • ${doc.file_name||doc.title}`,Math.round(done/docs.length*100));
-      const [chunkResult,pageResult]=await Promise.all([
-        fetchAllRows(state.client.from('source_chunks').select('chunk_no,content,char_start,char_end').eq('document_id',doc.id).order('chunk_no')),
-        fetchAllRows(state.client.from('source_pages').select('page_no,content,metadata').eq('document_id',doc.id).order('page_no'))
-      ]);
-      if(chunkResult.error)throw chunkResult.error;if(pageResult.error)throw pageResult.error;
-      const stamp=Date.now(),base=`${state.user.id}/${doc.subject_id||'unassigned'}`,indexPath=`${base}/indexes/${stamp}_${safeName(doc.file_name||doc.title||doc.id)}.json`;
-      const indexFile=new File([JSON.stringify({version:1,chunks:chunkResult.data||[],pages:pageResult.data||[]})],`${safeName(doc.file_name||doc.id)}.json`,{type:'application/json'});
-      await uploadBinary(indexFile,indexPath,()=>{});
-      let storagePath=doc.storage_path,storageBucket=doc.storage_bucket;
-      if(doc.storage_path&&doc.storage_bucket!=='r2'){
-        const {data,error}=await state.client.storage.from(doc.storage_bucket||'source-files').createSignedUrl(doc.storage_path,900);if(error)throw error;
-        const response=await fetch(data.signedUrl);if(!response.ok)throw new Error(`Fail asal tidak dapat dibaca (HTTP ${response.status}).`);
-        const blob=await response.blob(),file=new File([blob],doc.file_name||'source.bin',{type:doc.mime_type||blob.type||'application/octet-stream'}),newPath=`${base}/${doc.source_type||'other'}/${stamp}_${safeName(doc.file_name||'source.bin')}`;
-        const uploaded=await uploadBinary(file,newPath,()=>{});storagePath=uploaded.path;storageBucket='r2';
-      }
-      const metadata={...(doc.metadata||{}),r2_index_path:indexPath,r2_index_version:1,r2_migrated_at:new Date().toISOString()};
-      const {error:updateError}=await state.client.from('source_documents').update({storage_path:storagePath,storage_bucket:storageBucket,metadata}).eq('id',doc.id);if(updateError)throw updateError;
-      const [deleteChunks,deletePages]=await Promise.all([state.client.from('source_chunks').delete().eq('document_id',doc.id),state.client.from('source_pages').delete().eq('document_id',doc.id)]);if(deleteChunks.error)throw deleteChunks.error;if(deletePages.error)throw deletePages.error;
-      if(doc.storage_path&&doc.storage_bucket!=='r2'){const {error}=await state.client.storage.from(doc.storage_bucket||'source-files').remove([doc.storage_path]);if(error)console.warn('Buang salinan Storage lama:',error)}
-      done++;
-    }catch(error){console.error('Migrasi R2',doc.id,error);hideUploadProgress();toast(`Migrasi berhenti pada ${doc.file_name||doc.title}: ${error.message}`,7000);await loadAll();return}
-  }
-  clearSourceReadCache();hideUploadProgress();await loadAll();toast(`${done} sumber berjaya dipindahkan ke Cloudflare R2.`,6000);
+async function deleteSource(id){const d=state.sources.find(x=>x.id===id);if(!d)return;if(window.rphStorage?.busy())return toast('Tunggu urusan storan selesai.');if(!confirm(`Buang sumber ${d.file_name||d.title}?`))return;if(state.connected&&state.user){try{if(d.storage_path){if(d.storage_bucket==='r2')await r2Fetch(d.storage_path,{method:'DELETE'});else{const {error:se}=await state.client.storage.from(d.storage_bucket||'source-files').remove([d.storage_path]);if(se)throw se}}if(d.metadata?.r2_index_path)await r2Fetch(d.metadata.r2_index_path,{method:'DELETE'});const {error}=await state.client.from('source_documents').delete().eq('id',id);if(error)throw error;await loadAll()}catch(e){return toast('Gagal buang: '+e.message)}}toast('Sumber dibuang.')}
+function migrateLegacySourcesToR2(){
+  if(requireAuth()&&isAdmin())go('admin');
 }
 function sourceCount(type,subjectId,year,academicYear=null){return smartSourceDocs(subjectId,year,academicYear,[type]).length}
 function renderSourceReadiness(){const sub=$('#sourceSubject')?.value,year=Number($('#sourceYear')?.value||1),ay=Number($('#sourceAcademicYear')?.value||new Date().getFullYear());if(!sub)return;$('#sourceReadiness').innerHTML=Object.entries(SOURCE_TYPES).filter(([k])=>!['timetable','other'].includes(k)).map(([k,v])=>{const n=sourceCount(k,sub,year,ay);return `<span class="ready-chip ${n?'yes':'no'}">${n?'✓':'○'} ${v}${n?` (${n})`:''}</span>`}).join('')
@@ -6768,6 +6739,7 @@ async function loadAdminData(){
 function fmtDt(v){if(!v)return '—';try{return new Date(v).toLocaleString('ms-MY')}catch{return v}}
 function recentSession(x){return x.status==='active'&&x.last_seen_at&&(Date.now()-new Date(x.last_seen_at).getTime()<150000)}
 function renderAdminData(){
+  window.rphStorage?.open();
   const lastByEmail={};for(const x of state.sessionLogs){const e=normEmail(x.email);if(!lastByEmail[e])lastByEmail[e]=x}
   $('#adminUsersRows').innerHTML=state.adminUsers.map(u=>{const last=lastByEmail[normEmail(u.email)];return `<tr><td><b>${escapeHtml(u.display_name||u.email)}</b><br><small>${escapeHtml(delimaId(u.email))}<br>${escapeHtml(u.email)}</small></td><td><span class="access-badge ${escapeHtml(u.status)}">${u.status==='allowed'?'Diluluskan':u.status==='blocked'?'Diblok':'Menunggu'}</span></td><td>${u.role==='admin'?'ADMIN':'GURU'}</td><td>${last?fmtDt(last.login_at):'—'}</td><td class="admin-actions"><button class="mini allow-user" data-email="${escapeHtml(u.email)}">✓ Allow</button><button class="mini danger block-user" data-email="${escapeHtml(u.email)}">Block</button>${u.user_id?`<button class="mini ghost kick-user" data-user="${u.user_id}">Kick</button>`:''}</td></tr>`}).join('')||'<tr><td colspan="5">Belum ada pengguna.</td></tr>';
   $('#sessionLogRows').innerHTML=state.sessionLogs.map(x=>`<tr><td>${fmtDt(x.login_at)}</td><td>${escapeHtml(x.full_name||'—')}</td><td>${escapeHtml(x.delima_id||delimaId(x.email))}</td><td><span class="session-dot ${recentSession(x)?'online':''}"></span>${recentSession(x)?'Aktif':escapeHtml(x.status||'—')}</td><td>${fmtDt(x.last_seen_at)}</td><td><small>${escapeHtml(x.platform||'')}${x.user_agent?'<br>'+escapeHtml(x.user_agent.slice(0,80)):''}</small></td></tr>`).join('')||'<tr><td colspan="6">Belum ada log sesi.</td></tr>';
@@ -6783,7 +6755,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101d';
+const RPH_RUNTIME_RELEASE='20270101e';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

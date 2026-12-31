@@ -101,6 +101,29 @@ export async function onRequestPost(ctx) {
   if (!ctx.env.RPH_SOURCE_FILES) return json({code:'R2_NOT_BOUND',error:'Storan sumber belum disambungkan. Admin perlu memautkan RPH_SOURCE_FILES dalam Cloudflare Pages.'}, {status:503,headers:{'cache-control':'no-store'}});
   const action = new URL(ctx.request.url).searchParams.get('action');
 
+  if(action==='storage-monitor'){
+    const authorization=ctx.request.headers.get('authorization')||'';
+    const headers={'cache-control':'private, no-store'};
+    if(!authorization.startsWith('Bearer '))return json({error:'Login diperlukan'},{status:401,headers});
+    const url=String(ctx.env.SUPABASE_URL||RPH_PUBLIC_SUPABASE_URL).replace(/\/$/,'');
+    const resp=await fetch(url+'/rest/v1/rpc/rph_storage_monitor',{method:'POST',
+      headers:{authorization,apikey:ctx.env.SUPABASE_ANON_KEY||RPH_PUBLIC_SUPABASE_KEY,'content-type':'application/json'},
+      body:'{}',signal:AbortSignal.timeout(15000)});
+    if(!resp.ok)return json({error:'Semakan pentadbir gagal'},{status:resp.status,headers});
+    const stats=await resp.json();
+    if(!Array.isArray(stats?.books))return json({error:'Statistik tidak tersedia'},{status:502,headers});
+    let cursor,bytes=0;
+    try{
+      for(let i=0;i<20;i++){
+        const page=await ctx.env.RPH_SOURCE_FILES.list({limit:1000,cursor});
+        for(const item of page.objects)bytes+=item.size;
+        if(!page.truncated)return json({...stats,r2Bytes:bytes},{headers});
+        if(!page.cursor)break;
+        cursor=page.cursor;
+      }
+    }catch{}
+    return json({...stats,r2Bytes:null},{headers});
+  }
   if (action === 'ticket') {
     const user = await allowedUserByBearer(ctx.request, ctx.env);
     if (!user) return new Response('Unauthorized', { status: 401 });

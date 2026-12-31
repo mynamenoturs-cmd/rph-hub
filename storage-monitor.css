@@ -1,0 +1,21 @@
+#storagePanel {display:grid;gap:.8rem;min-width:0}
+.storage-meters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.8rem}
+.storage-meters article {padding:1rem;border-radius:16px;border:1px solid #819bd04f;background:#839ced10}
+.storage-meters strong,.storage-meters small {display:block}
+.storage-meters progress {display:block;width:100%;height:.85rem;margin:.6rem 0;accent-color:#5273df}
+.storage-meters .warn progress {accent-color:#db8525}
+.storage-meters .critical progress {accent-color:#dc405b}
+#storagePanel .row-actions,#storagePanel .panel-head {display:flex;gap:.6rem;flex-wrap:wrap}
+#storageBooks {max-height:22rem;overflow:auto;margin:.8rem 0}
+#storageBooks label {display:flex;align-items:center;gap:.7rem;padding:.7rem .25rem;border-bottom:1px solid #819bd040;cursor:pointer;overflow-wrap:anywhere}
+#storageBooks input {width:1.25rem;height:1.25rem;flex:none}
+#storagePanel [hidden]{display:none!important}
+#storagePanel summary {cursor:pointer;font-weight:700}
+#storagePanel .field-note,#storagePanel small {overflow-wrap:anywhere;line-height:1.5}
+#storagePanel button:disabled {opacity:.55}
+#storagePanel #releaseBooks:enabled {border-color:#cc485c}
+@media(max-width:540px){
+  #storagePanel .row-actions {display:grid;grid-template-columns:minmax(0,1fr)}
+  #storagePanel button {width:100%;white-space:normal;min-height:44px}
+  #storagePanel summary {padding:.75rem 0}
+}
