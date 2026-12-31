@@ -23,6 +23,7 @@
    checkedKey=checkedMode='';offered.clear();tier.checked=false;
    revision++;request?.abort();request=null;verified=false;test.disabled=false;test.textContent='Uji & muat model';
    model.replaceChildren(new Option('Uji sambungan dahulu',''));model.disabled=true;
+   if(provider.value)el('personalBrief').textContent=names[provider.value]+' · Sambung API';
    el('ownConsent').checked=false;status.textContent='';showCost();
    if(wipe){
      for(const id of ['ownGeminiKey','ownURL','ownToken','ownMint'])el(id).value='';
@@ -41,6 +42,10 @@
  function render(){
    showCost();
    const ai=el('rphFreshAi').checked,on=!!provider.value;
+   el('aiSettings').hidden=!ai;
+   el('planSummary').hidden=on;
+   el('personalBrief').hidden=!on;
+   el('personalBrief').textContent=on?names[provider.value]+' · '+(model.value||'Sambung API'):'';
    box.hidden=!ai;el('ownBox').hidden=!on;
    el('ownGoogle').hidden=provider.value!=='gemini';el('ownGPT').hidden=provider.value!=='openai';
    el('aiPlan').hidden=!ai||on;
@@ -75,6 +80,10 @@
    account();
    if(!provider.value)return null;
    if(edit&&!el('rphFreshAi').checked)throw Error('Buka pilihan AI sebelum menyunting menggunakan API peribadi.');
+   if(!verified||!model.value||!el('ownConsent').checked||(provider.value==='gemini'&&mode()==='free'&&!tier.checked)){
+     el('aiSettings').open=true;
+     el('aiSettings').scrollIntoView?.({block:'nearest'});
+   }
    if(!verified||!model.value)throw Error('Uji API peribadi dan pilih model dahulu.');
    if(!el('ownConsent').checked)throw Error('Sahkan semakan privasi bahan di bahagian Laluan AI.');
    let billing={};
@@ -149,7 +158,7 @@
      model.replaceChildren(new Option('Pilih model',''),...list.map(m=>new Option(label(m),m)));
      const prev=remember(route.provider);
      if((!gem||limited)&&list.includes(prev))model.value=prev;
-     verified=true;showCost();model.disabled=false;status.textContent='Sambungan berjaya · '+list.length+' model.'+(gem?' *Free Tier hanya untuk projek percuma.':' Semak harga sebelum menggunakan.');
+     verified=true;render();model.disabled=false;status.textContent='Sambungan berjaya · '+list.length+' model.'+(gem?' *Free Tier hanya untuk projek percuma.':' Semak harga sebelum menggunakan.');
      if(route.provider==='openai')el('ownGPT').querySelector('details').open=false;
    }catch(e){if(revision===route.revision)status.textContent=e.message}
    finally{if(revision===route.revision){test.disabled=false;test.textContent='Uji & muat model'}}
@@ -182,7 +191,7 @@
  for(const id of ['ownToken','ownGeminiKey','ownURL'])el(id).oninput=()=>invalidate();
  cost.onchange=()=>{invalidate();status.textContent='Mod berubah. Tekan Uji & muat model.'};
  tier.onchange=()=>{revision++};
- model.onchange=()=>{revision++;if(provider.value==='gemini'&&mode()==='all')return;remember(provider.value,model.value)};
+ model.onchange=()=>{revision++;render();if(provider.value==='gemini'&&mode()==='all')return;remember(provider.value,model.value)};
  el('ownClear').onclick=()=>{invalidate(true);status.textContent='Rahsia sesi dipadam. Laluan peribadi kekal dipilih.'};
  test.onclick=check;
  el('ownCreate').onclick=()=>{

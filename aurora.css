@@ -239,3 +239,60 @@
  @keyframes rphWarmSpark{from{transform:rotate(19deg) scaleY(.222) rotate(180deg) translateX(63px) rotate(-180deg) scaleY(4.5)}to{transform:rotate(19deg) scaleY(.222) rotate(540deg) translateX(63px) rotate(-540deg) scaleY(4.5)}}
  @keyframes rphFloat{0%,100%{transform:translateY(1px) scaleX(1)}50%{transform:translateY(-6px) scaleX(.78);filter:drop-shadow(0 0 5px #57d9ff)}}
 }
+
+/* Keep routine actions together while advanced controls remain accessible. */
+@media screen{
+ #dashboard .hero .hero-actions{display:flex;flex-flow:row wrap;gap:8px;margin-top:14px;justify-content:flex-start}
+ #dashboard .hero .hero-actions button{min-height:44px;padding:0 14px;font-size:14px;width:auto;min-width:0}
+ #dashboard .hero .hero-actions .ghost{background:#ffffff12!important;color:#f8faff!important;border:1px solid #ffffff40!important}
+ #dashboard .quick-section{margin-block:14px}
+ #dashboard #dayRows>div:has(button){grid-template-columns:auto 1fr auto auto}
+ #dashboard #dayRows button{padding:6px 11px;min-height:42px;font-size:13px;width:auto}
+ .foldTools{margin:12px 0;padding:0 16px;border:1px solid var(--desk-rule);border-radius:16px;color:var(--desk-ink);background:var(--desk-paper)}
+ .foldTools>summary{padding:15px 0;font-size:15px;font-weight:700;cursor:pointer}
+ .foldTools[open]{padding-bottom:14px}
+ .foldTools>summary::marker{color:var(--accentdesk)}
+ #sources .mainUploads{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #sources .foldTools .card.panel{background:transparent;box-shadow:none;padding:12px}
+ #rph .flowTitle{display:flex;align-items:center;gap:10px;letter-spacing:-.025em;font-size:18px;color:var(--desk-ink);margin:0}
+ #rph .flowTitle b{display:grid;place-items:center;background:linear-gradient(140deg,#5767dd,#313e99);color:#fff!important;border-radius:10px;font-size:14px;width:30px;height:30px}
+ #rph #sourceReview+.flowTitle{padding-top:15px;margin-top:5px;border-top:1px solid var(--desk-rule)}
+ #rph #aiSettings :is(#ownAI,#aiPlan,#hubPrefs){margin:0;min-width:0;border:none;box-shadow:none;padding:0;background:transparent}
+ #rph #aiSettings #hubPrefs{margin-top:10px;border-radius:0;border-top:1px solid var(--desk-rule)}
+ #rph #aiSettings #hubPrefs>summary{min-height:44px}
+ #rph #aiSettings>summary [hidden],#rph #aiSettings[hidden],#rph #draftHeading[hidden],#rph .rphExports [hidden]{display:none!important}
+ #rph #aiSettings>summary span{color:var(--desk-quiet)}
+ #rph #aiSettings #planControls{padding-top:10px}
+ #rph #aiSettings :is(#ownAI,#hubPrefs) .prefGrid{margin:7px 0}
+ #rph #draftHeading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:22px 0 10px;scroll-margin-top:100px}
+ #rph #jumpActions{min-height:42px;width:auto;font-size:13px;padding:8px 12px}
+ #rph #fusionBar>span{display:none}
+ #rph #fusionBar{padding:0;background:transparent!important;border:none}
+ #rph #fusionOpen{width:100%}
+ #rph #rphPreview .rph-action-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ #rph #draftClassroom,#rph .rphExports{grid-column:1/-1;margin:0}
+ #rph .rphExports button{margin:4px 0}
+ #rph .rph-action-grid button{white-space:normal;overflow-wrap:anywhere}
+ #rph #hubCore:not([data-demo])[data-phase=idle] #hubOrb{height:115px}
+ #rph #hubCore:not([data-demo])[data-phase=idle] .stageLine{display:none}
+ #rph #hubCore:not([data-demo])[data-phase=idle] #hubPhase{font-size:14px;margin:0}
+ #rph #rphEmpty,#rph #sourceReview,#rph #aiSettings{scroll-margin-block:96px 116px}
+ #rph #rphPreview{scroll-margin-bottom:115px}
+}
+@media screen and (max-width:640px){
+ #dashboard .hero .hero-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #dashboard .hero .hero-actions button{padding:0 6px;width:100%;font-size:13px}
+ #dashboard .hero .hero-actions .primary{grid-column:1/-1;justify-content:center}
+ #dashboard #dayRows>div:has(button){grid-template-columns:auto 1fr auto;gap:3px 9px}
+ #dashboard #dayRows>div:has(button) time{grid-row:1/3}
+ #dashboard #dayRows>div:has(button) button{grid-column:3;grid-row:1/3}
+ #sources .mainUploads{grid-template-columns:1fr}
+ #rph #aiSettings .prefGrid{grid-template-columns:minmax(0,1fr)}
+ #rph #draftHeading{gap:6px}
+ #rph .flowTitle{font-size:16px;gap:7px}
+ #rph #jumpActions{font-size:12px;padding-inline:8px}
+ #rph #hubCore:not([data-demo])[data-phase=idle] .coreTop{left:10px}
+ #rph #hubCore:not([data-demo])[data-phase=idle] .coreTop small{font-size:9px}
+ #rph .rph-action-grid button{padding-inline:8px}
+}
+@media print{#draftHeading{display:none!important}}

@@ -1,7 +1,7 @@
 (()=>{
   'use strict';
   const get=id=>document.getElementById(id);
-  const panel=get('aiPlan'),provider=get('planSource'),model=get('planModel'),mode=get('planMode'),format=get('planFormat'),backup=get('planBackup'),status=get('planStatus');
+  const panel=get('aiSettings'),provider=get('planSource'),model=get('planModel'),mode=get('planMode'),format=get('planFormat'),backup=get('planBackup'),status=get('planStatus');
   const formats={standard:'Standard',compact:'Compact',professional:'Professional',observation:'Pencerapan',custom:'Templat Word'};
   const hints={
     balanced:'Utamakan model seimbang dalam provider pilihan.',
@@ -134,7 +134,13 @@
   get('planCode').onclick=e=>e.target.select();
   provider.onchange=()=>{search.value='';backup.value='';model.selectedIndex=-1;rebuild()};
   mode.onchange=format.onchange=model.onchange=backup.onchange=render;
-  const route=()=>{panel.hidden=!get('rphFreshAi').checked||!!window.rphPersonal?.active()};
+  const route=()=>{
+    panel.hidden=!get('rphFreshAi').checked;
+    get('aiPlan').hidden=panel.hidden||!!window.rphPersonal?.active();
+  };
+  get('ownProvider').addEventListener('change',()=>{
+    if(panel.open&&!get('ownProvider').value&&!items.length)load();
+  });
   get('rphRoute').addEventListener('change',route);
   document.addEventListener('DOMContentLoaded',route);
   window.rphPlan={reset,account,choice,formatLabel:key=>formats[key],extended:()=>!window.rphPersonal?.active()&&(mode.value==='premium'||!!backup.value),lock:on=>{locked=on;window.rphPersonal?.lock(on);render()}};
