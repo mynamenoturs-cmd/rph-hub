@@ -29,3 +29,19 @@ try{
  await assert.rejects(ctx.uploadBinary(file,'other/sub/dskp/wrong.pdf',()=>{}),/400/);
  assert.equal(store.size,2);
 }finally{globalThis.fetch=orig}
+// Production may supply only the private bucket. Verify access through the public portal project.
+const prod={RPH_SOURCE_FILES:env.RPH_SOURCE_FILES};
+const get=()=>api.onRequestPost({request:new Request('https://portal.test/api/source-files?action=ticket',{method:'POST',headers:{authorization:'Bearer test'}}),params:{},env:prod});
+let status='blocked';
+try{
+  globalThis.fetch=async (url,{headers})=>{
+    assert.equal(new URL(url).hostname,'syqhegxtwsjnkoutlwno.supabase.co');
+    assert.ok(headers.apikey.startsWith('sb_publishable_'));
+    assert.equal(headers.authorization,'Bearer test');
+    return Response.json(url.endsWith('/user')?user:[{status}]);
+  };
+  assert.equal((await get()).status,401);
+  status='allowed';
+  assert.deepEqual(await (await get()).json(),{useBearer:true});
+  assert.equal((await api.onRequestGet({request:new Request('https://portal.test/api/source-files'),env:prod})).status,401);
+}finally{globalThis.fetch=orig}

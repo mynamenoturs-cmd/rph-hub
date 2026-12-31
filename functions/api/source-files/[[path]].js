@@ -47,24 +47,26 @@ async function userFromTicket(ticket, env) {
   return { id: userId, email: '', auth: 'ticket' };
 }
 
+// Same public portal project as the teacher login. Never use client-supplied project settings.
+const RPH_PUBLIC_SUPABASE_URL = 'https://syqhegxtwsjnkoutlwno.supabase.co';
+const RPH_PUBLIC_SUPABASE_KEY = 'sb_publishable_OeKcLCfDnw7FlWrSjUXGfg_t1YAD-zP';
+
 async function allowedUserByBearer(request, env) {
   const token = request.headers.get('authorization') || '';
-  if (!token.startsWith('Bearer ') || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return null;
-  const tokenBytes = encoder.encode(token);
-  const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', tokenBytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  const cacheKey = new Request(`https://r2-auth-cache.invalid/${digest}`);
-  const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
-  const cached = edgeCache ? await edgeCache.match(cacheKey) : null;
-  if (cached) return cached.json();
-  const headers = { authorization: token, apikey: env.SUPABASE_ANON_KEY };
-  const user = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, { headers });
+  if (!token.startsWith('Bearer ')) return null;
+  const url = String(env.SUPABASE_URL || RPH_PUBLIC_SUPABASE_URL).replace(/\/$/, '');
+  const apikey = env.SUPABASE_ANON_KEY || RPH_PUBLIC_SUPABASE_KEY;
+  const headers = { authorization:token, apikey };
+  const signal = AbortSignal.timeout(15000);
+  const user = await fetch(`${url}/auth/v1/user`, { headers, signal });
   if (!user.ok) return null;
   const profile = await user.json();
-  const access = await fetch(`${env.SUPABASE_URL}/rest/v1/authorized_users?select=status&email=eq.${encodeURIComponent(profile.email || '')}`, { headers });
+  if (!profile?.id || !profile?.email) return null;
+  const email = encodeURIComponent(profile.email.trim().toLowerCase());
+  const access = await fetch(`${url}/rest/v1/authorized_users?select=status&email=eq.${email}`, { headers, signal });
   const rows = access.ok ? await access.json() : [];
   if (rows[0]?.status !== 'allowed') return null;
-  if (edgeCache) await edgeCache.put(cacheKey, json(profile, { headers: { 'cache-control': 'public, max-age=60' } }));
-  return profile;
+  return {id:profile.id};
 }
 
 async function allowedUser(request, env) {
