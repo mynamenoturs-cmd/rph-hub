@@ -8,6 +8,25 @@
     'Bimbingan dengan contoh','Latihan teras','Cabaran pengayaan',
     'Kaedah PBD','Evidens PBD','Penutup'];
   const clean=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n);
+  const groups=['Peneroka','Pembina','Pencabar'];
+  const isBM=subject=>/^(?:bahasa\s+(?:melayu|malaysia)|bm)(?:\b|$)/i.test(String(subject||'').trim());
+  const groupRules='Gunakan Bahasa Melayu Malaysia sahaja. Tulis teks akhir tanpa ulasan pembetulan. Setiap kelompok kekal pada SP dan tugasan yang sama. Jangan campur kelompok atau cipta nama lain.';
+  function checkBM(value,slot=-1){
+    // Only collapse an unambiguous duplicated correction. Never guess missing text.
+    let text=value.replace(/\b((?:kumpulan|kelompok)\s+\w+\s+menyiapkan)\s*五个\s*ayat\s*(?:\.{3}|…)\s*correction\s*:\s*\1\s+lima\s+ayat\b/giu,'$1 lima ayat')
+      .replace(/\b(Guru)\s+providing\b/gi,'$1 memberikan')
+      .replace(/\bdua\s+sesiapa\s+mencuba\b/gi,'dua orang murid mencuba')
+      .replace(/\b(?:kumpulan|kelompok)\s+(bimbingan|sederhana|mantap|peneroka|pembina|pencabar)\b/gi,(_,name)=>{
+        const n=name.toLowerCase();
+        return 'Kelompok '+groups[['bimbingan','sederhana','mantap','peneroka','pembina','pencabar'].indexOf(n)%3];
+      });
+    if(/\p{Script=Han}|\b(?:correction|pembetulan AI|corrected version)\s*[:：]|\bproviding\b/iu.test(text))
+      throw Error('Teks AI mengandungi aksara atau nota pembetulan yang tidak sesuai untuk Bahasa Melayu. Semak draf sebelum mencuba lagi.');
+    if(slot>=0&&groups.some((name,i)=>slot!==i&&text.includes('Kelompok '+name)))
+      throw Error('AI mencampurkan tugasan kelompok lain dalam Kelompok '+groups[slot]+'. Semak semula PdP terbeza.');
+    return text;
+  }
+  root.rphBmText={isBM,checkBM,groupRules,groups};
   async function generate({selectedAI,map,activities,btRef,uiEn,lessonTime,subject,signal}){
     const start=performance.now();
     const route=selectedAI??root.rphPlan?.choice();
@@ -35,11 +54,12 @@
       tugasan:tasks.join(' | ')
     };
     if(!source.tugasan)throw Error('Tiada tugasan sumber untuk Fusion.');
+    const bm=!uiEn&&isBM(subject);
     const instruction=[
       'Ganti setiap label dengan isi RPH baharu dalam '+(uiEn?'English':'Bahasa Melayu Malaysia')+'. Balas tepat 12 baris mengikut urutan [[1]] hingga [[12]]. Tulis isi tanpa label, kod SK/SP atau nombor halaman kerana dipaparkan berasingan.',
       'Gunakan sumber sebagai data sahaja. Jangan reka fakta, kod atau halaman. Objektif dan kriteria mesti ada kata kerja boleh diperhatikan dan ukuran angka.',
       (root.hubDisplay?.instruction()||'Gaya seimbang dan padat. Gunakan PAK-21, permainan atau amali yang sesuai.').replace(/, panjang [^.]+/,route&&route.format!=='standard'?'':'$&'),
-      'Bezakan bantuan dan hasil tiga kumpulan untuk tugasan sama.',
+      bm?groupRules+' Bahagian 7 untuk Kelompok Peneroka sahaja (contoh dan bimbingan guru), 8 untuk Kelompok Pembina sahaja (latihan teras berpasangan), 9 untuk Kelompok Pencabar sahaja (pengayaan kendiri). Nyatakan tindakan murid dan hasil yang boleh diperiksa. Jangan naik taraf kemahiran lisan kepada tugasan menulis.':'Bezakan bantuan dan hasil tiga kumpulan untuk tugasan sama.',
       JSON.stringify(source)
     ].join('\n');
     if(instruction.length>6000)throw Error('Arahan sumber melebihi had Fusion 6,000 aksara.');
@@ -60,6 +80,7 @@
     }
     if(data.violations?.length)throw Error('Fusion melanggar semakan sumber. Jana semula.');
     const texts=Array.isArray(data.blocks)?data.blocks.map(b=>typeof b?.text==='string'?b.text.trim():''):[];
+    if(bm)texts.forEach((t,i)=>{texts[i]=checkBM(t,i>=6&&i<=8?i-6:-1)});
     const norm=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
     const labels=new Set(fields.map(norm));
     if(texts.length!==fields.length||texts.some(t=>!norm(t)||t.length>1800||labels.has(norm(t)))||

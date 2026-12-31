@@ -49,6 +49,9 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  const {blocks}=JSON.parse(payload);
  if(mode!=='echo')blocks.forEach((b,i)=>b.text=i===0?'Murid dapat membaca 3 nama buah dengan tepat.':i===1?'Murid menyebut 3 nama buah dengan betul.':'Hasil buah '+i);
  if(mode==='partial')blocks.pop();
+ if(mode==='mixed')blocks[7].text='Kumpulan bimbingan menyebut ayat dan kumpulan mantap menyemak.';
+ if(mode==='han')blocks[6].text='Murid membaca 五个 ayat.';
+ if(mode==='notes')blocks[9].text='correction: semak ayat.';
  return Response.json({ok:true,blocks,model:'sample',violations:mode==='violation'?['SP']:[]},{status:mode==='auth'?401:200});
  };`].join('\n'),ctx);
  vm.runInContext(fs.readFileSync('rph-fresh-ai.js','utf8'),ctx);
@@ -72,9 +75,21 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
    assert.ok(r.hidden&&!r.active&&!r.text&&!r.localCalls,m);
    assert.equal(r.retry,!['gate','draft','missing'].includes(m),m);
  }
+ assert.match(ok.payload,/Kelompok Peneroka.*Kelompok Pembina.*Kelompok Pencabar/);
+ const {isBM,checkBM}=ctx.rphBmText;
+ assert.ok(isBM('Bahasa Melayu')&&isBM('BM'));
+ assert.ok(!isBM('Bahasa Cina')&&!isBM('English'));
+ assert.equal(checkBM('kumpulan mantap menyiapkan五个 ayat... correction: kumpulan mantap menyiapkan lima ayat secara bebas.',2),'Kelompok Pencabar menyiapkan lima ayat secara bebas.');
+ assert.equal(checkBM('Guru Providing cabaran. Kemudian dua sesiapa mencuba.'),'Guru memberikan cabaran. Kemudian dua orang murid mencuba.');
+ assert.equal(checkBM('Kumpulan sederhana membaca.',1),'Kelompok Pembina membaca.');
+ assert.equal(checkBM('Kumpulan bimbingan membaca.',0),'Kelompok Peneroka membaca.');
+ for(const m of ['mixed','han','notes']){
+   const r=await run(m);
+   assert.ok(r.hidden&&!r.active&&!r.text&&!r.localCalls,m);
+ }
  elements.rphFreshAi.checked=false;
  const local=await run('ok');
- assert.equal(local.calls,7);assert.equal(local.localCalls,1);assert.match(local.text,/LOCAL/);
+ assert.equal(local.calls,10);assert.equal(local.localCalls,1);assert.match(local.text,/LOCAL/);
  console.log('PASS pending, success before health, authorization, incomplete, echo, timeout, violation, stale selection, gate, Library');
 
 })().catch(e=>{console.error(e);process.exitCode=1});

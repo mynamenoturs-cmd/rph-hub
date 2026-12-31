@@ -40,7 +40,7 @@
     get('wordField').hidden=format.value!=='custom';
     get('backupField').hidden=mode.value==='premium';
     if(mode.value==='premium')backup.value='';
-    get('planHint').textContent=hints[mode.value]+' '+info[format.value]+(backup.value?' Jika gagal, sumber akan dihantar kepada provider sandaran. Kuota tambahan mungkin digunakan.':'')+(provider.value!=='worker'?' Data pengajaran dihantar kepada provider pilihan.':'');
+    get('planHint').textContent=hints[mode.value]+' Ketiga-tiga kelompok PdP dijana bersama. '+info[format.value]+(backup.value?' Jika gagal, sumber akan dihantar kepada provider sandaran. Kuota tambahan mungkin digunakan.':'')+(provider.value!=='worker'?' Data pengajaran dihantar kepada provider pilihan.':'');
     get('planSummary').textContent=[source?.name||'Xyrus',mode.value==='manual'?model.value||'Manual':mode.selectedOptions[0]?.textContent,formats[format.value]].join(' · ');
     get('planControls').disabled=locked;
     get('planLoad').disabled=loading;
@@ -101,7 +101,7 @@
       const id=model.value,rate=src?.rates?.[id];
       if(!src?.models.includes(id)||!rate||loading)throw Error('Muat semula model Xyrus dan pilih semula.');
       if(rate.special||rate.multiplier==null||rate.multiplier>1){
-        const msg=id+rateLabel(rate)+'\n'+(edit?'Setiap kelompok suntingan menggunakan kuota.':'Penjanaan ini menggunakan kuota Xyrus.')+' Teruskan?';
+        const msg=id+rateLabel(rate)+'\n'+(edit?'Setiap permintaan suntingan menggunakan kuota.':'Penjanaan ini menggunakan kuota Xyrus.')+' Teruskan?';
         if(!window.confirm(msg))throw Error('Dibatalkan. Tiada permintaan dihantar kepada model.');
         quotaAck=JSON.stringify([id,rate.multiplier,rate.special]);
       }

@@ -5,12 +5,16 @@ const el={rphPreview:{classList:{contains:()=>false},isConnected:true,contains:n
 let mode='ok',calls=0;
 const ctx={window:{toast(){}},document:{readyState:'loading',addEventListener(){},getElementById:k=>el[k],createElement:()=>({}),head:{appendChild(){}}},state:{currentGeneratedRph:{},client:{auth:{getSession:async()=>({data:{session:{access_token:'fake'}}})}}},AbortSignal,fetch:async(_,opts)=>{
  calls++;
- const {blocks}=JSON.parse(opts.body);
+ const {blocks,instruction}=JSON.parse(opts.body);
+ assert.match(instruction,/4=Peneroka, 5=Pembina, 6=Pencabar/);
+ if(mode==='badBM')return Response.json({ok:true,blocks:blocks.map(()=>({text:'五个'}))});
  assert.equal(blocks.length,6);
  assert.ok(blocks.every(b=>/^(source|support|core|challenge)/.test(b.text)));
  if(mode==='fail')return Response.json({error:'INVALID_MODEL_RESPONSE'},{status:502});
  return Response.json({ok:true,blocks:blocks.map((b,i)=>({text:i===1?'x'.repeat(100):'Baca '+i}))});
 }};
+vm.runInNewContext(fs.readFileSync('rph-fresh-ai.js','utf8'),ctx);
+ctx.getSubject=()=>({name:'Bahasa Melayu'});
 vm.runInNewContext(script,ctx);
 (async()=>{
  const {run,apply}=ctx.window.test,values=()=>nodes.map(n=>n.textContent),initial=values();
@@ -21,6 +25,8 @@ vm.runInNewContext(script,ctx);
  await run();apply();
  assert.equal(nodes[2].textContent,'Baca 0');
  for(const i of [0,1,3,8,9])assert.equal(nodes[i].textContent,initial[i]);
- const saved=values();mode='fail';await run();apply();assert.deepEqual(values(),saved);assert.equal(el.fusionApply.disabled,true);
+ const saved=values();mode='badBM';await run();
+ assert.match(el.fusionStatus.textContent,/aksara/);assert.equal(el.fusionApply.disabled,true);
+ assert.deepEqual(values(),saved);mode='fail';await run();apply();assert.deepEqual(values(),saved);assert.equal(el.fusionApply.disabled,true);
  console.log('PASS six PdP steps, single request, preview, stale edit, length and failure protection');
 })().catch(e=>{console.error(e);process.exitCode=1});

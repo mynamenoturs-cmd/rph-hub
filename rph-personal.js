@@ -12,7 +12,7 @@
    el('ownTierCheck').hidden=provider.value!=='gemini'||mode()!=='free'||!verified;
    el('ownCostNote').textContent=mode()==='free'
      ?'Hanya model dengan pilihan Free Tier. Portal tidak dapat menyemak bil projek. Kunci Paid Tier masih boleh dikenakan caj.'
-     :'Penapis dimatikan. Google boleh mengenakan caj untuk setiap permintaan, termasuk setiap kelompok suntingan.';
+     :'Penapis dimatikan. Google boleh mengenakan caj untuk setiap permintaan, termasuk setiap permintaan suntingan.';
  }
  function remember(key,value){
    if(!owner)return '';
@@ -89,7 +89,7 @@
    let billing={};
    if(provider.value==='gemini'){
      checkCost(model.value);
-     if(mode()==='all'&&!window.confirm('Gemini · '+model.value+'\n'+(edit?'Setiap kelompok suntingan boleh dicaj.':'Penjanaan ini boleh dicaj.')+' Teruskan dan terima kemungkinan caj API?'))
+     if(mode()==='all'&&!window.confirm('Gemini · '+model.value+'\n'+(edit?'Setiap permintaan suntingan boleh dicaj.':'Penjanaan ini boleh dicaj.')+' Teruskan dan terima kemungkinan caj API?'))
        throw Error('Dibatalkan. Tiada permintaan dihantar kepada Gemini.');
      billing={costMode:mode(),costAck:mode()==='free'?'free-project':'accept-charges'};
    }

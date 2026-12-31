@@ -158,6 +158,9 @@
     if(result)result.textContent='';
     setPhase('Menyemak sesi guru DELIMa…',{busy:true,done:0,total:batches.length});
     const previous=state.currentGeneratedRph;
+    const guard=window.rphBmText;
+    const bm=guard&&!previous?.uiEn&&typeof getSubject==='function'&&guard.isBM(getSubject(previous?.subjectId)?.name);
+    const groupIndex=node=>['support','core','challenge'].findIndex(k=>new RegExp('^'+k+'(?:[.]|Fallback)').test(node.getAttribute('data-rph-edit')||''));
     const merged={ok:true,blocks:blocks.map(b=>({...b})),changed:[],violations:[],ms:0};
     try{
       const route=window.rphPlan?.choice(true);
@@ -168,12 +171,16 @@
       for(let i=0;i<batches.length;i++){
         const batch=batches[i];
         setPhase('AI sedang menyunting bahagian '+(i+1)+' daripada '+batches.length+'…',{busy:true,done:i,total:batches.length});
+        const slots=batch.blocks.map((_,j)=>groupIndex(nodes[batch.start+j]));
+        const labels=slots.map((s,j)=>s<0?'':(j+1)+'='+guard?.groups[s]).filter(Boolean);
+        const guidance=bm?' '+guard.groupRules+(labels.length?' Blok '+labels.join(', ')+'.':''):'';
+        const suffix=instruction.length+guidance.length+(stepsOnly?160:0)<=2000?guidance:'';
         const response=await (route?.personal?window.rphPersonal.submit:(window.rphConnection?.submit||fetch))(BRIDGE,{
           method:'POST',
           headers:{'content-type':'application/json',authorization:'Bearer '+t},
-          body:JSON.stringify({route,blocks:batch.blocks,instruction:stepsOnly
+          body:JSON.stringify({route,blocks:batch.blocks,instruction:(stepsOnly
             ? instruction+'. Pendekkan setiap langkah kepada satu ayat ringkas tanpa mengubah tugasan, masa atau aras bimbingan. Kekalkan langkah yang sudah ringkas.'
-            : instruction}),
+            : instruction)+suffix}),
           signal:AbortSignal.timeout(route?.backup?140000:105_000)
         });
         const data=await response.json().catch(()=>({}));
@@ -185,7 +192,8 @@
         for(let j=0;j<data.blocks.length;j++){
           const b=data.blocks[j],index=batch.start+j;
           if(typeof b?.text!=='string'||!b.text.trim())throw Error('Jawapan suntingan tidak lengkap.');
-          const next=b.text.trim();
+          const raw=b.text.trim();
+          const next=bm&&raw!==blocks[index].text?guard.checkBM(raw,slots[j]):raw;
           if(stepsOnly&&next.length>=blocks[index].text.length)continue;
           if(next!==blocks[index].text){
             merged.blocks[index]={kind:'p',text:next};
