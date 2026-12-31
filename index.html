@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#0b1223" />
   <meta name="color-scheme" content="light" />
+  <meta name="apple-mobile-web-app-title" content="RPH Hub">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>RPH Hub · Portal Guru</title>
   <link rel="icon" type="image/png" sizes="192x192" href="hub-book-192.png">
   <link rel="apple-touch-icon" href="hub-book-192.png">
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style-v03334.css" />
-  <link rel="stylesheet" href="style-premium.css?v=20261231m" />
+  <link rel="stylesheet" href="style-premium.css?v=20261231n" />
   <script async src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" integrity="sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
   <script async src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
@@ -18,9 +20,9 @@
   <script async src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <link rel="stylesheet" href="hub-display.css?v=20261231m">
-  <link rel="stylesheet" href="workspace.css?v=20261231m">
-  <link rel="stylesheet" href="aurora.css?v=20261231m">
+  <link rel="stylesheet" href="hub-display.css?v=20261231n">
+  <link rel="stylesheet" href="workspace.css?v=20261231n">
+  <link rel="stylesheet" href="aurora.css?v=20261231n">
   <style>
     html:has(#hubLaunch:not([hidden])){background:#0b1223}
     #hubLaunch[hidden]{display:none!important}
@@ -41,6 +43,18 @@
     @keyframes orbitDash{to{stroke-dashoffset:-315}}
     @keyframes barLight{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
     @media(prefers-reduced-motion:reduce){#hubLaunch,#hubLaunch *,#hubLaunch i:after{animation:none;transition:none}}
+    [data-install-hub][hidden],#installNative[hidden]{display:none!important}
+    #gateInstall{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin:12px 0;min-height:48px}
+    #installGuide{box-sizing:border-box;width:min(calc(100vw - 28px),440px);max-height:85vh;max-height:85dvh;overflow:auto;margin:auto;padding:clamp(16px,5vw,26px);border-radius:24px;border:1px solid #8194ca62;color:#172440;background:#f7f9ff;line-height:1.55;overscroll-behavior:contain}
+    #installGuide header{position:static;display:flex;align-items:center;gap:12px;background:none;padding:0}
+    #installGuide h2{font-size:1.2rem;margin:0;flex:1}
+    #installGuide button{min-height:44px;min-width:44px;padding:9px 12px}
+    #installGuide details{border:1px solid #8299ce66;border-radius:15px;margin:10px 0;background:#708fff0d;padding:0 14px}
+    #installGuide summary{cursor:pointer;padding:14px 0;font-weight:750}
+    #installGuide ol{margin:0 0 16px;padding-left:20px}
+    #installGuide li+li{margin-top:8px}
+    #installGuide small{display:block;margin-top:16px;font-size:.85rem}
+    body.midnight #installGuide{color:#edf4ff;background:#132039}
   </style>
 </head>
 <body class="auth-locked">
@@ -143,8 +157,9 @@
         <p id="authGateMessage">Sila login sebelum mengakses RPH, data murid, Transit PBD, semakan buku dan fail sumber.</p>
         <button id="gateGoogleLogin" disabled type="button" class="google-login auth-primary"><span class="google-g">G</span><span>Teruskan dengan Google DELIMa</span></button>
         <div id="gateStatus" role="status" class="auth-status">Menyediakan log masuk DELIMa…</div>
-        <a id="gateRetry" href="./?login=20261231m">Muat semula jika tersekat</a>
+        <a id="gateRetry" href="./?login=20261231n">Muat semula jika tersekat</a>
         <a id="gateDirect" hidden>Teruskan ke Google</a>
+        <button type="button" id="gateInstall" class="ghost" data-install-hub hidden><img src="hub-book-192.png" width="28" height="28" alt="">Pasang aplikasi</button>
         <small>Hanya ID DELIMa guru <b>g-...@moe-dl.edu.my</b> dibenarkan. Akaun baharu akan berstatus <b>Menunggu Kelulusan Admin</b> sehingga diluluskan.</small>
       </div>
     </div>
@@ -169,6 +184,7 @@
       <div class="hud-nav-label">Pengurusan</div>
       <button data-go="setupdata"><svg class="nav-ico" aria-hidden="true"><use href="#ico-users"></use></svg><span>Subjek / Kelas / Murid</span></button>
       <button data-go="admin" class="admin-only hidden"><svg class="nav-ico" aria-hidden="true"><use href="#ico-shield"></use></svg><span>Admin Akses</span></button>
+      <button type="button" data-install-hub hidden><img src="hub-book-192.png" alt="" width="27" height="27"><span>Pasang aplikasi</span></button>
     </nav>
     <div class="hud-foot">
       <span id="connectionPill" class="pill demo">DIKUNCI</span>
@@ -179,6 +195,28 @@
       </div>
     </div>
   </aside>
+  <dialog id="installGuide" aria-labelledby="installTitle">
+    <form method="dialog">
+      <header><img src="hub-book-192.png" alt="" width="50" height="50"><h2 id="installTitle">Pasang RPH Hub</h2><button class="ghost" aria-label="Tutup panduan" type="submit">✕</button></header>
+      <p>Buka <b>rph-hub.pages.dev</b> terus dalam pelayar peranti.</p>
+      <button id="installNative" type="button" class="primary" hidden>Pasang sekarang</button>
+      <details data-platform="android">
+        <summary>Android · Chrome</summary>
+        <ol><li>Tekan menu <b>⋮</b> di penjuru kanan atas Chrome.</li><li>Pilih <b>Tambah pada skrin utama</b> (Add to Home screen).</li><li>Tekan <b>Pasang</b> (Install) dan sahkan. Jika hanya pilihan pintasan tersedia, pilih <b>Buat pintasan</b>.</li></ol>
+      </details>
+      <details data-platform="ios">
+        <summary>iPhone &amp; iPad · Safari</summary>
+        <ol><li>Dalam Safari, tekan <b>Kongsi</b> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 9H4v12h16V9h-4M12 15V2m-5 5 5-5 5 5"/></svg>. Jika perlu, buka menu <b>…</b> dahulu.</li><li>Pilih <b>Tambah ke Skrin Utama</b> (Add to Home Screen).</li><li>Aktifkan <b>Open as Web App</b> jika dipaparkan, kemudian tekan <b>Tambah</b> (Add).</li></ol>
+      </details>
+      <details data-platform="desktop">
+        <summary>Komputer · Chrome atau Edge</summary>
+        <p>Tekan ikon pemasangan di bar alamat atau cari pilihan <b>Pasang RPH Hub</b> dalam menu pelayar jika tersedia.</p>
+      </details>
+      <small>Sudah dipasang? Buka ikon buku dan kristal pada skrin utama. Log masuk DELIMa masih diperlukan.</small>
+    </form>
+  </dialog>
+  <script async src="rph-install.js?v=20261231n"></script>
+
 
   <header class="topbar">
     <button id="toggleHud" class="icon-btn" title="Tutup/Buka menu">☰</button>
@@ -466,7 +504,7 @@
           </div>
           <small id="rphModeInfo" aria-live="polite">Jana draf baharu daripada sumber sesi tanpa templat Library.</small>
         </fieldset>
-        <div id="ownWarning" role="status">Pilihan Gemini dan GPT belum dimuatkan. <a href="./?update=20261231m">Muat semula selepas simpan draf</a></div>
+        <div id="ownWarning" role="status">Pilihan Gemini dan GPT belum dimuatkan. <a href="./?update=20261231n">Muat semula selepas simpan draf</a></div>
         <details class="desk-row" id="aiSettings">
           <summary>Tetapan AI <span id="planSummary">Xyrus · Balanced · Standard</span><span id="personalBrief" hidden></span></summary>
         <fieldset id="ownAI" class="desk-row" hidden>
@@ -658,12 +696,12 @@
 
   <script>window.portalBoot?.step(24,"Memuatkan modul portal…")</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous"></script>
-  <script src="rph-connection.js?v=20261231m"></script>
-  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261231m"></script>
-  <script src="rph-weekly.js?v=20261231m"></script>
-  <script src="rph-plan.js?v=20261231m"></script>
-  <script src="rph-workspace.js?v=20261231m"></script>
-  <script src="rph-personal.js?v=20261231m"></script>
-  <script src="hub-display.js?v=20261231m"></script>
+  <script src="rph-connection.js?v=20261231n"></script>
+  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20261231n"></script>
+  <script src="rph-weekly.js?v=20261231n"></script>
+  <script src="rph-plan.js?v=20261231n"></script>
+  <script src="rph-workspace.js?v=20261231n"></script>
+  <script src="rph-personal.js?v=20261231n"></script>
+  <script src="hub-display.js?v=20261231n"></script>
 </body>
 </html>
