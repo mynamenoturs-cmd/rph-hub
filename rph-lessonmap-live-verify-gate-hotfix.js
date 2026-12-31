@@ -119,7 +119,7 @@ function blockerList(p){
   const base=(typeof state!=='undefined'&&state.lessonCandidate)||{};
   const pageOk=Boolean(meta.page_route_verified||base?.printed_page_mapping?.textbook?.verified);
   if(!pageOk)out.push('Muka surat tepat belum disahkan');
-  try{if(typeof suspiciousTitle==='function'&&suspiciousTitle(p?.title||''))out.push('Tajuk perlu semakan')}catch{}
+  try{if(typeof suspiciousTitle==='function'&&suspiciousTitle(p?.title||'')&&!(typeof matchedShortTitle==='function'&&matchedShortTitle(p)))out.push('Tajuk perlu semakan')}catch{}
   const allSp=String(p?.sp||'').split(',').map(x=>x.trim()).filter(Boolean),mainSp=String(meta.main_sp||'').trim();
   try{if(!(typeof validSpCode==='function'&&validSpCode(mainSp)&&allSp.includes(mainSp)))out.push('SP Utama belum sah')}catch{if(!mainSp||!allSp.includes(mainSp))out.push('SP Utama belum sah')}
   try{if(!(typeof isLogicalObjectiveText==='function'&&isLogicalObjectiveText(p?.objective)&&isLogicalObjectiveText(p?.success_criteria)))out.push('Objektif/Kriteria belum boleh ukur')}catch{}

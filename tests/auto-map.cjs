@@ -73,5 +73,46 @@ const ev={text:'Baca petikan'},candidate={weekExact:true,spCrosscheck:true,sk:'1
  assert.equal(await ctx.generateRphContent(),'new');
  assert.equal(analyses,2);
  assert.equal(writes,3);
+ let action,focus=false;
+ const filter={subject_id:'bm',year:1,academic_year:2026,week_no:42,session_no:1};
+ box.append=el=>{if(el.onclick)action=el.onclick};
+ Object.assign(ctx,{go(){},currentMapFilter:()=>filter,refreshWeekCoverage(){},invalidateLessonAnalysis(){},
+   fillLessonCandidate(x){assert.equal(x.title,'ibu')},buildLessonCandidate:async()=>({candidate:{
+     ...candidate,...filter,title:'ibu',evidence:{...candidate.evidence,meta:{...candidate.evidence.meta,title_match:{conflict:true}}}
+   }})});
+ inputs.mapTitle={focus(){focus=true},scrollIntoView(){}};
+ field.value='auto-session-1';
+ assert.equal(await ctx.prepareRphMap(args),null);
+ action();assert.equal(state.lessonCandidate.title,'Keep');
+ state.lessonCandidate=null;
+ action();assert.ok(focus);assert.equal(state.lessonCandidate.title,'ibu');
+ assert.equal(writes,3);
  console.log('Auto map checks passed');
 })();
+
+// Real title and approval rules for an exact M2/S2 page.
+{
+ const rules={validSpCode:ctx.validSpCode,isLogicalObjectiveText:Boolean,lessonMapWeekDisposition:ctx.lessonMapWeekDisposition};
+ vm.runInNewContext(part('function suspiciousTitle','function detectTitleFromContext')+
+   part('function sessionTitleMatch','async function buildLessonCandidate')+
+   part('function lessonSaveIssue','async function saveLessonMap')+
+   part('function matchedShortTitle','function autoMapPayload'),rules);
+ const row={id:'BM3-M02-S2',bt:{pages:[8]},title:'ibu',context:'BM3-M02-S2\nibu BT m/s 8'};
+ const page={printed_page:8,_pageVerified:true,content:'Membaca\nIbu\nBaca petikan.'};
+ const match=rules.sessionTitleMatch(row,page);
+ assert.equal(match.title,'Ibu');
+ const meta={...candidate.evidence.meta,stable_session_id:row.id,rpt_title:row.title,title_match:match};
+ const p={...candidate,subject_id:'bm',week_exact:true,sp_crosscheck:true,title:match.title,source_evidence:{...candidate.evidence,meta}};
+ assert.equal(rules.autoMapIssue(p),'');
+ for(const patch of [{title:'Air'},{textbook_page_start:9},{confidence_score:84},{sp_crosscheck:false}])
+   assert.ok(rules.autoMapIssue({...p,...patch}));
+ for(const patch of [{stable_session_id:'BM3-M02-S1'},{title_match:{conflict:true}},{dskp_codes_matched:[]}])
+   assert.ok(rules.autoMapIssue({...p,source_evidence:{...p.source_evidence,meta:{...meta,...patch}}}));
+ for(const patch of [{printed_page:9},{_pageVerified:false},{content:'Ibu saya'}])
+   assert.ok(!rules.sessionTitleMatch(row,{...page,...patch}).title);
+ const labelled={...row,title:'',context:'Tajuk: alam kita'};
+ assert.equal(rules.sessionTitleMatch(labelled,{...page,content:'Alam Kita'}).title,'Alam Kita');
+ assert.ok(rules.sessionTitleMatch(labelled,{...page,content:'Tajuk: Keluarga Saya'}).conflict);
+ for(const word of ['Membaca','Unit','1.2.3','SK','dan'])
+   assert.ok(!rules.sessionTitleMatch({...row,title:word,context:word},{...page,content:word}).title);
+}
