@@ -1,0 +1,77 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const js=fs.readFileSync('app-v03334-original.js','utf8');
+const part=(a,b)=>js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)));
+const field={value:'',options:[],add(o){this.options.push(o)}};
+const box={replaceChildren(){},append(x){if(x.textContent)this.reason=x.textContent}};
+const user={id:'t'},state={user,connected:true,access:{status:'allowed'},lessonMaps:[],lessonCandidate:{title:'Keep'}};
+let writes=0,selection='a',payload,failed=false;
+const query={select(){return this},abortSignal(){return this},async single(){return failed?{error:true}:{data:{...payload,id:'new'}}}};
+state.client={from(){return {insert(p){writes++;payload=p;return query}}}};
+const ctx={state,window:{},document:{createElement:()=>({})},$:id=>id==='#rphLessonMap'?field:box,
+ Option:function(text,value){this.value=value},isAdmin:()=>false,renderRphGate(){},logAudit:async()=>{},
+ validSpCode:x=>x==='1.1.1',isLogicalObjectiveText:Boolean,suspiciousTitle:()=>false,
+ scienceTaskPattern:()=>null,lessonMapWeekDisposition:()=>({blocked:false}),requireAuth:()=>true,
+ getChunksForSubject:async()=>[],weekCoverageFromRptChunks:()=>ctx.coverage};
+vm.runInNewContext(part('function lessonSaveIssue','async function saveLessonMap')+
+ part('function autoMapIssue','async function generateRph()')+
+ part('async function buildLessonCandidate','function fillLessonCandidate'),ctx);
+const session={id:'BM1-M42-S1',session:1,complete:true};
+const args={cls:{year:1,academic_year:2026},week:42,subjectId:'bm',route:{},selection:()=>selection,signal:new AbortController().signal};
+const ev={text:'Baca petikan'},candidate={weekExact:true,spCrosscheck:true,sk:'1.1',sp:'1.1.1',
+ title:'Buah',objective:'Baca dua ayat',success_criteria:'Dua ayat betul',source_activities:'Baca petikan dan jawab soalan.',
+ confidence_score:85,textbook_page_start:8,evidence:{rpt:ev,dskp:ev,textbook:ev,meta:{
+ session_exact:true,main_sp:'1.1.1',rpt_session_authoritative:true,stable_session_id:session.id,
+ week_source_complete:true,page_route_verified:true,declared_bt_pages:[8],textbook_printed_page:8,
+ rpt_sp_codes:['1.1.1'],dskp_codes_matched:['1.1.1']}}};
+(async()=>{
+ for(const coverage of [{nonTeaching:true},{sessions:[]},{sessions:[{...session,id:'Isnin'}]},
+    {sessions:[{...session,conflicting:true}]},{sessions:[session,{id:'BM1-M42-S2',session:2}]}]){
+   ctx.coverage=coverage;
+   assert.equal(await ctx.prepareRphMap(args),null);
+ }
+ assert.equal(field.options.length,2);
+ assert.equal(state.lessonCandidate.title,'Keep');
+ field.value='auto-session-1';
+ ctx.buildLessonCandidate=async()=>({candidate});
+ const prep=await ctx.prepareRphMap(args);
+ assert.equal(prep.p.session_no,1);
+ for(const patch of [{confidence_score:84},{sp_crosscheck:false},{week_exact:false},{objective:''}]){
+   assert.ok(ctx.autoMapIssue({...prep.p,...patch}));
+ }
+ for(const patch of [{dskp_codes_matched:[]},{page_route_verified:false},{declared_bt_pages:[7]},{week_source_complete:false}]){
+   assert.ok(ctx.autoMapIssue({...prep.p,source_evidence:{...prep.p.source_evidence,meta:{...prep.p.source_evidence.meta,...patch}}}));
+ }
+ selection='changed';await assert.rejects(ctx.saveAutoMap(prep,args.signal));selection='a';
+ state.lessonMaps=[{...prep.p,verification_status:'draft',title:'Edited',updated_at:'1'}];
+ assert.equal(await ctx.saveAutoMap(prep,args.signal),null);
+ assert.equal(writes,0);
+ state.lessonMaps=[];failed=true;assert.equal(await ctx.saveAutoMap(prep,args.signal),null);
+ assert.equal(state.lessonMaps.length,0);failed=false;
+ const saved=await ctx.saveAutoMap(prep,args.signal);
+ assert.equal(saved.verification_status,'verified');assert.equal(saved.teacher_id,'t');
+ assert.equal(saved.source_evidence.meta.verification_method,'automatic');
+ assert.equal(state.lessonMaps[0].id,'new');
+ // Exercise the real generation preflight up to the provider boundary.
+ const inputs={rphLessonMap:field,rphFreshAi:{checked:true},rphWeek:{value:'42'},rphEmpty:box,rphPreview:box};
+ box.classList={add(){},remove(){}};
+ field.value='';field.options=[];state.lessonMaps=[];
+ ctx.document.getElementById=id=>inputs[id]||{value:'x'};
+ ctx.$=s=>ctx.document.getElementById(s.slice(1));
+ let exact=0,analyses=0;
+ Object.assign(ctx,{getClass:()=>args.cls,getSubject:()=>({name:'BM'}),selectedRphSchedule:()=>null,
+   timetableLessonRoute:()=>({}),selectVerifiedLessonMap:()=>state.lessonMaps[0],
+   rphResolvedLessonTime:()=>'',withTimeout:p=>p,lessonPageEvidence:async()=>({bt:[{}]}),
+   buildSourceActivities:()=>({exactTextbookCount:exact,activities:['A']}),
+   validateRphMap:()=>({checks:[{ok:true}]}),toast(){},AbortController,
+   buildLessonCandidate:async f=>{analyses++;f.session_no=1;return {candidate}}});
+ ctx.window.__RPH_FRESH_AI__={generate(){},effectiveMap:m=>m};
+ vm.runInNewContext(part('async function generateRphContent','// Gate dahulu, kemudian gunakan')+'return map.id;}',ctx);
+ assert.equal(await ctx.generateRphContent(),null);
+ assert.equal(state.lessonMaps.length,0);
+ exact=1;
+ assert.equal(await ctx.generateRphContent(),'new');
+ assert.equal(await ctx.generateRphContent(),'new');
+ assert.equal(analyses,2);
+ assert.equal(writes,3);
+ console.log('Auto map checks passed');
+})();
