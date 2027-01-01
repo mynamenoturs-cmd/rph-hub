@@ -411,7 +411,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101e.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101f.','bad');
     return false;
   }
 }
@@ -1539,9 +1539,13 @@ function isLogicalObjectiveText(text=''){
 
 // Use the actual sentence type and skill in the textbook instruction, even
 // when OCR has split the DSKP description or wrapped the activity across lines.
-function bmSentenceOutcome(code,bookText,btPage,subjectId){
+function bmTextbookOutcome(code,bookText,btPage,subjectId){
   if(!btPage||!/\b(?:bahasa melayu|bm)\b/.test(normKey(getSubject(subjectId)?.name)))return null;
   const text=normalizeText(bookText).replace(/\s+/g,' ');
+  if(code==='3.1.1'&&/\bmenulis huruf dengan menggunakan tulisan berangkai\b/i.test(text))return {
+    objective:'Pada akhir PdP, murid dapat menulis sekurang-kurangnya tiga huruf dalam tulisan berangkai mengikut contoh pada halaman '+btPage+'.',
+    criteria:'Murid menulis sekurang-kurangnya tiga huruf dalam tulisan berangkai dengan bentuk dan arah goresan yang betul.'
+  };
   if(code==='1.1.1'&&/\bmendengar dan menyebut ayat tunggal[.!]/i.test(text))return {
     objective:'Pada akhir PdP, murid dapat mendengar dan menyebut semula sekurang-kurangnya dua ayat tunggal daripada dialog pada halaman '+btPage+' dengan betul.',
     criteria:'Murid menyebut semula dua ayat tunggal yang didengar dengan sebutan dan susunan perkataan yang betul.'
@@ -1555,7 +1559,7 @@ function bmSentenceOutcome(code,bookText,btPage,subjectId){
 function measurableObjective(mainDetail=null,bookText='',btPage=null,subjectId=null,year=1){
   if(!mainDetail?.code)return '';
   const lang=lessonLanguage(subjectId),code=String(mainDetail.code);
-  const sentence=bmSentenceOutcome(code,bookText,btPage,subjectId);
+  const sentence=bmTextbookOutcome(code,bookText,btPage,subjectId);
   if(sentence)return sentence.objective;
   const desc=standardDescriptionForObjective(mainDetail,bookText,subjectId);
   const d=cleanLearningStandardStatement(desc).toLowerCase();
@@ -1600,7 +1604,7 @@ function complementaryEvidenceText(details=[],bookText='',btPage=null,subjectId=
 function measurableCriteria(mainDetail=null,complementaryDetails=[],bookText='',btPage=null,subjectId=null,year=1){
   if(!mainDetail?.code)return '';
   const lang=lessonLanguage(subjectId),code=String(mainDetail.code);
-  const sentence=bmSentenceOutcome(code,bookText,btPage,subjectId);
+  const sentence=bmTextbookOutcome(code,bookText,btPage,subjectId);
   if(sentence)return sentence.criteria;
   const desc=standardDescriptionForObjective(mainDetail,bookText,subjectId);
   const d=cleanLearningStandardStatement(desc).toLowerCase();
@@ -2177,12 +2181,19 @@ function specialRptPeriod(text,week){
   }
   return null;
 }
+function showMapVerifyHelp(message){
+  const help=$('#mapVerifyHelp');
+  if(!help)return;
+  help.textContent=message;
+  help.hidden=!message;
+}
 function renderSpecialMap(cov,f){
   const gate=$('#mapAccuracyGate');
   if(!gate)return;
   const reason=cov.nonTeachingReason||'Minggu khas dalam RPT';
   gate.innerHTML='<strong>Minggu '+Number(f.week_no)+' · '+(cov.conflict?'Semak RPT':'Tiada RPH biasa')+'</strong><p>'+escapeHtml(reason)+'</p><small>'+(cov.conflict?'Semak versi RPT dalam Sumber sebelum meneruskan.':'Pilih minggu PdP untuk menjana RPH biasa. Skor padanan tidak dikira.')+'</small>';
   $('#verifyLessonMap').disabled=true;
+  showMapVerifyHelp(reason);
   $('#mapStatusPill').textContent=cov.conflict?'SEMAK RPT':'MINGGU KHAS';
 }
 function weekCoverageFromRptChunks(rptChunks=[],f=currentMapFilter()){
@@ -2426,7 +2437,17 @@ async function buildLessonCandidate(request){if(!requireAuth())return;
 }
 
 function fillLessonCandidate(c){const meta=(c.evidence||c.source_evidence||{}).meta||{},en=lessonLanguage(c?.subject_id||$('#mapSubject')?.value)==='en';$('#mapTitle').value=c.title||'';$('#mapSk').value=c.sk||'';$('#mapSp').value=c.sp||'';$('#mapMainSp').value=c.main_sp||meta.main_sp||String(c.sp||'').split(',')[0]?.trim()||'';$('#mapComplementarySp').value=c.complementary_sp||((meta.complementary_sp||[]).join?meta.complementary_sp.join(', '):meta.complementary_sp)||'';$('#mapObjective').value=c.objective||'';$('#mapCriteria').value=c.success_criteria||'';$('#mapComplementaryEvidence').value=c.complementary_evidence||meta.complementary_evidence||'';updateLessonMapLanguageUI();$('#mapBtStart').value=c.textbook_page_start||'';$('#mapBtEnd').value=c.textbook_page_end||'';$('#mapBaPage').value=en?String(c.activity_book_ref||'').replace(/^m\/s\s*/i,''):c.activity_book_ref||'';$('#mapProgression').value=c.progression_stage||meta.progression_stage||'application';$('#mapActivities').value=c.source_activities||'';const parserNotes=[c.diagnostics?.title,c.diagnostics?.activities].filter(Boolean),E=en?{rpt:'Scheme of Work • week/LS',dskp:'DSKP • standards cross-check',bt:"Student's Book • verified page",ba:'Workbook • reinforcement',review:'⚠ Parser review'}:{rpt:'RPT • minggu/SK/SP',dskp:'DSKP • cross-check standard',bt:'Buku Teks • halaman sebenar',ba:'Buku Aktiviti • pengukuhan',review:'⚠ Semakan parser'};$('#mapEvidence').innerHTML=evidenceCard(E.rpt,c.evidence?.rpt,!!c.evidence?.rpt,c.diagnostics?.rpt||'')+evidenceCard(E.dskp,c.evidence?.dskp,!!c.evidence?.dskp,c.diagnostics?.dskp||'')+evidenceCard(E.bt,c.evidence?.textbook,!!c.evidence?.textbook,c.diagnostics?.textbook||'')+(meta.activity_book_uploaded?evidenceCard(E.ba,c.evidence?.activity_book,!!c.evidence?.activity_book,c.diagnostics?.activity_book||''):'')+(parserNotes.length?`<div class="evidence-card miss"><div><b>${E.review}</b></div><p>${escapeHtml(parserNotes.join(' '))}</p></div>`:'');renderMapGate(c,false)}
-function renderMapGate(c,verified){const score=Number(c?.confidence_score||0),cls=score>=90?'good':score>=85?'warn':'bad',ev=c?.evidence||c?.source_evidence||{},meta=ev?.meta||{},en=lessonLanguage(c?.subject_id||$('#mapSubject')?.value)==='en',disposition=lessonMapWeekDisposition(c);const weekOk=Boolean(c?.weekExact??c?.week_exact),spOk=Boolean(c?.spCrosscheck??c?.sp_crosscheck),sessionOk=Boolean(c?.sessionExact??meta.session_exact),pageOk=Boolean(meta.page_route_verified||c?.printed_page_mapping?.textbook?.verified),titleOk=!suspiciousTitle(c?.title||''),activityOk=String(c?.source_activities||'').trim().length>12,objOk=isLogicalObjectiveText(c?.objective)&&isLogicalObjectiveText(c?.success_criteria),mainSp=String(c?.main_sp||meta.main_sp||'').trim(),allSp=String(c?.sp||'').split(',').map(x=>x.trim()).filter(Boolean),mainOk=validSpCode(mainSp)&&allSp.includes(mainSp),weeklyEnforced=Boolean(meta.week_coverage_enforced),weeklyOk=!weeklyEnforced||Boolean(c?.weeklySourceComplete??meta.week_source_complete);const ready=!disposition.blocked&&score>=85&&weekOk&&sessionOk&&spOk&&Boolean(ev?.textbook)&&pageOk&&titleOk&&objOk&&activityOk&&mainOk&&weeklyOk;const L=en?{week:'RPT week',coverage:'Week coverage',session:'Session grounded',sp:'LS/DSKP cross-check',book:"Student's Book",page:'Exact page',title:'Topic',main:'Main LS',obj:'Measurable Objective/Criteria',act:'Source activities',yes:'Teacher verified',no:'Not verified',verified:'VERIFIED',draft:'DRAFT'}:{week:'Minggu RPT',coverage:'Liputan minggu',session:'Sesi dipadankan',sp:'SK/SP cross-check',book:'Buku Teks',page:'Muka surat tepat',title:'Tajuk',main:'SP Utama',obj:'Objektif/Kriteria boleh ukur',act:'Aktiviti sumber',yes:'Disahkan guru',no:'Belum disahkan',verified:'DISAHKAN',draft:'DRAF'};$('#mapAccuracyGate').innerHTML=`<div class="gate-score ${cls}"><strong>${score}%</strong><span>Source Match</span></div><div class="gate-checks">${disposition.blocked?`<span>✕ ${escapeHtml(disposition.reason||'Minggu bukan PdP biasa')}</span>`:''}<span>${weekOk?'✓':'✕'} ${L.week}</span>${weeklyEnforced?`<span>${weeklyOk?'✓':'✕'} ${L.coverage} ${meta.week_source_complete_count||0}/${meta.week_expected_sessions||0}</span>`:''}<span>${sessionOk?'✓':'✕'} ${L.session}</span><span>${spOk?'✓':'✕'} ${L.sp}</span><span>${ev?.textbook?'✓':'✕'} ${L.book}</span><span>${pageOk?'✓':'○'} ${L.page}</span><span>${titleOk?'✓':'✕'} ${L.title}</span><span>${mainOk?'✓':'✕'} ${L.main}</span><span>${objOk?'✓':'✕'} ${L.obj}</span><span>${activityOk?'✓':'✕'} ${L.act}</span><span>${verified?'✓ '+L.yes:'○ '+L.no}</span></div>`;$('#mapStatusPill').textContent=disposition.blocked?'NO RPH':(verified?L.verified:L.draft);$('#mapStatusPill').classList.toggle('demo',!verified||disposition.blocked);const btn=$('#verifyLessonMap');if(btn){btn.disabled=disposition.blocked||(!ready&&!verified);btn.title=disposition.blocked?(en?'No regular RPH is required for this week':`RPH biasa tidak perlu: ${disposition.reason}`):(ready?(en?'All source-first requirements are complete':'Semua syarat source-first lengkap'):(weeklyEnforced&&!weeklyOk?(en?'Complete every RPT session in this week first':'Lengkapkan SK/SP dan aktiviti setiap sesi RPT minggu ini dahulu'):(en?'Complete the Main LS, Topic, measurable Objective/Criteria and Source Activities before verification':'Lengkapkan SP Utama, Tajuk, Objektif/Kriteria boleh ukur dan Aktiviti sumber sebelum sahkan')))}}
+function renderMapGate(c,verified){const score=Number(c?.confidence_score||0),cls=score>=90?'good':score>=85?'warn':'bad',ev=c?.evidence||c?.source_evidence||{},meta=ev?.meta||{},en=lessonLanguage(c?.subject_id||$('#mapSubject')?.value)==='en',disposition=lessonMapWeekDisposition(c);const weekOk=Boolean(c?.weekExact??c?.week_exact),spOk=Boolean(c?.spCrosscheck??c?.sp_crosscheck),sessionOk=Boolean(c?.sessionExact??meta.session_exact),pageOk=Boolean(meta.page_route_verified||c?.printed_page_mapping?.textbook?.verified),titleOk=!suspiciousTitle(c?.title||''),activityOk=String(c?.source_activities||'').trim().length>12,objOk=isLogicalObjectiveText(c?.objective)&&isLogicalObjectiveText(c?.success_criteria),mainSp=String(c?.main_sp||meta.main_sp||'').trim(),allSp=String(c?.sp||'').split(',').map(x=>x.trim()).filter(Boolean),mainOk=validSpCode(mainSp)&&allSp.includes(mainSp),weeklyEnforced=Boolean(meta.week_coverage_enforced),weeklyOk=!weeklyEnforced||Boolean(c?.weeklySourceComplete??meta.week_source_complete);const ready=!disposition.blocked&&score>=85&&weekOk&&sessionOk&&spOk&&Boolean(ev?.textbook)&&pageOk&&titleOk&&objOk&&activityOk&&mainOk&&weeklyOk;const L=en?{week:'RPT week',coverage:'Week coverage',session:'Session grounded',sp:'LS/DSKP cross-check',book:"Student's Book",page:'Exact page',title:'Topic',main:'Main LS',obj:'Measurable Objective/Criteria',act:'Source activities',yes:'Teacher verified',no:'Not verified',verified:'VERIFIED',draft:'DRAFT'}:{week:'Minggu RPT',coverage:'Liputan minggu',session:'Sesi dipadankan',sp:'SK/SP cross-check',book:'Buku Teks',page:'Muka surat tepat',title:'Tajuk',main:'SP Utama',obj:'Objektif/Kriteria boleh ukur',act:'Aktiviti sumber',yes:'Disahkan guru',no:'Belum disahkan',verified:'DISAHKAN',draft:'DRAF'};$('#mapAccuracyGate').innerHTML=`<div class="gate-score ${cls}"><strong>${score}%</strong><span>Source Match</span></div><div class="gate-checks">${disposition.blocked?`<span>✕ ${escapeHtml(disposition.reason||'Minggu bukan PdP biasa')}</span>`:''}<span>${weekOk?'✓':'✕'} ${L.week}</span>${weeklyEnforced?`<span>${weeklyOk?'✓':'✕'} ${L.coverage} ${meta.week_source_complete_count||0}/${meta.week_expected_sessions||0}</span>`:''}<span>${sessionOk?'✓':'✕'} ${L.session}</span><span>${spOk?'✓':'✕'} ${L.sp}</span><span>${ev?.textbook?'✓':'✕'} ${L.book}</span><span>${pageOk?'✓':'○'} ${L.page}</span><span>${titleOk?'✓':'✕'} ${L.title}</span><span>${mainOk?'✓':'✕'} ${L.main}</span><span>${objOk?'✓':'✕'} ${L.obj}</span><span>${activityOk?'✓':'✕'} ${L.act}</span><span>${verified?'✓ '+L.yes:'○ '+L.no}</span></div>`;$('#mapStatusPill').textContent=disposition.blocked?'NO RPH':(verified?L.verified:L.draft);$('#mapStatusPill').classList.toggle('demo',!verified||disposition.blocked);const btn=$('#verifyLessonMap');if(btn){btn.disabled=disposition.blocked||(!ready&&!verified);const missing=[
+    score<85&&(en?'Score < 85%':'Skor < 85%'),!weekOk&&L.week,!sessionOk&&L.session,!spOk&&L.sp,
+    !ev?.textbook&&L.book,!pageOk&&L.page,!titleOk&&L.title,!mainOk&&L.main,
+    !isLogicalObjectiveText(c?.objective)&&(en?'Objective':'Objektif'),
+    !isLogicalObjectiveText(c?.success_criteria)&&(en?'Success criteria':'Kriteria kejayaan'),
+    !activityOk&&L.act,!weeklyOk&&L.coverage
+  ].filter(Boolean);
+  const hint=objOk?'':(en?' Specify an action and a measurable target.':' Nyatakan tindakan murid dan sasaran yang boleh diukur.');
+  showMapVerifyHelp(!c||!btn.disabled?'':disposition.blocked?disposition.reason:
+    (en?'Check these before verifying — ':'Semak sebelum sahkan — ')+missing.join(' • ')+'.'+hint);
+  btn.title=disposition.blocked?(en?'No regular RPH is required for this week':`RPH biasa tidak perlu: ${disposition.reason}`):(ready?(en?'All source-first requirements are complete':'Semua syarat source-first lengkap'):(weeklyEnforced&&!weeklyOk?(en?'Complete every RPT session in this week first':'Lengkapkan SK/SP dan aktiviti setiap sesi RPT minggu ini dahulu'):(en?'Complete the Main LS, Topic, measurable Objective/Criteria and Source Activities before verification':'Lengkapkan SP Utama, Tajuk, Objektif/Kriteria boleh ukur dan Aktiviti sumber sebelum sahkan')))}}
 
 function formLessonPayload(status='draft'){const f=currentMapFilter(),base=state.lessonCandidate||{},mainSp=$('#mapMainSp').value.trim(),compSp=$('#mapComplementarySp').value.split(',').map(x=>x.trim()).filter(Boolean),compEvidence=$('#mapComplementaryEvidence')?.value.trim()||'',sourceActivities=$('#mapActivities').value.trim(),oldMeta=((base.evidence||base.source_evidence||{}).meta||{}),sciencePattern=scienceTaskPattern({subject_id:f.subject_id,title:$('#mapTitle').value.trim(),objective:$('#mapObjective').value.trim(),success_criteria:$('#mapCriteria').value.trim()},sourceActivities.split('\n'));const payload={...f,teacher_id:state.user?.id||'demo',title:$('#mapTitle').value.trim(),sk:$('#mapSk').value.trim(),sp:$('#mapSp').value.trim(),objective:$('#mapObjective').value.trim(),success_criteria:$('#mapCriteria').value.trim(),textbook_page_start:Number($('#mapBtStart').value)||null,textbook_page_end:Number($('#mapBtEnd').value)||null,activity_book_ref:$('#mapBaPage').value.trim(),progression_stage:$('#mapProgression').value,source_activities:sourceActivities,confidence_score:Number(base.confidence_score||0),verification_status:status,verified_at:status==='verified'?new Date().toISOString():null,source_evidence:{...(base.evidence||base.source_evidence||{}),meta:{...oldMeta,session_exact:Boolean(base.sessionExact??oldMeta.session_exact),main_sp:mainSp,complementary_sp:compSp,complementary_evidence:compEvidence,science_task_pattern:sciencePattern||undefined}},source_document_ids:base.source_document_ids||[],week_exact:Boolean(base.weekExact??base.week_exact),sp_crosscheck:Boolean(base.spCrosscheck??base.sp_crosscheck)};return payload}
 function lessonSaveIssue(p,status){
@@ -6755,7 +6776,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101e';
+const RPH_RUNTIME_RELEASE='20270101f';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
