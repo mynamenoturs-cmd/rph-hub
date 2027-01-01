@@ -276,3 +276,42 @@ const ev={text:'Baca petikan'},candidate={weekExact:true,spCrosscheck:true,sk:'1
  assert.equal(e.extractMurniWeekSessions(summary.replace('Minggu 3',''),2,{pai:true}).length,0);
  assert.equal(e.extractMurniWeekSessions('PAI3-M02-S1\nSP 3.1.1\nBT m/s 12',2,{pai:true})[0].id,'PAI3-M02-S1');
 }
+
+// Exercise Jana with the date and class mismatch, not the Lesson Map editor.
+(async()=>{
+ const cls={id:'sapphire',name:'3 Sapphire',year:3,academic_year:2026};
+ const subjects=[{id:'pi',code:'PAI',name:'PENDIDIKAN ISLAM'}];
+ const sources=['rpt','dskp','textbook'].map(source_type=>({id:source_type,source_type,year:3,academic_year:2027,
+   subject_id:'pi',storage_bucket:'r2',storage_path:'sample',metadata:{method:'docx'}}));
+ const state={sources,subjects,classes:[cls],user,access:{status:'allowed'},connected:true,lessonMaps:[],timetable:[]};
+ const nodes={};
+ const el=id=>nodes[id]??={value:'',options:[],classList:{add(){},remove(){},contains(){return true}},
+   replaceChildren(){},append(){},add(o){this.options.push(o)}};
+ for(const [k,v] of Object.entries({rphClass:cls.id,rphSubject:'pi',rphWeek:'2',rphDate:'2027-01-11'}))el(k).value=v;
+ el('rphFreshAi').checked=true;
+ const e={state,window:{JSZip:{}},console,AbortController,document:{getElementById:el,createElement:()=>({})},
+  $:s=>el(s.slice(1)),Option:function(text,value){this.value=value},getClass:()=>cls,requireAuth:()=>true,
+  isAdmin:()=>false,renderRphLessonOptions(){},renderRphGate(){},renderRphClassHelper(){},SOURCE_TYPES:{rpt:'RPT',dskp:'DSKP',textbook:'BT'},
+  selectedRphSchedule:()=>null,timetableLessonRoute:()=>({}),selectVerifiedLessonMap:()=>null,withTimeout:p=>p,
+  clearSourceReadCache(){},escapeHtml:s=>s};
+ const one=n=>js.split('\n').find(x=>x.startsWith('function '+n+'('))+'\n';
+ vm.runInNewContext(['normalizeText','getSubject','normKey','isScienceSubject','snippet','sourceRef','isIslamicEducationSubject','sourceCount'].map(one).join('')+
+  part('function renderRphBadges','async function getChunksForSubject')+
+  part('const SUBJECT_SOURCE_ALIASES','function sourceRef')+part('const STOPWORDS','async function saveLessonMap')+
+  part('function autoMapIssue','function generatedRphEditableElements'),e);
+ e.renderRphBadges();
+ assert.match(el('rphSourceBadges').innerHTML,/Sesi sumber 2027/);
+ assert.equal((el('rphSourceBadges').innerHTML.match(/class="source-badge have"/g)||[]).length,3);
+ const header=['Minggu','Sesi','Tajuk','Standard Pembelajaran','Buku Teks'];
+ const row=['٢','١','Adab Belajar','٣.١.١','١٢'];
+ assert.equal(e.paiWordRows([header,row],2).results[0].page,12);
+ assert.equal(e.paiWordRows([header,row],1).results.length,0);
+ assert.equal(e.paiWordRows([header,row.slice(0,4)],2).blocked,true);
+ let yearRead,weekRead;
+ e.getChunksForSubject=async(s,y,ay)=>{yearRead=ay;return [{doc:sources[0],document_id:'rpt',content:'Minggu 2\nJadual'}]};
+ e.readPaiWordWeek=async(d,w)=>{weekRead=w;return {content:'PAI3-M02-S1\nSP 3.1.1\nAdab Belajar\nBT m/s 12\nPAI3-M02-S2\nSP 3.1.2\nAdab Makan\nBT m/s 14'}};
+ await e.generateRph();
+ assert.equal(yearRead,2027);assert.equal(weekRead,2);
+ assert.deepEqual(el('rphLessonMap').options.map(o=>o.value),['auto-session-1','auto-session-2']);
+ console.log('PASS Jana RPH 3 Sapphire 2027, 3/3, Word fallback and session choice');
+})();

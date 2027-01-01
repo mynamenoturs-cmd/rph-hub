@@ -429,7 +429,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101j.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101k.','bad');
     return false;
   }
 }
@@ -1354,7 +1354,7 @@ function renderRphBadges(){const sub=$('#rphSubject')?.value,cls=getClass($('#rp
   x.subject_id===sub&&
   (!state.user||!x.teacher_id||x.teacher_id===state.user.id)&&
   (!x.academic_year||Number(x.academic_year)===ay)
-).length,baCount=sourceCount('activity_book',sub,year,ay),week=Number($('#rphWeek')?.value||1),maps=state.lessonMaps.filter(x=>x.subject_id===sub&&Number(x.year)===Number(year)&&Number(x.academic_year)===ay&&Number(x.week_no)===week&&x.verification_status==='verified').length;$('#rphSourceBadges').innerHTML='<span class="source-badge">Sesi sumber '+ay+'</span>'+required.map(k=>{const n=sourceCount(k,sub,year,ay);return `<span class="source-badge ${n?'have':''}">${n?'✓':'○'} ${SOURCE_TYPES[k]}${n?` ${n}`:''}</span>`}).join('')+`<span class="source-badge ${ttCount?'have':''}">${ttCount?'✓':'○'} Jadual Waktu${ttCount?` ${ttCount}`:''} <small>(opsyenal — auto-route)</small></span>`+`<span class="source-badge ${baCount?'have':''}">${baCount?'✓':'○'} Buku Aktiviti${baCount?` ${baCount}`:''} <small>(opsyenal)</small></span>`+`<span class="source-badge ${maps?'have':''}">${maps?'✓':'○'} Lesson Map Disahkan ${maps}</span>`;renderRphLessonOptions();renderRphGate(null)}
+).length,baCount=sourceCount('activity_book',sub,year,ay),week=Number($('#rphWeek')?.value||1),maps=state.lessonMaps.filter(x=>x.subject_id===sub&&Number(x.year)===Number(year)&&Number(x.academic_year)===ay&&Number(x.week_no)===week&&x.verification_status==='verified').length;$('#rphSourceBadges').innerHTML='<span class="field-note">Sesi sumber '+ay+'</span>'+required.map(k=>{const n=sourceCount(k,sub,year,ay);return `<span class="source-badge ${n?'have':''}">${n?'✓':'○'} ${SOURCE_TYPES[k]}${n?` ${n}`:''}</span>`}).join('')+`<span class="source-badge ${ttCount?'have':''}">${ttCount?'✓':'○'} Jadual Waktu${ttCount?` ${ttCount}`:''} <small>(opsyenal — auto-route)</small></span>`+`<span class="source-badge ${baCount?'have':''}">${baCount?'✓':'○'} Buku Aktiviti${baCount?` ${baCount}`:''} <small>(opsyenal)</small></span>`+`<span class="source-badge ${maps?'have':''}">${maps?'✓':'○'} Lesson Map Disahkan ${maps}</span>`;renderRphLessonOptions();renderRphGate(null)}
 
 async function getChunksForSubject(subjectId,year,academicYear=null){
   const docs=smartSourceDocs(subjectId,year,academicYear,['rpt','dskp']);if(!docs.length)return[];const ids=docs.map(x=>x.id),cacheKey=sourceReadCacheKey('chunks',docs);
@@ -2509,12 +2509,95 @@ function sessionTitleMatch(session,bt){
   if((r.length||possible(parsed))&&(/^BM3-/i.test(session.id)||(bt.doc&&knownBookProfile(bt.doc)?.family?.startsWith('bm-y3-'))))return {unconfirmed:true};
   return {};
 }
+// DOCX raw text loses table boundaries. For Jana RPH only, recover explicit
+// week, session, SP and printed-page columns from the same Word table.
+function paiWordRows(rows,week){
+  const results=[],weeks=new Set();
+  let columns=null,current=null,blocked=false;
+  const clean=v=>String(v||'').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'')
+    .replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16)).replace(/\s+/g,' ').trim();
+  for(const row of rows){
+    const cells=row.map(clean);
+    const w=cells.findIndex(x=>/^(?:minggu|week|ميڠ[ݢڬگ]و)(?:\s*[/&-]?\s*(?:tarikh|date))?$/i.test(x));
+    if(w>=0){
+      const locate=re=>cells.findIndex(x=>re.test(x));
+      columns={w,s:locate(/^(?:sesi|pelajaran|session|lesson)(?:\s+PdP)?$/i),
+        sp:locate(/^(?:SP|standard pembelajaran|ستندرد ڤمبلاجرن)(?:\s*\(SP\))?$/i),
+        bt:locate(/^(?:BT|buku teks|muka surat buku teks|m\/s BT|بوکو تيکس)(?:\s*\((?:BT|m\/s)\))?$/i),
+        title:locate(/^(?:tajuk|topik|تاجوق|bidang\s*\/\s*tajuk)$/i)};
+      current=null;continue;
+    }
+    if(!columns)continue;
+    const raw=cells[columns.w]||'';
+    if(raw||!row.merges?.includes(columns.w))current=Number(raw.match(/^(?:(?:minggu|week)\s*)?(\d{1,2})(?:$|\s+(?=Kump|Group|\d{1,2}[./-]))/i)?.[1])||null;
+    if(!current||current>53)continue;
+    weeks.add(current);
+    if(current!==Number(week))continue;
+    const codes=extractSkSp(cells[columns.sp]||'').spCodes;
+    const title=cells[columns.title];
+    const page=(cells[columns.bt]||'').match(/^(?:BT\s*)?(?:(?:m\/s|hlm\.?|halaman)\s*)?(\d{1,3})$/i);
+    const session=(cells[columns.s]||'').match(/^(?:sesi\s*)?(\d{1,2})$/i);
+    if(!title||/\b(?:BT|SP|BA|PAI\d+-M\d+-S\d+)\b/i.test(title)||codes.length!==1||!Number(page?.[1])||(columns.s>=0&&!Number(session?.[1]))||
+       /(?:cuti|ujian|peperiksaan|pentaksiran akhir|minggu transisi|UASA)/i.test(cells.join(' '))){
+      blocked=true;continue;
+    }
+    results.push({session:Number(session?.[1]||0),title,code:codes[0],page:Number(page[1])});
+  }
+  return {weeks:[...weeks],blocked,results};
+}
+async function readPaiWordWeek(doc,week){
+  const response=await r2Fetch(doc.storage_path);
+  const zip=await window.JSZip.loadAsync(await response.arrayBuffer());
+  const xml=await zip.file('word/document.xml')?.async('string');
+  if(!xml)throw Error('Jadual RPT Word tidak dapat dibaca.');
+  const tree=new DOMParser().parseFromString(xml,'application/xml');
+  if(tree.querySelector('parsererror'))throw Error('Format RPT Word tidak sah.');
+  const children=(node,name)=>Array.from(node.children).filter(n=>n.localName===name);
+  const attr=node=>Array.from(node.attributes).find(a=>a.localName==='val')?.value;
+  const tables=Array.from(tree.getElementsByTagNameNS('*','tbl')).map(tbl=>{
+    const rows=children(tbl,'tr').map(tr=>{
+      const row=[];
+      for(const cell of children(tr,'tc')){
+        const merge=cell.getElementsByTagNameNS('*','vMerge')[0];
+        if(merge&&attr(merge)!=='restart')(row.merges??=[]).push(row.length);
+        const value=children(cell,'p').map(p=>Array.from(p.getElementsByTagNameNS('*','t'),x=>x.textContent).join('')).join(' ');
+        row.push(value);
+        const span=cell.getElementsByTagNameNS('*','gridSpan')[0];
+        if(span)for(let i=1;i<Math.min(80,Number(attr(span)));i++)row.push('');
+      }
+      return row;
+    });
+    return paiWordRows(rows,week);
+  });
+  const results=tables.flatMap(t=>t.results);
+  const weeks=[...new Set(tables.flatMap(t=>t.weeks))].sort((a,b)=>a-b);
+  if(!results.length||tables.some(t=>t.blocked)||results.length>1&&results.some(x=>!x.session)||
+    new Set(results.map(x=>x.session)).size!==results.length)return {weeks};
+  const content=results.map(x=>['PAI'+doc.year+'-M'+String(week).padStart(2,'0')+'-S'+(x.session||1),
+    'SP '+x.code,x.title,'BT m/s '+x.page].join('\n')).join('\n\n');
+  return {weeks,content};
+}
 async function buildLessonCandidate(request){if(!requireAuth())return;
   const auto=request?.subject_id?request:null;
   const f=auto||currentMapFilter();if(!f.subject_id)return toast('Pilih subjek dahulu.');if(!auto)$('#mapEvidence').innerHTML='<div class="empty-small">Sedang cross-check sumber...</div>';
-  const chunks=await getChunksForSubject(f.subject_id,f.year,f.academic_year);const rptChunks=chunks.filter(x=>x.doc?.source_type==='rpt');const dskpChunks=chunks.filter(x=>x.doc?.source_type==='dskp');
+  const chunks=await getChunksForSubject(f.subject_id,f.year,f.academic_year);let rptChunks=chunks.filter(x=>x.doc?.source_type==='rpt');const dskpChunks=chunks.filter(x=>x.doc?.source_type==='dskp');
   if(!auto&&JSON.stringify(f)!==JSON.stringify(currentMapFilter()))return;
-  const weeklyCoverage=weekCoverageFromRptChunks(rptChunks,f);
+  let weeklyCoverage=weekCoverageFromRptChunks(rptChunks,f);
+  if(auto&&!weeklyCoverage.nonTeaching&&!weeklyCoverage.sessions?.length&&window.JSZip&&
+      typeof isIslamicEducationSubject==='function'&&isIslamicEducationSubject(f.subject_id)){
+    const docs=smartSourceDocs(f.subject_id,f.year,f.academic_year,['rpt']);
+    const doc=docs[0];
+    if(docs.length===1&&doc.subject_id===f.subject_id&&doc.storage_bucket==='r2'&&doc.storage_path&&doc.metadata?.method==='docx'){
+      $('#rphEmpty').textContent='Membaca jadual RPT Word untuk Minggu '+f.week_no+'…';
+      const table=await readPaiWordWeek(doc,f.week_no);
+      if(table.content){
+        rptChunks=[{doc,document_id:doc.id,chunk_no:0,content:table.content}];
+        weeklyCoverage=weekCoverageFromRptChunks(rptChunks,f);
+      }else if(table.weeks.includes(Number(f.week_no))){
+        return {reason:'RPT '+f.academic_year+' dan minggu dikesan. Tajuk, sesi, SP atau halaman Buku Teks belum dapat dipadankan dalam baris yang sama.'};
+      }
+    }
+  }
   if(auto){
     if(weeklyCoverage.nonTeaching)return {special:true,conflict:weeklyCoverage.conflict,reason:weeklyCoverage.nonTeachingReason||'Minggu bukan PdP biasa.'};
     const sessions=weeklyCoverage.sessions||[];
@@ -6960,7 +7043,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101j';
+const RPH_RUNTIME_RELEASE='20270101k';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
