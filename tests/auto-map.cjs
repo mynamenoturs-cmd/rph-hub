@@ -219,6 +219,25 @@ const ev={text:'Baca petikan'},candidate={weekExact:true,spCrosscheck:true,sk:'1
  assert.equal(env.bmTextbookOutcome('1.1.1','Membaca ayat majmuk.',7,'bm'),null);
  assert.equal(env.bmTextbookOutcome('2.1.1',pages.at(-1).content,7,'bm'),null);
  assert.match(env.bmTextbookOutcome('1.1.1','Mendengar dan menyebut ayat tunggal dan ayat majmuk',9,'bm').criteria,/satu ayat tunggal dan satu ayat majmuk/);
+ chunks[0].content='4\n02.02.2026 - 06.02.2026\n\nUNIT 2: Kejayaan Keluarga\n\nUsaha Gigih Datuk | SP 3.2.1 | BT 9 (Jilid 1)\n\n5\n09.02.2026 - 13.02.2026';
+ chunks[1].content='3.2.1 Membina dan menulis ayat.';
+ const noisy={...pages[0],page_no:15,content:'Menuli\n© ene Usaha Gigih Datuk\nNG lt\n@ Aktiviti\na Menulislagat berdasarkan rasa dan gambar\nHi ena'};
+ pages.push(noisy);
+ const w4={...filter,week_no:4,session_no:1};
+ const draft=(await env.buildLessonCandidate(w4)).candidate;
+ const p4=env.autoMapPayload(w4,draft);
+ assert.equal(env.autoMapIssue(p4),'');
+ assert.equal(p4.title,'Usaha Gigih Datuk');
+ assert.match(p4.objective,/ayat.*frasa dan gambar/);
+ assert.match(p4.source_activities,/ayat berdasarkan frasa dan gambar/i);
+ env.renderMapGate(draft,false);
+ assert.equal(env.$('#verifyLessonMap').disabled,false);
+ const fixed=env.applyKnownBookProfilePages([noisy])[0];
+ const proof={bt:[fixed],hasBA:false};
+ assert.equal(env.validateRphMap(p4,proof,env.buildSourceActivities(p4,proof,null)).score,100);
+ assert.equal(env.applyKnownBookProfilePages([fixed])[0].content,fixed.content);
+ for(const bad of [{...noisy,page_no:16},{...noisy,content:noisy.content.replace('Datuk','Ibu')},{...noisy,content:noisy.content+'\n5.1.1'}])
+   assert.equal(env.applyKnownBookProfilePages([bad])[0].content,bad.content);
  const other=env.extractMurniSummaryTableMarks(block.replace('Suria Pagi | SP 1.1.1 | BT 2 (Jilid 1)','SP 1.1.1 | BT 2 | Tajuk Asal'),2);
  assert.equal(other[0].titleHint,'Tajuk Asal');
  console.log('DOCX and source validation passed');

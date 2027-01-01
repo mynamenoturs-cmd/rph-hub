@@ -411,7 +411,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101g.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101h.','bad');
     return false;
   }
 }
@@ -1337,7 +1337,19 @@ const ENGLISH_Y2_SUPERMINDS_WEEK_GROUPS={
   9:[32,33,34,35,36]
 };
 function knownBookProfile(doc,unitNo=null){const hit=KNOWN_BOOK_PROFILES.find(x=>x.test(doc));if(!hit)return null;const r=unitNo&&hit.units[Number(unitNo)]?{start:hit.units[Number(unitNo)][0],end:hit.units[Number(unitNo)][1],method:'verified-book-profile'}:null;return {...hit,unitRange:r}}
-function applyKnownBookProfilePages(rows=[]){return (rows||[]).map(p=>{const profile=knownBookProfile(p.doc);if(!profile)return p;const printed=Number(p.page_no)+Number(profile.offset||0);if(profile.skipFront&&printed<=0)return {...p,printed_page:-1};return {...p,printed_page:printed>0?printed:Number(p.printed_page||p.page_no),page_offset:Number(profile.offset||0),page_mapping_confidence:100,page_mapping_method:'verified-book-profile-global'};})}
+// Printed p.9 checked visually against BM Tahun 3 SK Jilid 1, PDF p.15.
+// Only repair this paired OCR signature on the in-memory copy.
+function repairBmWritingPage(p,profile,printed){
+  if(profile.family!=='bm-y3-j1'||printed!==9||Number(p.page_no)!==15)return p;
+  const src=String(p.content||'');
+  const heading=/^[ \t]*(?:©\s*ene\s+)?Usaha Gigih Datuk[ \t]*$/im;
+  const task=/^[ \t]*(?:a\s+)?Menulislagat berdasarkan rasa dan gambar[ .\t]*$/im;
+  if(!heading.test(src)||!task.test(src)||!/\bAktiviti\b/i.test(src)||
+     (src.match(/\b\d{1,2}\.\d{1,2}\.\d{1,2}\b/g)||[]).some(code=>code!=='3.2.1'))return p;
+  return {...p,content:src.replace(heading,'Usaha Gigih Datuk')
+    .replace(task,'Menulis ayat berdasarkan frasa dan gambar.')};
+}
+function applyKnownBookProfilePages(rows=[]){return (rows||[]).map(p=>{const profile=knownBookProfile(p.doc);if(!profile)return p;const printed=Number(p.page_no)+Number(profile.offset||0);if(profile.skipFront&&printed<=0)return {...p,printed_page:-1};return {...repairBmWritingPage(p,profile,printed),printed_page:printed>0?printed:Number(p.printed_page||p.page_no),page_offset:Number(profile.offset||0),page_mapping_confidence:100,page_mapping_method:'verified-book-profile-global'};})}
 function bookFamilyForDoc(doc){const n=normKey(`${doc?.file_name||''} ${doc?.title||''}`);if(/super\s*minds?\s*1/.test(n))return'super-minds-1';if(/get\s*smart\s*plus\s*3/.test(n))return'get-smart-plus-3';if(/linus\s*book\s*2/.test(n))return'linus-book-2';return''}
 function sourceFamilyFromContext(text='',unit=null,subjectId=null){
   const n=normKey(text);
@@ -1542,6 +1554,10 @@ function isLogicalObjectiveText(text=''){
 function bmTextbookOutcome(code,bookText,btPage,subjectId){
   if(!btPage||!/\b(?:bahasa melayu|bm)\b/.test(normKey(getSubject(subjectId)?.name)))return null;
   const text=normalizeText(bookText).replace(/\s+/g,' ');
+  if(code==='3.2.1'&&/\bmenulis ayat berdasarkan frasa dan gambar\b/i.test(text))return {
+    objective:'Pada akhir PdP, murid dapat menulis sekurang-kurangnya dua ayat lengkap berdasarkan frasa dan gambar pada halaman '+btPage+'.',
+    criteria:'Murid menulis dua ayat lengkap. Setiap ayat menggunakan frasa yang diberi dan menerangkan tindakan dalam gambar dengan betul.'
+  };
   if(code==='3.1.1'&&/\bmenulis huruf dengan menggunakan tulisan berangkai\b/i.test(text))return {
     objective:'Pada akhir PdP, murid dapat menulis sekurang-kurangnya tiga huruf dalam tulisan berangkai mengikut contoh pada halaman '+btPage+'.',
     criteria:'Murid menulis sekurang-kurangnya tiga huruf dalam tulisan berangkai dengan bentuk dan arah goresan yang betul.'
@@ -6781,7 +6797,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101g';
+const RPH_RUNTIME_RELEASE='20270101h';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

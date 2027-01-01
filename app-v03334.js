@@ -2,8 +2,8 @@
 // Keeps the canonical app blob unchanged while loading small patches after it.
 document.write('<script src="rph-record-versions.js?v=safe-history-20261009j"><\/script>');
 document.write('<script src="rph-approved-library.js?v=safe-history-20261009j"><\/script>');
-document.write('<script src="app-v03334-original.js?v=fusion-20270101g-safe-history-20261009j"><\/script>');
-document.write('<script src="rph-fresh-ai.js?v=fusion-20270101g-fresh-ai-20261228a"><\/script>');
+document.write('<script src="app-v03334-original.js?v=fusion-20270101h-safe-history-20261009j"><\/script>');
+document.write('<script src="rph-fresh-ai.js?v=fusion-20270101h-fresh-ai-20261228a"><\/script>');
 document.write('<script src="rph-record-history-ui.js?v=safe-history-20261009j"><\/script>');
 document.write('<script src="rph-week-routing-hotfix.js?v=20261009i"><\/script>');
 document.write('<script src="lessonmap-review-hotfix.js?v=20260904a"><\/script>');
@@ -69,7 +69,7 @@ document.write('<script src="rph-science-year3-unit9-source-blueprint-hotfix.js?
 document.write('<script src="rph-science-year3-unit10-source-blueprint-hotfix.js?v=20261009i"><\/script>');
 document.write('<script src="rph-science-year3-timetable-session-hotfix.js?v=20261009i"><\/script>');
 document.write('<script src="rph-science-year3-revision-gate-hotfix.js?v=20261009i"><\/script>');
-document.write('<script src="rph-lessonmap-live-verify-gate-hotfix.js?v=20270101g"><\/script>');
+document.write('<script src="rph-lessonmap-live-verify-gate-hotfix.js?v=20270101h"><\/script>');
 document.write('<script src="rph-english-year2-unit5-source-blueprint-hotfix.js?v=20261009i"><\/script>');
 document.write('<script src="rph-english-year2-unit6-source-blueprint-hotfix.js?v=20261009i"><\/script>');
 document.write('<script src="rph-english-year2-unit7-source-blueprint-hotfix.js?v=20261009i"><\/script>');
@@ -112,5 +112,5 @@ document.write('<script src="rph-bm1-week37-source-plans.js?v=20261009i"><\/scri
 document.write('<script src="rph-bm1-week28-source-plans.js?v=20261009i"><\/script>');
 // Last-stage parity for BM2 W29 source-specific cards; no generator approval bypass.
 document.write('<script src="rph-bm2-week29-card-parity.js?v=20261010b"><\/script>');
-document.write('<script src="rph-fusion-edit.js?v=fusion-20270101g-fusion-ai-fresh-20261221a"><\/script>');
+document.write('<script src="rph-fusion-edit.js?v=fusion-20270101h-fusion-ai-fresh-20261221a"><\/script>');
 document.write('<script src="rph-open-generation.js?v=open-gen-20261227a"><\/script>');
