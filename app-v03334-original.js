@@ -430,7 +430,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101n.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101o.','bad');
     return false;
   }
 }
@@ -3182,7 +3182,7 @@ if(refl.text){lines.push('');lines.push(uiEn?'POST-LESSON REFLECTION':'REFLEKSI 
 function rphDocxParagraph(value='',opts={}){
   const rtl=/\p{Script=Arabic}/u.test(String(value));
   const text=String(value??'').split(/\r?\n/);
-  const runs=text.map((line,i)=>`${i?'<w:r><w:br/></w:r>':''}<w:r><w:rPr>${opts.bold?'<w:b/>':''}${opts.italic?'<w:i/>':''}<w:sz w:val="${opts.size||20}"/><w:szCs w:val="${opts.size||20}"/><w:color w:val="${opts.color||'1F2937'}"/><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/>${rtl?'<w:rtl/>':''}</w:rPr><w:t xml:space="preserve">${xmlEscape(line||' ')}</w:t></w:r>`).join('');
+  const runs=text.map((raw,index)=>(rtl?raw.split(/([0-9٠-٩۰-۹]+(?:[:./–—-][0-9٠-٩۰-۹]+)+)/):[raw]).map((line,i)=>`${index&&!i?'<w:r><w:br/></w:r>':''}<w:r><w:rPr>${opts.bold?'<w:b/>':''}${opts.italic?'<w:i/>':''}<w:sz w:val="${opts.size||20}"/><w:szCs w:val="${opts.size||20}"/><w:color w:val="${opts.color||'1F2937'}"/><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/>${rtl?(i%2?'<w:rtl w:val="0"/>':'<w:rtl/>'):''}</w:rPr><w:t xml:space="preserve">${xmlEscape(rtl&&i%2?'‎'+line+'‎':line||' ')}</w:t></w:r>`).join('')).join('');
   return `<w:p><w:pPr>${rtl?'<w:bidi/>':''}<w:jc w:val="${opts.align||(rtl?'right':'left')}"/><w:spacing w:before="${opts.before||0}" w:after="${opts.after??70}" w:line="${opts.line||270}" w:lineRule="auto"/>${opts.keepNext?'<w:keepNext/>':''}</w:pPr>${runs}</w:p>`;
 }
 function rphDocxCell(content='',opts={}){
@@ -3411,6 +3411,7 @@ async function buildDocxBlob(ctx){
     const hb=all.filter(b=>b.kind==='title'||b.kind==='subtitle'||/^ID:\s*\S/.test(b.text)).slice(0,3);
     hb.forEach(b=>body.push(rphDocxParagraph(b.text,{bold:b.kind==='title',size:b.kind==='title'?26:(b.kind==='subtitle'?19:15),color:b.kind==='title'?'0F5F58':(b.kind==='subtitle'?'374151':'8A8A8A'),align:b.kind==='p'?'left':'center',after:b.kind==='p'?160:60,keepNext:true})));
   } else {
+  if(map.paiDraft)body.push(rphDocxParagraph(map.paiDraft,{bold:true,color:'975700'}));
   body.push(rphDocxParagraph(title,{bold:true,size:30,color:'0F5F58',align:'center',after:70,keepNext:true}));
   body.push(rphDocxParagraph(`${sub?.name||''} • ${cls?.name||''} • ${uiEn?'Week':'Minggu'} ${week} • ${uiEn?'Lesson':'Sesi'} ${map.session_no||1}`,{bold:true,size:21,color:'374151',align:'center',after:180,keepNext:true}));
   }
@@ -3442,7 +3443,7 @@ async function buildDocxBlob(ctx){
     ...(Number(ped.phases?.[0]?.minutes)>0?[rphDocxLabelRow(uiEn?'Duration':'Masa',`${Number(ped.phases[0].minutes)} ${uiEn?'minutes':'minit'}`)]:[]),
     ...(ped.phases?.[0]?.check?[rphDocxLabelRow(uiEn?'Opening check':'Semakan awal',ped.phases[0].check)]:[])
   ],[2450,7188]));
-  body.push(rphDocxSection(uiEn?'D. SOURCE ACTIVITIES FROM THE BOOK':jawi?'D. اکتيۏيتي سومبر درڤد بوکو':'D. AKTIVITI SUMBER DARIPADA BUKU',uiEn));
+  body.push(rphDocxSection(map.paiDraft?'D. اکتيۏيتي ڤمبلاجرن':uiEn?'D. SOURCE ACTIVITIES FROM THE BOOK':jawi?'D. اکتيۏيتي سومبر درڤد بوکو':'D. AKTIVITI SUMBER DARIPADA BUKU',uiEn));
   body.push(rphDocxActivityTable(ped.sourceSteps,ped.anchor,uiEn));
   body.push(rphDocxSection(uiEn?'E. DIFFERENTIATED TEACHING AND LEARNING':jawi?'E. ڤڠاجرن دان ڤمبلاجرن تربېذا':'E. PDP TERBEZA',uiEn));
   const groups=uiEn?[
@@ -3568,6 +3569,8 @@ function showDriveSuccess(ctx,file,route){
   dlg.showModal();
 }
 async function ensureGeneratedRphDriveFile(ctx,token){
+  if(ctx?.map?.paiDraft){toast('Draf RPT sahaja. Lesson Map disahkan diperlukan.');return false}
+
   if(ctx!==state.currentGeneratedRph||token!==DRIVE_ACCESS_TOKEN)throw Error('Sesi Drive berubah.');
   if(ctx._drivePending)throw Error('Muat naik sedang berjalan.');
   ctx._drivePending=true;
@@ -3584,7 +3587,9 @@ async function ensureGeneratedRphDriveFile(ctx,token){
   }finally{ctx._drivePending=false;}
 }
 const driveOwners=new WeakMap();
-async function uploadGeneratedRphToDrive(){const ctx=state.currentGeneratedRph;if(!ctx)return toast('Generate RPH dahulu.');const btn=$('#uploadRphDrive');if(btn)btn.disabled=true;try{const mode=driveAccountMode();const current=String(state.user?.email||'').trim();toast(ctx.uiEn?(mode==='current'?`Connecting as ${current||'signed-in account'}…`:'Choose a Google account…'):(mode==='current'?`Menyambung sebagai ${current||'akaun login semasa'}…`:'Pilih akaun Google…'),5000);const token=await requestDriveToken(mode),{file,route}=await ensureGeneratedRphDriveFile(ctx,token);showDriveSuccess(ctx,file,route)}catch(e){const raw=String(e?.message||'');const origin=/origin_mismatch/i.test(raw)?(ctx.uiEn?' Add this site to Google OAuth Authorized JavaScript origins.':' Tambahkan laman ini pada Google OAuth Authorized JavaScript origins.') : '';toast((ctx.uiEn?'Google Drive upload failed: ':'Upload Google Drive gagal: ')+raw+origin,8000)}finally{if(btn)btn.disabled=false}}
+async function uploadGeneratedRphToDrive(){
+  if(state.currentGeneratedRph?.map?.paiDraft){toast('Draf RPT sahaja. Lesson Map disahkan diperlukan.');return false}
+const ctx=state.currentGeneratedRph;if(!ctx)return toast('Generate RPH dahulu.');const btn=$('#uploadRphDrive');if(btn)btn.disabled=true;try{const mode=driveAccountMode();const current=String(state.user?.email||'').trim();toast(ctx.uiEn?(mode==='current'?`Connecting as ${current||'signed-in account'}…`:'Choose a Google account…'):(mode==='current'?`Menyambung sebagai ${current||'akaun login semasa'}…`:'Pilih akaun Google…'),5000);const token=await requestDriveToken(mode),{file,route}=await ensureGeneratedRphDriveFile(ctx,token);showDriveSuccess(ctx,file,route)}catch(e){const raw=String(e?.message||'');const origin=/origin_mismatch/i.test(raw)?(ctx.uiEn?' Add this site to Google OAuth Authorized JavaScript origins.':' Tambahkan laman ini pada Google OAuth Authorized JavaScript origins.') : '';toast((ctx.uiEn?'Google Drive upload failed: ':'Upload Google Drive gagal: ')+raw+origin,8000)}finally{if(btn)btn.disabled=false}}
 
 async function listTeacherClassrooms(token){
   const courses=[];let pageToken='';
@@ -4087,6 +4092,8 @@ async function createClassroomDraft(token,courseId,ctx,file,topicId=''){
   return googleJson(`https://classroom.googleapis.com/v1/courses/${encodeURIComponent(courseId)}/courseWorkMaterials`,token,{method:'POST',body:JSON.stringify(classroomMaterialPayload(ctx,file,topicId))});
 }
 async function sendGeneratedRphToClassroom({auto=false}={}){
+  if(state.currentGeneratedRph?.map?.paiDraft){toast('Draf RPT sahaja. Lesson Map disahkan diperlukan.');return false}
+
   const ctx=state.currentGeneratedRph;if(!ctx)return toast('Generate RPH dahulu.');const courseId=$('#rphClassroomCourse')?.value,topicId=$('#rphClassroomTopic')?.value||'',course=CLASSROOM_COURSES.find(x=>x.id===courseId);if(!courseId){toast(auto?'Auto hantar belum dijalankan. Hubungkan dan pilih Google Classroom dahulu.':'Hubungkan dan pilih Google Classroom dahulu.',6000);return false}if(!course?.canPublish){toast('RPH hanya boleh dihantar ke Classroom yang anda ajar sebagai guru.',6000);return false}if(ctx.classroomDraftCourses?.includes(courseId)){toast('RPH ini sudah dihantar sebagai draf ke Classroom yang dipilih.',5000);return true}
   if(ctx._classBusy||(!auto&&ctx._saveFlowBusy))return false;
   ctx._classBusy=true;
@@ -5642,6 +5649,7 @@ function rphAdditionalRowsHtml(rows){
   return '<table class="rph-step-table rph-structured-details"><tbody>'+rows.map(([label,value])=>'<tr><th>'+escapeHtml(label)+'</th><td>'+escapeHtml(value)+'</td></tr>').join('')+'</tbody></table>';
 }
 function rphContentStatusLabel(ped,approved,uiEn){
+  if(ped?.paiDraft)return ped.fusion?'Draf AI · RPT · '+[...ped.fusion.tags,ped.fusion.model].join(' '):'Draf RPT tanpa AI';
   if(ped?.fusion){
     const {model,seconds}=ped.fusion;
     return [ped.fusion.personal?'API peribadi':'AI Fusion',...(ped.fusion.tags||[]),model||'Model tidak dilaporkan',seconds+' s','Lesson Map • SK/SP • Buku Teks',uiEn?'Draft for review':'Draf untuk semakan'].join(' • ');
@@ -6469,10 +6477,6 @@ async function saveAutoMap({p,check,stop},signal){
 
 async function generateRph(){
   if(!requireAuth())return;
-  if(window.paiDesk?.isTasmik()){
-    $('#paiPanel').scrollIntoView({block:'center'});
-    return toast('Tasmik menggunakan rekod individu. Tekan Jana draf Jawi daripada RPT.',6000);
-  }
   const btn=$('#generateRph'),box=$('#rphRoute')||$('#rphFreshAi');
   if(btn?.disabled)return;
   let selectedAI;
@@ -6515,8 +6519,18 @@ async function generateRph(){
   }finally{hud?.lock(false);job.abort();if(btn)btn.disabled=false;if(box)box.disabled=false}
 }
 async function generateRphContent(signal=new AbortController().signal,selectedAI){
-  const selection=()=>JSON.stringify(['rphClass','rphSubject','rphWeek','rphDate','rphSchedule','rphLessonMap','rphTime'].map(id=>document.getElementById(id)?.value).concat(state.user?.id));
+  const selection=()=>JSON.stringify(['rphClass','rphSubject','rphWeek','rphDate','rphSchedule','rphLessonMap','rphTime','paiChoice','paiGroup','paiSourceMode'].map(id=>document.getElementById(id)?.value).concat(state.user?.id));
   const classId=$('#rphClass').value,subjectId=$('#rphSubject').value,cls=getClass(classId),sub=getSubject(subjectId),week=Number($('#rphWeek').value),date=$('#rphDate').value,schedule=selectedRphSchedule(),route=timetableLessonRoute(classId,subjectId,date),scheduleRequired=!isAdmin();if(!cls||!sub)return toast('Pilih kelas dan subjek atau pilih Sesi Jadual Guru.');
+  if(typeof isIslamicEducationSubject==='function'&&isIslamicEducationSubject(subjectId)&&!window.paiDesk)throw Error('Modul PAI belum dimuatkan. Muat semula portal.');
+  const pai=window.paiDesk?.mode();
+  if(pai?.draft){
+    const selected=selection();
+    const ctx=await window.paiDesk.prepare({selectedAI,signal,cls,sub,date,classId,subjectId,route});
+    signal.throwIfAborted();
+    if(selected!==selection())throw Error('Pilihan sesi berubah. Jana semula.');
+    renderRphGate(ctx.validation);
+    return renderGeneratedBlocks(ctx);
+  }
   const chosenMap=$('#rphLessonMap')?.value||'';
   let map=chosenMap.startsWith('auto-session-')?null:selectVerifiedLessonMap(classId,subjectId,week,date);
   let pendingMap=null;
@@ -6525,6 +6539,7 @@ async function generateRphContent(signal=new AbortController().signal,selectedAI
     if(!pendingMap)return;
     map=pendingMap.p;
   }
+  if(pai)window.paiDesk.checkField(map,pai.type);
   const lessonTime=rphResolvedLessonTime(map,subjectId,schedule);
   if(isAdmin()&&$('#rphTime')){$('#rphTime').value=lessonTime;pendingMap?.syncTime()}
   const disposition=lessonMapWeekDisposition(map);if(disposition.blocked){state.currentGeneratedRph=null;renderRphGate(null);$('#rphEmpty').innerHTML=`<b>RPH biasa tidak dijana.</b><br>Minggu ${week} ialah ${escapeHtml(disposition.reason||'minggu bukan PdP biasa')} berdasarkan RPT.`;$('#rphEmpty').classList.remove('hidden');$('#rphPreview').classList.add('hidden');return toast(`Minggu ${week}: RPH biasa tidak diperlukan.`,5500)}
@@ -6812,17 +6827,20 @@ async function generateRphContent(signal=new AbortController().signal,selectedAI
 
 
 
-  const numbered=activities.map((a,i)=>`${i+1}. ${a}`).join('\n');const evidenceRefs=[...ev.bt.map(p=>`${p.doc?.file_name} ${uiEn?'p.':'m/s'} ${p.printed_page||p.page_no}`),...ev.ba.map(p=>`${p.doc?.file_name} ${uiEn?'p.':'m/s'} ${p.printed_page||p.page_no}`)];const teacherName=state.profile?.full_name||state.access?.display_name||state.user?.email||'—';
+  return renderGeneratedBlocks({activities,ev,uiEn,subjectId,sub,cls,date,lessonTime,week,map,freshAI,pedagogy,approvedContext,subjectRoute,exactWordSession,btRef,classId,validation,built});
+}
+function renderGeneratedBlocks({activities,ev,uiEn,subjectId,sub,cls,date,lessonTime,week,map,freshAI,pedagogy,approvedContext,subjectRoute,exactWordSession,btRef,classId,validation,built}){
+  const numbered=activities.map((a,i)=>`${i+1}. ${a}`).join('\n');const evidenceRefs=map.paiDraft?[map.paiDraft]:[...ev.bt.map(p=>`${p.doc?.file_name} ${uiEn?'p.':'m/s'} ${p.printed_page||p.page_no}`),...ev.ba.map(p=>`${p.doc?.file_name} ${uiEn?'p.':'m/s'} ${p.printed_page||p.page_no}`)];const teacherName=state.profile?.full_name||state.access?.display_name||state.user?.email||'—';
   const jawi=lessonLanguage(subjectId)==='jawi';
   const html=`<div class="rph-title" data-rph-renderer="ag-v1"><div class="eyebrow">${uiEn?'DAILY LESSON PLAN':jawi?'رانچڠن ڤڠاجرن هارين':'RANCANGAN PENGAJARAN HARIAN'} • SOURCE-FIRST</div><h2>${escapeHtml(sub.name)}</h2><b>${escapeHtml(cls.name)} • ${escapeHtml(date)} • ${escapeHtml(lessonTime||'—')} • ${uiEn?'Week':'Minggu'} ${week} • ${uiEn?'Lesson':'Sesi'} ${map.session_no}</b></div>
-  <div class="source-trace"><span>RPH A–G • ${freshAI?'':'Library / templat • '} ${escapeHtml(rphContentStatusLabel(pedagogy,Boolean(approvedContext),uiEn))}${map._runtime_bm_source_blueprint?' • BM1 SOURCE-FLOW V3':''}${pedagogy.sourcePlanBm1?' • PELAN SUMBER M'+map.week_no+' S'+map.session_no:''}${pedagogy.pkjrStatus?' • PKJR BELUM BERBUKTI':''}${pedagogy.sourcePlanTeacherReviewNeeded?' • PERLU SEMAKAN GURU':''}${map._runtime_bm_session_variant?' • EXACT-SESSION':''}</span><span>${escapeHtml((uiEn?'Actual session: ':'Sesi dipilih: ')+'M'+map.week_no+' S'+map.session_no+' • '+(map.title||'—'))}</span>${subjectRoute==='bm'&&Number(map.year)===1&&Number(map.week_no)===29&&Number(map.session_no)===2?`<span>${exactWordSession?'✓ PADAN WORD BM1 W29 S2':'Rujukan Word S2 tidak digunakan: semak pilihan sesi dan tempoh'}</span>`:''}<span>✓ ${uiEn?'Verified Lesson Map':'Lesson Map disahkan'}</span><span>Source Match ${map.confidence_score}%</span><span>${uiEn?"Student's Book":'BT'} ${escapeHtml(btRef)}</span><span>${uiEn?'Teacher timetable':'Jadual guru'} ✓</span></div>
+  <div class="source-trace"><span>RPH A–G • ${freshAI?'':'Library / templat • '} ${escapeHtml(rphContentStatusLabel(pedagogy,Boolean(approvedContext),uiEn))}${map._runtime_bm_source_blueprint?' • BM1 SOURCE-FLOW V3':''}${pedagogy.sourcePlanBm1?' • PELAN SUMBER M'+map.week_no+' S'+map.session_no:''}${pedagogy.pkjrStatus?' • PKJR BELUM BERBUKTI':''}${pedagogy.sourcePlanTeacherReviewNeeded?' • PERLU SEMAKAN GURU':''}${map._runtime_bm_session_variant?' • EXACT-SESSION':''}</span><span>${escapeHtml((uiEn?'Actual session: ':'Sesi dipilih: ')+'M'+map.week_no+' S'+map.session_no+' • '+(map.title||'—'))}</span>${subjectRoute==='bm'&&Number(map.year)===1&&Number(map.week_no)===29&&Number(map.session_no)===2?`<span>${exactWordSession?'✓ PADAN WORD BM1 W29 S2':'Rujukan Word S2 tidak digunakan: semak pilihan sesi dan tempoh'}</span>`:''}${map.paiDraft?'<span>'+escapeHtml(map.paiDraft)+'</span>':`<span>✓ ${uiEn?'Verified Lesson Map':'Lesson Map disahkan'}</span><span>Source Match ${map.confidence_score}%</span><span>${uiEn?"Student's Book":'BT'} ${escapeHtml(btRef)}</span><span>${uiEn?'Teacher timetable':'Jadual guru'} ✓</span>`}</div>
   <div class="rph-section" data-rph-section="A"><div class="rph-section-header"><span class="rph-section-num">A</span><h3>${uiEn?'Lesson Information':jawi?'معلومت ڤڠاجرن':'Maklumat Pengajaran'}</h3></div><div class="rph-section-body"><div class="rph-grid"><div>${uiEn?'Teacher':'Guru'}</div><div>${escapeHtml(teacherName)}</div><div>${uiEn?'Date':'Tarikh'}</div><div>${escapeHtml(date)}</div><div>${uiEn?'Teaching time':'Masa Mengajar'}</div><div>${escapeHtml(lessonTime||'—')}</div><div>${uiEn?'Week':'Minggu'}</div><div>${week}</div><div>${uiEn?'Subject':'Subjek'}</div><div>${escapeHtml(sub.name)}</div><div>${uiEn?'Class / Year':'Kelas / Tahun'}</div><div>${escapeHtml(cls.name)} / ${uiEn?'Year':'Tahun'} ${cls.year}</div></div></div></div><div class="rph-section" data-rph-section="B"><div class="rph-section-header"><span class="rph-section-num">B</span><h3>${uiEn?'Curriculum Alignment':jawi?'ڤنجاجرن کوريکولوم':'Penjajaran Kurikulum'}</h3></div><div class="rph-section-body"><div class="rph-grid"><div>${uiEn?'Topic / Focus':'Tajuk/Fokus'}</div><div data-rph-edit="title">${escapeHtml(map.title)}</div><div>${uiEn?'Content Standard':'Standard Kandungan'}</div><div data-rph-edit="sk">${escapeHtml(map.sk)}</div><div>${uiEn?'Main Learning Standard':'SP Utama / Main LS'}</div><div data-rph-edit="mainSp">${escapeHtml(map.source_evidence?.meta?.main_sp||String(map.sp||'').split(',')[0]||'—')}</div><div>${uiEn?'Complementary Learning Standard(s)':'SP Sokongan / Complementary LS'}</div><div data-rph-edit="complementarySp">${escapeHtml(Array.isArray(map.source_evidence?.meta?.complementary_sp)?map.source_evidence.meta.complementary_sp.join(', '):(map.source_evidence?.meta?.complementary_sp||'—'))}</div><div>${uiEn?'All Learning Standards':'Semua Standard Pembelajaran'}</div><div data-rph-edit="allSp">${escapeHtml(map.sp)}</div><div>${uiEn?'Learning Objective':jawi?'اوبجيکتيف':'Objektif'}</div><div data-rph-edit="objective">${escapeHtml(map.objective||(uiEn?'Complete the Learning Objective in the verified Lesson Map.':'Objektif perlu dilengkapkan pada Lesson Map berdasarkan SP.'))}</div><div>${uiEn?'Success Criteria':jawi?'کريتيريا کجاياءن':'Kriteria Kejayaan'}</div><div data-rph-edit="successCriteria">${escapeHtml(map.success_criteria||(uiEn?'Complete the Success Criteria in the verified Lesson Map.':'Kriteria kejayaan perlu dilengkapkan pada Lesson Map.'))}</div><div>${uiEn?'Stage of Learning':'Perkembangan Pelajaran'}</div><div>${escapeHtml(uiEn?({introduction:'Introduction',guided:'Guided practice',application:'Application',assessment:'Assessment / Reinforcement',enrichment:'Enrichment'}[map.progression_stage]||map.progression_stage):stageLabel(map.progression_stage))}</div><div>${uiEn?"Student's Book reference":'Rujukan Buku Teks'}</div><div>${escapeHtml(btRef)}</div>${map.source_evidence?.meta?.activity_book_uploaded?`<div>${uiEn?'Workbook':'Buku Aktiviti'}</div><div>${escapeHtml(map.activity_book_ref||'—')}</div>`:''}</div></div></div>
   <div class="rph-section" data-rph-section="C">
   <div class="rph-section-header"><span class="rph-section-num">C</span><h3>${uiEn?'Set Induction':jawi?'سيت ايندوکسي':'Set Induksi'}</h3></div><div class="rph-section-body">${rphInductionHtml(pedagogy,uiEn)}${rphInductionExtraHtml(pedagogy,uiEn)}</div></div>
 
   <div class="rph-section" data-rph-section="D">
-  <div class="rph-section-header"><span class="rph-section-num">D</span><h3>${uiEn?'Source Activities from the Book':jawi?'اکتيۏيتي سومبر درڤد بوکو':'Aktiviti Sumber daripada Buku'}</h3></div><div class="rph-section-body">
-  <div class="rph-activity-block"><div class="rph-activity-label">${uiEn?'Source Activities from the Book':jawi?'اکتيۏيتي سومبر درڤد بوکو':'Aktiviti Sumber daripada Buku'}</div><div class="rph-source-badge">📖 ${uiEn?'Based on':'Berdasarkan'} ${escapeHtml(btRef)}</div><div>${rphSourceStepsHtml(pedagogy.sourceSteps,pedagogy.anchor,uiEn,'source')}</div><div class="rph-source-links"><span class="rph-source-tag">${uiEn?'RPT':'RPT'}</span><span class="rph-source-tag">${uiEn?'DSKP':'DSKP'}</span><span class="rph-source-tag">${uiEn?'Student\'s Book':'Buku Teks'}</span>${map.source_evidence?.meta?.activity_book_uploaded?`<span class="rph-source-tag">${uiEn?'Workbook':'Buku Aktiviti'}</span>`:''}</div></div>
+  <div class="rph-section-header"><span class="rph-section-num">D</span><h3>${map.paiDraft?'اکتيۏيتي ڤمبلاجرن':uiEn?'Source Activities from the Book':jawi?'اکتيۏيتي سومبر درڤد بوکو':'Aktiviti Sumber daripada Buku'}</h3></div><div class="rph-section-body">
+  <div class="rph-activity-block"><div class="rph-activity-label">${map.paiDraft?'اکتيۏيتي ڤمبلاجرن':uiEn?'Source Activities from the Book':jawi?'اکتيۏيتي سومبر درڤد بوکو':'Aktiviti Sumber daripada Buku'}</div><div class="rph-source-badge">📖 ${uiEn?'Based on':'Berdasarkan'} ${map.paiDraft?'RPT':escapeHtml(btRef)}</div><div>${rphSourceStepsHtml(pedagogy.sourceSteps,pedagogy.anchor,uiEn,'source')}</div><div class="rph-source-links"><span class="rph-source-tag">${uiEn?'RPT':'RPT'}</span>${map.paiDraft?'':`<span class="rph-source-tag">${uiEn?'DSKP':'DSKP'}</span><span class="rph-source-tag">${uiEn?'Student\'s Book':'Buku Teks'}</span>`}${map.source_evidence?.meta?.activity_book_uploaded?`<span class="rph-source-tag">${uiEn?'Workbook':'Buku Aktiviti'}</span>`:''}</div></div>
 
   </div></div>
 
@@ -6859,7 +6877,9 @@ async function generateRphContent(signal=new AbortController().signal,selectedAI
     const edit=document.getElementById('editGeneratedRph');if(edit){edit.disabled=true;edit.textContent='Kandungan diluluskan dikunci; catatan/refleksi disimpan sebagai versi';}
     state.currentGeneratedRph.html=host.innerHTML;
   }
-  ensureRphClassroomBrowser();updateClassroomAssignmentActions();
+  if(map.paiDraft){
+    $('#rphPreview').querySelectorAll('#saveGeneratedRph,#uploadRphDrive,#sendRphClassroom,#draftClassroom').forEach(n=>n.remove());
+  }else{ensureRphClassroomBrowser();updateClassroomAssignmentActions()}
   $('#draftClassroom')?.addEventListener('click',()=>{
     if(state.currentGeneratedRph?.editMode)toggleGeneratedRphEdit();
     document.querySelector('[data-desk="rphCloudPane"]')?.click();
@@ -6939,6 +6959,8 @@ function toggleGeneratedRphEdit(){
 }
 
 async function saveGeneratedRphRecord(ctx){
+  if(ctx?.map?.paiDraft){toast('Draf RPT sahaja. Lesson Map disahkan diperlukan.');return false}
+
   if(!requireAuth())return false;
   if(!ctx?.map){toast('Jana atau pilih RPH dahulu.');return false;}
   const api=window.RphRecordVersions;
@@ -6974,6 +6996,8 @@ async function saveGeneratedRphRecord(ctx){
 }
 
 async function saveGeneratedRphAndMaybeClassroom(ctx){
+  if(ctx?.map?.paiDraft){toast('Draf RPT sahaja. Lesson Map disahkan diperlukan.');return false}
+
   if(!ctx||ctx._saveFlowBusy||ctx._classBusy)return false;
   const save=$('#saveGeneratedRph');
   const drive=$('#hubDriveAuto'),classroom=$('#rphClassroomAuto');
@@ -7186,7 +7210,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101n';
+const RPH_RUNTIME_RELEASE='20270101o';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
