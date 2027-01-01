@@ -86,7 +86,7 @@ if(typeof prevRenderWeekCoverage==='function')window.renderWeekCoverage=function
     const note=document.createElement('p');
     note.className='field-note';
     note.dataset.timetableSessionPolicy='1';
-    note.textContent=`Jadual sebenar 2026: ${limit} sesi seminggu. Slot tambahan dalam RPT/mapping ialah source pool sahaja dan tidak menjadi Lesson Map/RPH tambahan.`;
+    note.textContent=`Had Lesson Map bagi subjek ini ialah ${limit} sesi seminggu. Semak jadual kelas di Sumber → Jadual guru.`;
     box.appendChild(note);
   }
   return out;
@@ -100,7 +100,7 @@ if(typeof prevSaveLessonMap==='function')window.saveLessonMap=async function(sta
   const sessionNo=Number(document.querySelector('#mapSession')?.value||1);
   const limit=auditedSessions(subjectId);
   if(limit&&sessionNo>limit){
-    if(typeof toast==='function')toast(`Sesi ${sessionNo} tidak wujud dalam jadual sebenar. Subjek ini mempunyai ${limit} sesi seminggu.`,6500);
+    if(typeof toast==='function')toast(`Sesi ${sessionNo} melebihi had Lesson Map sebanyak ${limit} sesi seminggu.`,6500);
     return;
   }
   return prevSaveLessonMap(status);
