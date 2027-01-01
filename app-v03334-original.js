@@ -321,6 +321,7 @@ function clearProtectedState(){
   clearSourceReadCache();
   referenceLibrariesLoaded=false;
   state.rphActivityLibrary=[];state.rphSubjectPedagogy=[];state.rphInductionLibrary=[];
+  state.paiTasmik=[];window.paiDesk?.reset();
   state.classes=[];state.subjects=[];state.standards=[];state.students=[];state.transit=[];state.books=[];state.rpt=[];state.sources=[];state.sourceChunks=[];state.sourcePages=[];state.timetable=[];state.lessonMaps=[];state.rphRecords=[];state.rphRecordVersions=[];state.rphLegacyRecords=[];state.rphVersionReadError=null;state.currentGeneratedRph=null;state.activityHistory=[];state.studentPreview=[];state.detectedStandards=[];state.lessonCandidate=null;state.adminUsers=[];state.sessionLogs=[];
 }
 function lockApp(message='Login guru diperlukan.'){
@@ -429,7 +430,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101m.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101n.','bad');
     return false;
   }
 }
@@ -512,7 +513,7 @@ function renderRphAccessSelectors(){
   }
 
   const ay=Number(String($('#rphDate')?.value||today).slice(0,4));
-  const own=state.timetable.filter(x=>
+  const own=[...state.timetable,...(state.paiTasmik||[])].filter(x=>
     (!state.user||!x.teacher_id||x.teacher_id===state.user.id)&&
     (!x.academic_year||Number(x.academic_year)===ay)
   );
@@ -824,6 +825,7 @@ function syncTimetableDelimaAccount(){
 }
 
 async function loadMySchoolTimetable(legacyRows=[]){
+  state.paiTasmik=[];
   if(!state.client||!state.user){
     state.timetable=legacyRows;
     return;
@@ -861,11 +863,14 @@ async function loadMySchoolTimetable(legacyRows=[]){
     id:`school:${r.id}`,
     teacher_id:state.user.id,
     class_id:matchClassValue(r.class_name,null),
-    subject_id:matchSubjectValue(r.subject_code,null),
+    subject_id:/^(?:PI(?:QURAN|JAWI|ULUM)?|TAS|TASMIK|KHATAM)$/.test(String(r.subject_code).toUpperCase().replace(/[^A-Z]/g,''))?
+      uniqueSubjects().find(s=>isIslamicEducationSubject(s.id))?.id||matchSubjectValue(r.subject_code,null):matchSubjectValue(r.subject_code,null),
     _schoolMaster:true
   })).filter(r=>r.class_id&&r.subject_id);
 
-  state.timetable=mapped;
+  const tas=x=>/^(TAS|TASMIK)$/i.test(String(x.subject_code).trim());
+  state.paiTasmik=mapped.filter(tas);
+  state.timetable=mapped.filter(x=>!tas(x));
 
   if(status)status.textContent=
     `✓ ${mapped.length} sesi ditemui melalui akaun DELIMa`;
@@ -1134,7 +1139,7 @@ async function attemptTimetableImport(file,documentId,subjectFallback,classFallb
 }
 function teacherTimetableSessionsForDate(date){
   if(!date)return[];const d=new Date(date+'T00:00:00'),js=d.getDay(),day=js===0?7:js,ay=Number(String(date).slice(0,4));
-  return state.timetable.filter(x=>Number(x.day_of_week)===day&&(!state.user||!x.teacher_id||x.teacher_id===state.user.id)&&(!x.academic_year||Number(x.academic_year)===ay)).sort((a,b)=>String(a.start_time||'99:99').localeCompare(String(b.start_time||'99:99')))
+  return [...state.timetable,...(state.paiTasmik||[])].filter(x=>Number(x.day_of_week)===day&&(!state.user||!x.teacher_id||x.teacher_id===state.user.id)&&(!x.academic_year||Number(x.academic_year)===ay)).sort((a,b)=>String(a.start_time||'99:99').localeCompare(String(b.start_time||'99:99')))
 }
 function scheduleTimeLabel(s){const a=String(s?.start_time||'').slice(0,5),b=String(s?.end_time||'').slice(0,5);return a&&b?`${a}–${b}`:(a||b||'Masa belum ditetapkan')}
 function renderTeacherScheduleForDate({autoPick=true,silent=false}={}){
@@ -1351,7 +1356,7 @@ function renderSourceReadiness(){const sub=$('#sourceSubject')?.value,year=Numbe
     $('#sourceReadiness').append(note);
   }
 }
-function renderRphBadges(){const sub=$('#rphSubject')?.value,cls=getClass($('#rphClass')?.value),year=cls?.year,ay=rphSourceYear(cls,sub,$('#rphDate')?.value||today);renderRphClassHelper();if(!sub||!year){if($('#rphSourceBadges'))$('#rphSourceBadges').innerHTML=!state.classes.length?'<span class="source-badge">○ Tambah kelas untuk aktifkan RPH</span>':'';renderRphGate(null);return}const required=['rpt','dskp','textbook'],ttCount=state.timetable.filter(x=>
+function renderRphBadges(){if(window.paiDesk)queueMicrotask(window.paiDesk.refresh);const sub=$('#rphSubject')?.value,cls=getClass($('#rphClass')?.value),year=cls?.year,ay=rphSourceYear(cls,sub,$('#rphDate')?.value||today);renderRphClassHelper();if(!sub||!year){if($('#rphSourceBadges'))$('#rphSourceBadges').innerHTML=!state.classes.length?'<span class="source-badge">○ Tambah kelas untuk aktifkan RPH</span>':'';renderRphGate(null);return}const required=['rpt','dskp','textbook'],ttCount=state.timetable.filter(x=>
   x.class_id===$('#rphClass')?.value&&
   x.subject_id===sub&&
   (!state.user||!x.teacher_id||x.teacher_id===state.user.id)&&
@@ -2659,7 +2664,7 @@ function paiWordRows(rows,week){
   }
   return {weeks:[...weeks],blocked,results};
 }
-async function readPaiWordWeek(doc,week){
+async function readPaiWordTables(doc){
   const response=await r2Fetch(doc.storage_path);
   const zip=await window.JSZip.loadAsync(await response.arrayBuffer());
   const xml=await zip.file('word/document.xml')?.async('string');
@@ -2681,6 +2686,12 @@ async function readPaiWordWeek(doc,week){
       }
       return row;
     });
+    return rows;
+  });
+  return tables;
+}
+async function readPaiWordWeek(doc,week){
+  const tables=(await readPaiWordTables(doc)).map(rows=>{
     return {...paiWordRows(rows,week),fields:paiFields(rows,week)};
   });
   const results=tables.flatMap(t=>t.results);
@@ -2929,7 +2940,7 @@ function selectedRphSchedule(){
   // teacherTimetableSessionsForDate walaupun DB mengandungi sesi 30 minit.
   if(isAdmin())return null;
   const id=$('#rphSchedule')?.value;
-  if(id)return state.timetable.find(x=>x.id===id)||null;
+  if(id)return [...state.timetable,...(state.paiTasmik||[])].find(x=>x.id===id)||null;
   const date=$('#rphDate')?.value,classId=$('#rphClass')?.value,subjectId=$('#rphSubject')?.value;
   const matches=teacherTimetableSessionsForDate(date).filter(x=>x.class_id===classId&&x.subject_id===subjectId);
   return matches.length===1?matches[0]:null;
@@ -6458,6 +6469,10 @@ async function saveAutoMap({p,check,stop},signal){
 
 async function generateRph(){
   if(!requireAuth())return;
+  if(window.paiDesk?.isTasmik()){
+    $('#paiPanel').scrollIntoView({block:'center'});
+    return toast('Tasmik menggunakan rekod individu. Tekan Jana draf Jawi daripada RPT.',6000);
+  }
   const btn=$('#generateRph'),box=$('#rphRoute')||$('#rphFreshAi');
   if(btn?.disabled)return;
   let selectedAI;
@@ -7035,7 +7050,7 @@ $('#toggleHud').addEventListener('click',toggleHud);$('#hudOverlay').addEventLis
 $('#transitClass').addEventListener('change',()=>{renderTransitLessonOptions()});$('#transitSubject').addEventListener('change',()=>{renderTransitLessonOptions()});$('#transitLesson')?.addEventListener('change',()=>{const map=state.lessonMaps.find(x=>x.id===$('#transitLesson').value);renderTransitMeta(map);renderTransitRows()});$('#refreshTransitStandards').addEventListener('click',()=>{renderTransitLessonOptions()});
 $('#transitRows').addEventListener('input',()=>{unsavedDirty=true});$('#bookRows').addEventListener('input',()=>{unsavedDirty=true});
 $('#bookClass').addEventListener('change',renderBookRows);$('#analyticsClass').addEventListener('change',renderAnalytics);$('#analyticsSubject').addEventListener('change',renderAnalytics);
-$('#rphDate').addEventListener('change',async()=>{renderTeacherScheduleForDate({autoPick:true});await syncRphWeekFromDate()});$('#rphSchedule')?.addEventListener('change',async()=>{const s=state.timetable.find(x=>x.id===$('#rphSchedule').value);if(s){applyTeacherScheduleSession(s);await syncRphWeekFromDate({silent:true});renderRphLessonOptions()}});$('#rphClass').addEventListener('change',async()=>{renderRphClassHelper();const s=selectedTeacherSchedule();if(s&&s.class_id!==$('#rphClass').value){if($('#rphSchedule'))$('#rphSchedule').value='';if($('#rphTime'))$('#rphTime').value=''}syncSelectedRphSchedule();await syncRphWeekFromDate({silent:true});renderRphLessonOptions()});$('#rphSubject').addEventListener('change',async()=>{const s=selectedTeacherSchedule();if(s&&s.subject_id!==$('#rphSubject').value){if($('#rphSchedule'))$('#rphSchedule').value='';if($('#rphTime'))$('#rphTime').value=''}renderRphClassHelper();syncSelectedRphSchedule();await syncRphWeekFromDate({silent:true});renderRphLessonOptions()});$('#rphWeek').addEventListener('change',()=>{$('#rphWeek').dataset.source='manual';setRphWeekHint('Minggu RPT dipilih manual. Sistem tidak menggunakan ISO/calendar week.','manual');renderRphBadges();renderRphLessonOptions()});
+$('#rphDate').addEventListener('change',async()=>{renderTeacherScheduleForDate({autoPick:true});await syncRphWeekFromDate()});$('#rphSchedule')?.addEventListener('change',async()=>{const s=[...state.timetable,...(state.paiTasmik||[])].find(x=>x.id===$('#rphSchedule').value);if(s){applyTeacherScheduleSession(s);await syncRphWeekFromDate({silent:true});renderRphLessonOptions()}});$('#rphClass').addEventListener('change',async()=>{renderRphClassHelper();const s=selectedTeacherSchedule();if(s&&s.class_id!==$('#rphClass').value){if($('#rphSchedule'))$('#rphSchedule').value='';if($('#rphTime'))$('#rphTime').value=''}syncSelectedRphSchedule();await syncRphWeekFromDate({silent:true});renderRphLessonOptions()});$('#rphSubject').addEventListener('change',async()=>{const s=selectedTeacherSchedule();if(s&&s.subject_id!==$('#rphSubject').value){if($('#rphSchedule'))$('#rphSchedule').value='';if($('#rphTime'))$('#rphTime').value=''}renderRphClassHelper();syncSelectedRphSchedule();await syncRphWeekFromDate({silent:true});renderRphLessonOptions()});$('#rphWeek').addEventListener('change',()=>{$('#rphWeek').dataset.source='manual';setRphWeekHint('Minggu RPT dipilih manual. Sistem tidak menggunakan ISO/calendar week.','manual');renderRphBadges();renderRphLessonOptions()});
 $('#sourceSubject').addEventListener('change',()=>{renderSources();renderSourceReadiness()});$('#sourceYear').addEventListener('change',()=>{renderSources();renderSourceReadiness()});$('#sourceAcademicYear').addEventListener('change',()=>{renderSources();renderSourceReadiness()});$('#mapSubject').addEventListener('change',()=>{invalidateLessonAnalysis();renderLessonMaps();updateLessonMapLanguageUI();refreshWeekCoverage({silent:true})});$('#mapYear').addEventListener('change',()=>{invalidateLessonAnalysis();renderLessonMaps();refreshWeekCoverage({silent:true})});$('#mapAcademicYear').addEventListener('change',()=>{invalidateLessonAnalysis();renderLessonMaps();refreshWeekCoverage({silent:true})});$('#mapWeek').addEventListener('change',()=>{invalidateLessonAnalysis();refreshWeekCoverage({silent:true})});$('#mapSession').addEventListener('change',()=>{invalidateLessonAnalysis();renderWeekCoverage(currentWeekCoverage,currentMapFilter())});$('#buildLessonCandidate').addEventListener('click',buildLessonCandidate);$('#saveLessonDraft').addEventListener('click',()=>saveLessonMap('draft'));$('#verifyLessonMap').addEventListener('click',()=>saveLessonMap('verified'));$('#runAccuracyTest').addEventListener('click',()=>{if(!state.lessonCandidate)return toast('Analisis sumber dahulu.');const p=formLessonPayload(state.lessonCandidate.verification_status||'draft');p.source_evidence=state.lessonCandidate.evidence||state.lessonCandidate.source_evidence||{};renderMapGate(p,p.verification_status==='verified');toast(p.confidence_score>=85&&p.week_exact&&p.sp_crosscheck&&p.source_evidence?.meta?.session_exact&&isLogicalObjectiveText(p.objective)&&isLogicalObjectiveText(p.success_criteria)?'Semakan Lesson Map lengkap. Boleh disahkan.':'Masih ada item yang perlu dilengkapkan sebelum sahkan.',4500)});$('#refreshLessonMaps').addEventListener('click',async()=>{if(requireAuth())await loadAll()});
 $('#saveTransit').addEventListener('click',saveTransit);$('#saveBooks').addEventListener('click',saveBooks);$('#generateRph').addEventListener('click',generateRph);$('#detectStandards').addEventListener('click',detectStandards);$('#importDetectedStandards').addEventListener('click',importDetectedStandards);$('#migrateSourcesR2')?.addEventListener('click',migrateLegacySourcesToR2);$('#refreshSources').addEventListener('click',async()=>{if(requireAuth())await loadAll()});
 $('#addSubject').addEventListener('click',addSubject);$('#addClass').addEventListener('click',addClass);$('#rphQuickAddClass')?.addEventListener('click',addRphClassQuick);$('#previewStudents').addEventListener('click',previewStudents);$('#importStudents').addEventListener('click',importStudents);
@@ -7171,7 +7186,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101m';
+const RPH_RUNTIME_RELEASE='20270101n';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

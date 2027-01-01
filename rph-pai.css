@@ -1,0 +1,7 @@
+#paiPanel[hidden]{display:none!important}
+#paiPanel{margin-block:12px;display:grid;gap:12px;min-width:0;border-inline-start:3px solid #7289ea}
+#paiPanel :is(p,h3){margin:0;overflow-wrap:anywhere}
+#paiPanel :is(button,select,textarea){max-width:100%;width:100%;white-space:normal}
+#paiDraft:not(:empty){display:grid;gap:12px;min-width:0}
+#paiDraft [dir=rtl]{font:1.15rem/1.85 "Noto Naskh Arabic","Traditional Arabic",Arial,serif;text-align:right}
+#paiDraft textarea{display:block;resize:vertical;padding:.65rem;min-height:5rem}
