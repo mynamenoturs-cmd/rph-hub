@@ -72,7 +72,7 @@ function draft(row,type){
 async function word(parts){
  const zip=new JSZip();
  const esc=s=>String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
- const para=(text,b)=>'<w:p><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:cs="Arial"/>'+(b?'<w:b/><w:bCs/>':'')+'<w:szCs w:val="28"/><w:rtl/></w:rPr><w:t>'+esc(text)+'</w:t></w:r></w:p>';
+ const para=(text,b)=>'<w:p><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:cs="Arial"/>'+(b?'<w:b/><w:bCs/>':'')+'<w:szCs w:val="28"/><w:rtl/></w:rPr><w:t>'+esc(String(text).replace(/\d+(?:[:./–—-]\d+)+/g,'‎$&‎'))+'</w:t></w:r></w:p>';
  const xml='<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+parts.map(([k,v])=>para(k,true)+(v||'___________________').split('\n').map(x=>para(x,false)).join('')).join('')+'</w:body></w:document>';
  zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
  zip.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
@@ -97,7 +97,7 @@ function refresh(){
  const next=[state.user.id,cid,sid,date,slot?.id,slot?.subject_code,slot?.start_time,slot?.end_time].join('|');
  if(next===key)return;
  reset();key=next;host.hidden=false;
- choice.value=route(slot);
+ choice.value=route(slot);syncMode();
  info.textContent=slot?scheduleTimeLabel(slot)+' · '+(slot.subject_code||'Semak bidang')+' · Cadangan boleh diubah.':'Pilih bidang mengikut jadual kelas.';
 }
 function clearDraft(){out.replaceChildren();serial++;run.disabled=false}
@@ -125,11 +125,23 @@ function editor(row,type,context,token){
   try{
    const values=fields.map(([k,n])=>[k,n.value.trim()]);
    if(values.slice(0,-1).some(x=>!x[1]))throw Error('Lengkapkan butiran draf sebelum memuat turun.');
+   if(type==='khatam'){
+    confirmReading(row);
+    values.unshift(['Semakan Khatam','Rujuk mushaf dan RPT · '+row.sp+' · '+row.objective]);
+   }
    const blob=await word(values);
    if(token!==serial)return;
    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='RPH-PAI-'+type+'-'+el('rphDate').value+'.docx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   }catch(e){toast(e.message)}
  };
+}
+function sourceDocument(sid,cls,ay){
+  const docs=state.sources.filter(d=>d.subject_id===sid&&Number(d.year)===Number(cls.year)&&Number(d.academic_year)===ay&&d.source_type==='rpt'&&(!d.class_id||d.class_id===cls.id));
+  const exact=docs.filter(d=>d.class_id===cls.id),matches=exact.length?exact:docs;
+  if(matches.length!==1)throw Error('Perlu satu RPT Word untuk kelas dan tahun sesi ini. Semak Sumber.');
+  const doc=matches[0];
+  if(doc.storage_bucket!=='r2'||!doc.storage_path||doc.metadata?.method!=='docx'||!window.JSZip)throw Error('Pembaca RPT memerlukan fail Word DOCX di R2 dan JSZip.');
+  return doc;
 }
 run.onclick=async()=>{
  if(!requireAuth())return;
@@ -139,11 +151,7 @@ run.onclick=async()=>{
  if(!labels[type])return put('p','Pilih bidang dahulu.');
  run.disabled=true;
  try{
-  const docs=state.sources.filter(d=>d.subject_id===sid&&Number(d.year)===Number(cls.year)&&Number(d.academic_year)===ay&&d.source_type==='rpt'&&(!d.class_id||d.class_id===cls.id));
-  const exact=docs.filter(d=>d.class_id===cls.id),matches=exact.length?exact:docs;
-  if(matches.length!==1)throw Error('Perlu satu RPT Word untuk kelas dan tahun sesi ini. Semak Sumber.');
-  const doc=matches[0];
-  if(doc.storage_bucket!=='r2'||!doc.storage_path||doc.metadata?.method!=='docx'||!window.JSZip)throw Error('Pembaca RPT memerlukan fail Word DOCX di R2 dan JSZip.');
+  const doc=sourceDocument(sid,cls,ay);
   out.textContent='Membaca jadual RPT…';
   const rows=readRows(await readPaiWordTables(doc));
   if(token!==serial)return;
@@ -162,6 +170,79 @@ run.onclick=async()=>{
  }catch(e){if(token===serial)out.textContent=e.message}
  finally{if(token===serial)run.disabled=false}
 };
-window.paiDesk={reset,refresh,isTasmik(){refresh();return !host.hidden&&choice.value==='tas'}};
+const sourceMode=el('paiSourceMode');
+function syncMode(){
+ const reading=['tas','khatam'].includes(choice.value);
+ sourceMode.disabled=reading;
+ sourceMode.value=reading?'rpt':'map';
+}
+choice.addEventListener('change',syncMode);
+function mode(){
+ refresh();
+ if(host.hidden)return null;
+ if(!labels[choice.value])throw Error('Pilih bidang PAI dahulu.');
+ return {type:choice.value,draft:sourceMode.value==='rpt'};
+}
+function checkField(map,type){
+ const code=digits(map.source_evidence?.meta?.main_sp||map.sp).match(/\b([1-7])\.\d+\.\d+/);
+ if(!code||(code[1]==='1'?'quran':code[1]==='7'?'jawi':'ulum')!==type)
+   throw Error('SP Lesson Map tidak sepadan dengan bidang PAI. Semak sesi dan sumber.');
+}
+function confirmReading(row){
+ const note='Semak juz dan julat ayat dengan mushaf. Jika tidak sepadan, batalkan dan semak RPT.\n'+row.sk+'\n'+row.sp+'\n'+row.objective;
+ if(!window.confirm(note+'\nSaya telah menyemak dan mengesahkan petikan ini.'))throw Error('Khatam belum disahkan guru.');
+}
+async function prepare({selectedAI,signal,cls,sub,date,classId,subjectId,route}){
+ const {type}=mode(),group=el('paiGroup').value,token=serial;
+ const freshAI=el('rphFreshAi').checked,reading=['tas','khatam'].includes(type);
+ if(!slot)throw Error('Pilih sesi jadual guru untuk draf PAI.');
+ const lessonTime=scheduleTimeLabel(slot),ay=Number(date.slice(0,4));
+ const doc=sourceDocument(subjectId,cls,ay);
+ const rows=readRows(await readPaiWordTables(doc));
+ function check(){
+  signal.throwIfAborted();
+  if(token!==serial||!state.sources.includes(doc)||freshAI!==el('rphFreshAi').checked)throw Error('Pilihan berubah. Jana semula.');
+ }
+ check();
+ const week=weekFor(rows,date,group);
+ if(!week||week!==Number(el('rphWeek').value))throw Error('Semak tarikh, minggu dan kumpulan RPT.');
+ const matches=rows.filter(r=>r.week===week&&r.type===(type==='tas'?'khatam':type));
+ if(matches.length!==1)throw Error('Perlu satu baris RPT sepadan. Semak bidang atau gunakan Lesson Map.');
+ const row=matches[0],parts=draft(row,type),fields=Object.fromEntries(parts);
+ if(type==='khatam')confirmReading(row);
+ const activities=fields['اکتيۏيتي'].split('\n').filter(Boolean);
+ const btRef='—',title=reading?parts[0][1]:row.field||parts[0][1],sp=reading?'—':row.sp;
+ const note='DRAF RPT · '+doc.file_name+' · '+labels[type]+' · Semakan guru diperlukan. Lesson Map belum disahkan.';
+ let map={subject_id:subjectId,year:cls.year,academic_year:ay,week_no:week,session_no:route?.session_no||'—',
+   title,sk:reading?'—':row.sk,sp,verification_status:'draft',paiDraft:note,paiReading:reading?type:'',
+   source_evidence:{meta:{main_sp:reading?'':row.codes[0],rpt_activity:activities.join(' '),sp_focus:reading?title:row.objective}}};
+ let pedagogy;
+ if(freshAI){
+  window.hubDisplay?.phase('model');
+  const result=await window.__RPH_FRESH_AI__.generate({selectedAI,map,activities,btRef,uiEn:false,lessonTime,subject:sub.name,signal});
+  check();
+  map=result.map;pedagogy=result.pedagogy;
+  if(reading&&/\d\s*[-–—]\s*\d|(?:جزء|جوز|ايات|آية|موک سورت)\s*\d/.test(digits(JSON.stringify([map.objective,map.success_criteria,pedagogy.sourceSteps,pedagogy.librarySteps,pedagogy.setInduksi,pedagogy.penutup,pedagogy.pbdEvidence]))))
+   throw Error('AI menambah petikan khusus. Jana semula tanpa julat atau halaman.');
+ }else{
+  map.objective=fields['اوبجيکتيف'];
+  map.success_criteria=fields['کريتيريا کجاياءن']||row.objective;
+  const support=fields['ڤمبلاجرن تربيزا']||'ݢورو ممبيمبيڠ موريد مڠيکوت تاهڤ باچاءن.';
+  const core=activities[0],challenge=reading?'موريد مڠولڠ باچاءن سچارا کنديري دان مڽمق کسالهن.':'موريد منرڠکن حاصل کرجا کڤد راکن.';
+  const step=text=>({text,bbm:btRef});
+  pedagogy={setInduksi:'ݢورو منچوڠکيل ڤڠتاهوان سديا اد موريد تنتڠ '+title,penutup:'موريد مڽاتاکن ڤرکار يڠ دڤلاجري.',sourceSteps:activities.map(step),
+    librarySteps:{support:[step(support)],core:[step(core)],challenge:[step(challenge)]},diffSupportAct:support,diffCoreAct:core,diffChallengeAct:challenge,
+    pbdEvidence:{method:fields['ڤنتکسيرن'],evidence:'چاتتن ݢورو',criterion:map.success_criteria}};
+ }
+ pedagogy.paiDraft=true;
+ if(type==='khatam'){
+  map.title+=' · '+row.sp;
+  map.paiDraft+=' Semak juz dan julat dengan mushaf. RPT · '+row.sk+' · '+row.sp+' · '+row.objective;
+ }
+ const checks=[{n:'Jadual guru',ok:true},{n:'Minggu RPT',ok:true},{n:'Bidang '+labels[type],ok:true},{n:'Lesson Map disahkan',ok:false}];
+ const validation={score:Math.round(100*checks.filter(c=>c.ok).length/checks.length),checks};
+ return {activities,ev:{bt:[],ba:[]},uiEn:false,subjectId,sub,cls,date,lessonTime,week,map,freshAI,pedagogy,btRef,classId,validation,built:{activities}};
+}
+window.paiDesk={reset,refresh,mode,checkField,prepare};
 refresh();
 })();

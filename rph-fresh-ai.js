@@ -70,6 +70,7 @@
       (root.hubDisplay?.instruction()||'Gaya seimbang dan padat. Gunakan PAK-21, permainan atau amali yang sesuai.').replace(/, panjang [^.]+/,route&&route.format!=='standard'?'':'$&'),
       bm?groupRules+' Bahagian 7 untuk Kelompok Peneroka sahaja (contoh dan bimbingan guru), 8 untuk Kelompok Pembina sahaja (latihan teras berpasangan), 9 untuk Kelompok Pencabar sahaja (pengayaan kendiri). Nyatakan tindakan murid dan hasil yang boleh diperiksa. Jangan naik taraf kemahiran lisan kepada tugasan menulis.':'Bezakan bantuan dan hasil tiga kumpulan untuk tugasan sama.',
       jawi?jawiRule:'',
+      map.paiReading?'Talaqqi dan musyafahah bersama guru, latihan berpasangan sementara menunggu, semakan individu. Jangan nyatakan julat, juz, ayat tertentu atau halaman. Ukur kemahiran, bukan bilangan ayat. '+(map.paiReading==='tas'?'Tasmik ikut tahap dan rekod terakhir setiap murid.':'Khatam ikut petikan mushaf disemak guru.'):'',
       JSON.stringify(source)
     ].join('\n');
     if(instruction.length>6000)throw Error('Arahan sumber melebihi had Fusion 6,000 aksara.');
