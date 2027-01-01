@@ -429,7 +429,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101l.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101m.','bad');
     return false;
   }
 }
@@ -2449,6 +2449,7 @@ async function refreshWeekCoverage({silent=false}={}){const f=currentMapFilter()
 function currentMapFilter(){return {subject_id:$('#mapSubject')?.value,year:Number($('#mapYear')?.value||1),academic_year:Number($('#mapAcademicYear')?.value||new Date().getFullYear()),week_no:Number($('#mapWeek')?.value||1),session_no:Number($('#mapSession')?.value||1)}}
 
 function invalidateLessonAnalysis(reason='filter-change'){
+  if(typeof document!=='undefined'&&document.getElementById?.('paiReviewStatus'))$('#mapWeekCoverage').innerHTML='';
   const hadCandidate=!!state.lessonCandidate;
   state.lessonCandidate=null;
   const ids=['mapTitle','mapSk','mapSp','mapMainSp','mapComplementarySp','mapObjective','mapCriteria','mapComplementaryEvidence','mapBtStart','mapBtEnd','mapBaPage','mapActivities'];
@@ -2518,6 +2519,112 @@ function sessionTitleMatch(session,bt){
 }
 // DOCX raw text loses table boundaries. For Jana RPH only, recover explicit
 // week, session, SP and printed-page columns from the same Word table.
+// Printed references transcribed from the two-page Year 3 SK edition.
+// Only use with the exact two PDFs and a teacher-selected row of their Word RPT.
+const paiCopies={
+  dskp:[3359501,'6e0a7b58cfb88c8761290c53245958ab940583e61f1cdaa1d5e615c48f32f5af'],
+  textbook:[29773135,'fcc36cbe9ed64aa7d8cbf17dbf105b73c2e34e4fc988e65d63a12fa2386a4f17']
+};
+const paiRefs={
+  '1.1.1':[20,7,2,'Tilawah','ممباچ سورة الکافرون','ممباچ سورة الکافرون دڠن بتول دان برتجويد','ممباچ ايات ١ هيڠݢ ٣ سورة الکافرون دڠن بتول دان برتجويد','ممباچ کتيݢ تيݢ ايات دڠن لنچر دان برتجويد','ممباچ ايات ١ هيڠݢ ٣ سورة الکافرون مڠيکوت باچاءن ݢورو دان مڽبوت کليمه دڠن بتول'],
+  '1.1.2':[20,9,6,'Amalan','باچاءن سورة الکافرون','مڠعملکن باچاءن سورة الکافرون دالم کهيدوڤن هارين','ممباچ سورة الکافرون دڠن بتول دان مراکم باچاءن سنديري','ممباچ دان مراکم ساتو باچاءن سورة الکافرون دڠن بتول','ممباچ سورة الکافرون مڠيکوت باچاءن قاري، مراکم باچاءن دان ممينتا راکن مڽيمقڽ'],
+  '3.1.1':[28,42,67,'Akidah','الله العليم دان الحکيم','مڽاتاکن ڤڠرتين نام الله العليم دان الحکيم','مڽاتاکن ڤڠرتين دوا نام الله العليم دان الحکيم دڠن تڤت','مڽاتاکن مقصود العليم دان الحکيم دڠن بتول','ممباچ ڤڠرتين العليم دان الحکيم دان مڽاتاکن مقصود کدوا دوا نام الله ايت'],
+  '3.1.2':[28,43,68,'Akidah','دليل نقلي العليم دان الحکيم','ممباچ دليل نقلي دان ارتيڽ','ممباچ دليل نقلي باݢي نام الله العليم دان الحکيم سرتا ارتيڽ دڠن بتول','ممباچ ساتو دليل نقلي دان مڽاتاکن ارتيڽ دڠن تڤت','ممباچ دليل نقلي العليم دان الحکيم دان مڽاتاکن ارتيڽ سچارا ليسن'],
+  '7.1.1':[40,31,46,'Jawi','ايندهڽ نݢاراکو','ممباچ تيکس موده دان ريڠکس يڠ مڠاندوڠي ڤرکاتاءن برايمبوهن اولن دڠن بتول','ممباچ تيکس يڠ مڠاندوڠي ڤرکاتاءن برايمبوهن اولن دڠن بتول','ممباچ تيݢ ڤرکاتاءن برايمبوهن اولن دڠن بتول','ممباچ تيکس ايندهڽ نݢاراکو دان مڽبوت ڤرکاتاءن برايمبوهن اولن دڠن بتول']
+};
+function paiFields(rows,week){
+  const out=[];
+  let w=-1,sp=-1,sk=-1,obj=-1,current=0;
+  for(const row of rows){
+    const a=row.map(x=>standardCodeText(x).normalize('NFKC').replace(/\s+/g,' ').trim());
+    const header=a.findIndex(x=>/^(ميڠ[ݢگڬ]و|minggu|week)(?:$|\s*[/&])/i.test(x));
+    if(header>=0){
+      w=header;current=0;
+      sp=a.findIndex(x=>/^(ستندرد ڤمبلاجرن|standard pembelajaran|sp)($|\s)/i.test(x));
+      sk=a.findIndex(x=>/^(ستندرد [کك]اندوڠن|standard kandungan|sk)($|\s)/i.test(x));
+      obj=a.findIndex(x=>/^(اوبجي[کك]تيف|objektif)/i.test(x));continue;
+    }
+    if(w<0||sp<0||sk<0||obj<0)continue;
+    if(a[w]||!row.merges?.includes(w))current=Number(a[w]?.match(/^(?:(?:minggu|ميڠ[ݢگڬ]و)\s*)?(\d{1,2})(?:$|\s+(?=Kump|Group|\d{1,2}[./-]))/i)?.[1]);
+    if(current!==Number(week)||!a[obj]||!a[sk]||!a[sp])continue;
+    for(const code of extractSkSp(a[sp]).spCodes){
+      const ref=paiRefs[code];
+      if(!ref||!a[sk].split(/\s+/).includes(code.slice(0,3)))continue;
+      const context=[a[sk],a[sp],a[obj]].join(' ');
+      if(code.startsWith('1.')&&!/ال[کك]افرون/.test(context))continue;
+      if(code.startsWith('3.')&&(!/العليم/.test(context)||!/الح[کك]يم/.test(context)))continue;
+      if(code==='7.1.1'&&!/اولن/.test(context))continue;
+      if(code==='1.1.1'&&!/(?:اية|ايات|آية)\s*(?:3\s*[-–]\s*1|1\s*[-–]\s*3)(?!\d)/.test(a[obj]))continue;
+      out.push({code,context});
+    }
+  }
+  return out;
+}
+const paiVerifiedFiles=new WeakMap();
+async function paiCheckCopy(doc){
+  doc=state.sources.find(x=>x.id===doc.id)||doc;const [size,hash]=paiCopies[doc.source_type];
+  if(Number(doc.file_size)!==size||doc.storage_bucket!=='r2'||!doc.storage_path)return false;
+  if(paiVerifiedFiles.get(doc)===hash)return true;
+  const bytes=await (await r2Fetch(doc.storage_path)).arrayBuffer();
+  const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+  if(actual!==hash)return false;
+  paiVerifiedFiles.set(doc,hash);return true;
+}
+async function paiReview(f,doc,options){
+  const docs=smartSourceDocs(f.subject_id,f.year,f.academic_year,['dskp','textbook']);
+  const one=type=>{const a=docs.filter(x=>x.source_type===type&&x.subject_id===f.subject_id&&Number(x.academic_year)===f.academic_year&&Number(x.year)===3);return a.length===1?a[0]:null};
+  const d=one('dskp'),b=one('textbook');
+  if(!d||!b||!options.length||Number(d.file_size)!==paiCopies.dskp[0]||Number(b.file_size)!==paiCopies.textbook[0])return false;
+  const same=()=>JSON.stringify(f)===JSON.stringify(currentMapFilter())&&[d,b,doc].every(x=>state.sources.some(y=>y.id===x.id&&y.storage_path===x.storage_path));
+  if(!same())return false;
+  invalidateLessonAnalysis('silent');
+  const panel=$('#mapWeekCoverage');
+  panel.replaceChildren();
+  const note=document.createElement('p');
+  note.textContent='Minggu '+f.week_no+' · Pilih bidang untuk Sesi '+f.session_no+' mengikut jadual guru. Semakan pertama membaca dua PDF (32 MB).';
+  panel.appendChild(note);
+  $('#mapEvidence').textContent='Pilih satu SP daripada RPT untuk menyemak bukti.';
+  const status=document.createElement('p');status.id='paiReviewStatus';status.setAttribute('role','status');
+  for(const {code,context} of options){
+    const [dp,pdf,pg,field,title,standard,objective,criteria,task]=paiRefs[code];
+    const btn=document.createElement('button');btn.type='button';btn.className='ghost';
+    btn.textContent=field+' · '+code+' · BT '+pg+' — '+title;
+    btn.onclick=async()=>{
+      if(!same())return;
+      const buttons=panel.querySelectorAll('button');buttons.forEach(x=>x.disabled=true);
+      status.textContent='Menyemak edisi DSKP dan Buku Teks…';
+      try{
+        if(!await paiCheckCopy(d)||!await paiCheckCopy(b))throw Error('Edisi PDF berbeza. Padanan belum disahkan.');
+        if(!same()||!panel.contains(btn))return;
+        // The SP column is graphical. Match the Word code against the
+        // reviewed page index of the exact, digest-verified DSKP edition.
+        const spMatched=extractSkSp(context).spCodes.includes(code)&&paiRefs[code]?.[0]===dp;
+        if(!spMatched)throw Error('Kod SP perlu disemak.');
+        const evidence={rpt:{text:context,ref:sourceRef(doc,'Minggu '+f.week_no+' • Sesi '+f.session_no+' dipilih guru')},
+          dskp:{text:code+' '+standard,ref:sourceRef(d,'m/s '+dp+' • SP '+code)},
+          textbook:{text:title+' — '+task,ref:sourceRef(b,'m/s '+pg+' • PDF '+pdf)},
+          meta:{main_sp:code,complementary_sp:[],rpt_sp_codes:[code],session_method:'teacher-selected-word-row',session_exact:true,
+            rpt_session_authoritative:false,dskp_printed_page:dp,dskp_method:'reviewed-edition-index',dskp_codes_matched:[code],dskp_codes_missing:[],textbook_document_id:b.id,
+            textbook_pdf_page:pdf,textbook_printed_page:pg,page_route_verified:true,page_route_method:'verified-pdf-edition',
+            textbook_mapping_confidence:100,week_coverage_enforced:false,progression_stage:'guided'}};
+        const c={...f,title,sk:code.slice(0,3),sp:code,main_sp:code,objective:'موريد داڤت '+objective+'.',
+          success_criteria:'موريد داڤت '+criteria+'.',source_activities:'BT m/s '+pg+': موريد '+task+'.',
+          textbook_page_start:pg,textbook_page_end:pg,evidence,source_document_ids:[doc.id,d.id,b.id],
+          weekExact:true,sessionExact:true,spCrosscheck:spMatched,progression_stage:'guided'};
+        c.confidence_score=calcCandidateConfidence(c);
+        state.lessonCandidate=c;fillLessonCandidate(c);
+        status.textContent='Draf '+code+' dipilih. Semak Jawi dan halaman buku sebelum sahkan.';
+      }catch(err){status.textContent=err.message||'Semakan PDF gagal.'}
+      finally{buttons.forEach(x=>x.disabled=false)}
+    };
+    panel.appendChild(btn);
+  }
+  const normal=document.createElement('button');normal.type='button';normal.className='ghost';
+  normal.textContent='Pilihan lain · Analisis biasa';
+  normal.onclick=()=>{if(same())buildLessonCandidate({skipPaiReview:true})};
+  panel.appendChild(normal);panel.appendChild(status);return true;
+}
+
 function paiWordRows(rows,week){
   const results=[],weeks=new Set();
   let columns=null,current=null,blocked=false;
@@ -2574,33 +2681,39 @@ async function readPaiWordWeek(doc,week){
       }
       return row;
     });
-    return paiWordRows(rows,week);
+    return {...paiWordRows(rows,week),fields:paiFields(rows,week)};
   });
   const results=tables.flatMap(t=>t.results);
+  const fields=tables.flatMap(t=>t.fields);
   const weeks=[...new Set(tables.flatMap(t=>t.weeks))].sort((a,b)=>a-b);
   if(!results.length||tables.some(t=>t.blocked)||results.length>1&&results.some(x=>!x.session)||
-    new Set(results.map(x=>x.session)).size!==results.length)return {weeks};
+    new Set(results.map(x=>x.session)).size!==results.length)return {weeks,fields};
   const content=results.map(x=>['PAI'+doc.year+'-M'+String(week).padStart(2,'0')+'-S'+(x.session||1),
     'SP '+x.code,x.title,'BT m/s '+x.page].join('\n')).join('\n\n');
   return {weeks,content};
 }
 async function buildLessonCandidate(request){if(!requireAuth())return;
   const auto=request?.subject_id?request:null;
-  const f=auto||currentMapFilter();if(!f.subject_id)return toast('Pilih subjek dahulu.');if(!auto)$('#mapEvidence').innerHTML='<div class="empty-small">Sedang cross-check sumber...</div>';
+  const f=auto||currentMapFilter();if(!f.subject_id)return toast('Pilih subjek dahulu.');if(!auto&&typeof document!=='undefined'&&document.getElementById?.('paiReviewStatus'))$('#mapWeekCoverage').innerHTML='';if(!auto)$('#mapEvidence').innerHTML='<div class="empty-small">Sedang cross-check sumber...</div>';
   const chunks=await getChunksForSubject(f.subject_id,f.year,f.academic_year);let rptChunks=chunks.filter(x=>x.doc?.source_type==='rpt');const dskpChunks=chunks.filter(x=>x.doc?.source_type==='dskp');
   if(!auto&&JSON.stringify(f)!==JSON.stringify(currentMapFilter()))return;
   let weeklyCoverage=weekCoverageFromRptChunks(rptChunks,f);
-  if(auto&&!weeklyCoverage.nonTeaching&&!weeklyCoverage.sessions?.length&&window.JSZip&&
+  if(!request?.skipPaiReview&&(auto||Number(f.year)===3)&&!weeklyCoverage.nonTeaching&&!weeklyCoverage.sessions?.length&&window.JSZip&&
       typeof isIslamicEducationSubject==='function'&&isIslamicEducationSubject(f.subject_id)){
     const docs=smartSourceDocs(f.subject_id,f.year,f.academic_year,['rpt']);
     const doc=docs[0];
     if(docs.length===1&&doc.subject_id===f.subject_id&&doc.storage_bucket==='r2'&&doc.storage_path&&doc.metadata?.method==='docx'){
-      $('#rphEmpty').textContent='Membaca jadual RPT Word untuk Minggu '+f.week_no+'…';
-      const table=await readPaiWordWeek(doc,f.week_no);
+      if(auto)$('#rphEmpty').textContent='Membaca jadual RPT Word untuk Minggu '+f.week_no+'…';
+      const table=await readPaiWordWeek(doc,f.week_no).catch(err=>{if(auto)throw err;return {weeks:[]}});
+      if(!auto&&JSON.stringify(f)!==JSON.stringify(currentMapFilter()))return;
+      if(table.fields?.length&&Number(f.year)===3&&Number(doc.year)===3&&Number(doc.academic_year)===Number(f.academic_year)){
+        if(auto)return {reason:'RPT mengandungi beberapa bidang. Pilih SP untuk sesi ini melalui Lesson Map → Analisis Sumber.'};
+        if(await paiReview(f,doc,table.fields))return;
+      }
       if(table.content){
         rptChunks=[{doc,document_id:doc.id,chunk_no:0,content:table.content}];
         weeklyCoverage=weekCoverageFromRptChunks(rptChunks,f);
-      }else if(table.weeks.includes(Number(f.week_no))){
+      }else if(auto&&table.weeks.includes(Number(f.week_no))){
         return {reason:'RPT '+f.academic_year+' dan minggu dikesan. Tajuk, sesi, SP atau halaman Buku Teks belum dapat dipadankan dalam baris yang sama.'};
       }
     }
@@ -7058,7 +7171,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101l';
+const RPH_RUNTIME_RELEASE='20270101m';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
