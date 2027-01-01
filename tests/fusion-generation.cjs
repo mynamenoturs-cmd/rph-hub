@@ -25,7 +25,7 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  part('async function generateRph()','function generatedRphEditableElements'),
  `const $=s=>document.querySelector(s),state={students:[],user:{id:'test'},client:{auth:{getSession:async()=>({data:{session:{access_token:'fake'}}})}}};
  let mode='ok',calls=0,localCalls=0,payload;
- const requireAuth=()=>true,getClass=()=>({name:'Sample',year:1}),getSubject=()=>({name:'BM'}),
+ const requireAuth=()=>true,getClass=()=>({name:'Sample',year:1}),getSubject=()=>({name:mode.startsWith('pai')?'PENDIDIKAN ISLAM':'BM'}),
  selectedRphSchedule=()=>null,timetableLessonRoute=()=>({}),isAdmin=()=>true,
  selectVerifiedLessonMap=()=>({verification_status:mode==='draft'?'needs_review':'verified',title:'Buah',sk:'1.1',sp:'1.1.1',week_no:1,year:1,session_no:1,textbook_page_start:8,objective:'OLD',source_evidence:{meta:{main_sp:'1.1.1'}}}),
  rphResolvedLessonTime=()=> '60 minit',lessonMapWeekDisposition=()=>({}),
@@ -33,7 +33,7 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  buildSourceActivities=()=>({exactTextbookCount:mode==='missing'?0:1,activities:['BT: Baca nama buah.', 'BT: '+ 'Murid membaca. '.repeat(35)+'Tugasan kedua.']}),
  detail=window.rphStandardDetailFromSources=(map,code)=>({description:'Deskripsi tepat '+code}),
  windowMap=window.effectiveRphLessonMap=m=>m,validateRphMap=m=>({checks:[{ok:mode!=='gate'},{n:'Objektif & kriteria khusus dan boleh ukur',ok:m.objective!=='OLD'||!$('#rphFreshAi').checked}]}),
- renderRphGate=()=>{},rphSubjectKey=()=>'bm',lessonLanguage=()=>'ms',
+ renderRphGate=()=>{},rphSubjectKey=()=>'bm',lessonLanguage=()=>mode.startsWith('pai')?'jawi':'ms',
  buildSourceAwarePedagogy=()=>{localCalls++;return {penutup:'LOCAL'}},
  escapeHtml=s=>String(s??'').replaceAll('<','&lt;'),stageLabel=()=>'',snippet=()=>'',reflectionLabels=()=>({}),
  rphAdditionalRowsHtml=()=>'',rphAssessmentDetailRows=()=>[],rphClosureDetailRows=()=>[],
@@ -48,6 +48,7 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  if(mode==='pending')await new Promise(resolve=>window.finish=resolve);
  const {blocks}=JSON.parse(payload);
  if(mode!=='echo')blocks.forEach((b,i)=>b.text=i===0?'Murid dapat membaca 3 nama buah dengan tepat.':i===1?'Murid menyebut 3 nama buah dengan betul.':'Hasil buah '+i);
+ if(mode==='pai')blocks.forEach((b,i)=>b.text='موريد ممباچ 3 ايات دڠن بتول دان مڽبوت کلمە '+i);
  if(mode==='partial')blocks.pop();
  if(mode==='mixed')blocks[7].text='Kumpulan bimbingan menyebut ayat dan kumpulan mantap menyemak.';
  if(mode==='han')blocks[6].text='Murid membaca 五个 ayat.';
@@ -90,6 +91,18 @@ const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf
  elements.rphFreshAi.checked=false;
  const local=await run('ok');
  assert.equal(local.calls,10);assert.equal(local.localCalls,1);assert.match(local.text,/LOCAL/);
+ elements.rphFreshAi.checked=true;
+ const jawi=await run('pai');
+ assert.ok(jawi.active,jawi.error);
+ assert.match(jawi.payload,/tulisan Jawi/);
+ assert.match(jawi.text,/موريد ممباچ/);
+ assert.match(jawi.text,/ڤنوتوڤ/);
+ const rumi=await run('paiRumi');
+ assert.ok(!rumi.active);assert.match(rumi.error,/Jawi/);
+ assert.throws(()=>ctx.rphJawi.requireJawi('موريد membaca'),/Jawi/);
+ vm.runInContext('const xmlEscape=x=>x;'+part('function rphDocxParagraph','function rphDocxCell'),ctx);
+ assert.match(ctx.rphDocxParagraph('موريد'),/w:bidi.*right.*w:rtl/);
+ assert.doesNotMatch(ctx.rphDocxParagraph('Murid'),/w:bidi|w:rtl/);
  console.log('PASS pending, success before health, authorization, incomplete, echo, timeout, violation, stale selection, gate, Library');
 
 })().catch(e=>{console.error(e);process.exitCode=1});

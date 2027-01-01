@@ -12,6 +12,7 @@ const OBJECTIVE_MEASURABLE=/(?:sekurang-kurangnya|\b(?:satu|dua|tiga|empat|lima|
 function improvedLogicalObjectiveText(text=''){
   const s=String(text||'').trim();
   if(s.length<28||OBJECTIVE_BANNED.test(s))return false;
+  if(typeof isMeasuredJawi==='function'&&isMeasuredJawi(s))return true;
   return OBJECTIVE_OBSERVABLE.test(s)&&OBJECTIVE_MEASURABLE.test(s);
 }
 try{window.isLogicalObjectiveText=improvedLogicalObjectiveText;if(typeof isLogicalObjectiveText!=='undefined')isLogicalObjectiveText=improvedLogicalObjectiveText}catch{window.isLogicalObjectiveText=improvedLogicalObjectiveText}

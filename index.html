@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="hub-book-192.png">
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style-v03334.css" />
-  <link rel="stylesheet" href="style-premium.css?v=20270101h" />
+  <link rel="stylesheet" href="style-premium.css?v=20270101i" />
   <script async src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" integrity="sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
   <script async src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
@@ -20,9 +20,9 @@
   <script async src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <link rel="stylesheet" href="hub-display.css?v=20270101h">
-  <link rel="stylesheet" href="workspace.css?v=20270101h">
-  <link rel="stylesheet" href="aurora.css?v=20270101h">
+  <link rel="stylesheet" href="hub-display.css?v=20270101i">
+  <link rel="stylesheet" href="workspace.css?v=20270101i">
+  <link rel="stylesheet" href="aurora.css?v=20270101i">
   <style>
     html:has(#hubLaunch:not([hidden])){background:#0b1223}
     #hubLaunch[hidden]{display:none!important}
@@ -56,7 +56,7 @@
     #installGuide small{display:block;margin-top:16px;font-size:.85rem}
     body.midnight #installGuide{color:#edf4ff;background:#132039}
   </style>
-<link rel="stylesheet" href="storage-monitor.css?v=20270101h">
+<link rel="stylesheet" href="storage-monitor.css?v=20270101i">
 </head>
 <body class="auth-locked">
   <div id="hubLaunch" hidden>
@@ -158,7 +158,7 @@
         <p id="authGateMessage">Sila login sebelum mengakses RPH, data murid, Transit PBD, semakan buku dan fail sumber.</p>
         <button id="gateGoogleLogin" disabled type="button" class="google-login auth-primary"><span class="google-g">G</span><span>Teruskan dengan Google DELIMa</span></button>
         <div id="gateStatus" role="status" class="auth-status">Menyediakan log masuk DELIMa…</div>
-        <a id="gateRetry" href="./?login=20270101h">Muat semula jika tersekat</a>
+        <a id="gateRetry" href="./?login=20270101i">Muat semula jika tersekat</a>
         <a id="gateDirect" hidden>Teruskan ke Google</a>
         <button type="button" id="gateInstall" class="ghost" data-install-hub hidden><img src="hub-book-192.png" width="28" height="28" alt="">Pasang aplikasi</button>
         <small>Hanya ID DELIMa guru <b>g-...@moe-dl.edu.my</b> dibenarkan. Akaun baharu akan berstatus <b>Menunggu Kelulusan Admin</b> sehingga diluluskan.</small>
@@ -216,7 +216,7 @@
       <small>Sudah dipasang? Buka ikon buku dan kristal pada skrin utama. Log masuk DELIMa masih diperlukan.</small>
     </form>
   </dialog>
-  <script async src="rph-install.js?v=20270101h"></script>
+  <script async src="rph-install.js?v=20270101i"></script>
 
 
   <header class="topbar">
@@ -389,7 +389,7 @@
       </details>
       <div id="uploadProgress" class="card upload-progress hidden"><b id="uploadTitle"></b>
         <div class="progress-track" role="progressbar" aria-labelledby="uploadTitle" aria-valuemin="0" aria-valuemax="100" id="uploadTrack"><i id="uploadFill"></i></div>
-        <small id="uploadDetail"></small></div>
+        <small id="uploadDetail"></small><button id="pauseOcr" class="ghost" type="button" hidden>Jeda selepas halaman ini</button></div>
 
       <div class="two-col sources-tools">
         <section class="card panel">
@@ -401,7 +401,7 @@
         <section class="card panel">
           <div class="panel-head"><div><div class="eyebrow">STATUS</div><h3>Kesediaan Generator</h3></div></div>
           <div id="sourceReadiness" class="readiness"></div>
-          <small class="muted">PDF diindeks mengikut halaman. DOCX/XLSX diindeks mengikut sektion. PDF Buku Teks/BA/DSKP/RPT boleh menjalankan OCR pilihan. Bahasa Melayu menggunakan OCR Melayu + English; teks digital yang lebih baik tidak akan ditimpa OCR yang lebih lemah.</small>
+          <small class="muted">PDF diindeks mengikut halaman. DOCX/XLSX diindeks mengikut sektion. PDF Buku Teks/BA/DSKP/RPT boleh menjalankan OCR pilihan. Untuk Pendidikan Islam, OCR menggunakan Arab, Melayu dan Inggeris. Biarkan portal terbuka sehingga selesai. Kemajuan disimpan setiap 12 halaman atau semasa dijeda. Bahasa Melayu menggunakan OCR Melayu + English; teks digital yang lebih baik tidak akan ditimpa OCR yang lebih lemah.</small>
         </section>
       </div>
 
@@ -508,7 +508,7 @@
           </div>
           <small id="rphModeInfo" aria-live="polite">Jana draf baharu daripada sumber sesi tanpa templat Library.</small>
         </fieldset>
-        <div id="ownWarning" role="status">Pilihan Gemini dan GPT belum dimuatkan. <a href="./?update=20270101h">Muat semula selepas simpan draf</a></div>
+        <div id="ownWarning" role="status">Pilihan Gemini dan GPT belum dimuatkan. <a href="./?update=20270101i">Muat semula selepas simpan draf</a></div>
         <details class="desk-row" id="aiSettings">
           <summary>Tetapan AI <span id="planSummary">Xyrus · Balanced · Standard</span><span id="personalBrief" hidden></span></summary>
         <fieldset id="ownAI" class="desk-row" hidden>
@@ -717,13 +717,13 @@
 
   <script>window.portalBoot?.step(24,"Memuatkan modul portal…")</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous"></script>
-  <script src="rph-connection.js?v=20270101h"></script>
-  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20270101h"></script>
-  <script src="storage-monitor.js?v=20270101h"></script>
-  <script src="rph-weekly.js?v=20270101h"></script>
-  <script src="rph-plan.js?v=20270101h"></script>
-  <script src="rph-workspace.js?v=20270101h"></script>
-  <script src="rph-personal.js?v=20270101h"></script>
-  <script src="hub-display.js?v=20270101h"></script>
+  <script src="rph-connection.js?v=20270101i"></script>
+  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20270101i"></script>
+  <script src="storage-monitor.js?v=20270101i"></script>
+  <script src="rph-weekly.js?v=20270101i"></script>
+  <script src="rph-plan.js?v=20270101i"></script>
+  <script src="rph-workspace.js?v=20270101i"></script>
+  <script src="rph-personal.js?v=20270101i"></script>
+  <script src="hub-display.js?v=20270101i"></script>
 </body>
 </html>

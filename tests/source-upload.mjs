@@ -45,3 +45,40 @@ try{
   assert.deepEqual(await (await get()).json(),{useBearer:true});
   assert.equal((await api.onRequestGet({request:new Request('https://portal.test/api/source-files'),env:prod})).status,401);
 }finally{globalThis.fetch=orig}
+
+// Resume the 85-page PAI book from the last committed checkpoint.
+{
+  const doc={id:'book',page_count:85,metadata:{ocr_pages_done:36,ocr_next_page:37,r2_index_path:'index'}};
+  const nodes={},visited=[],saved=[],notices=[];
+  let fail=false,stopAt=0,index={pages:[]};
+  const c={state:{user, sources:[doc],client:{from:()=>({update:patch=>({eq:()=>({select:()=>({single:async()=>{
+    saved.push(patch.metadata.ocr_pages_done);return {data:{id:doc.id}};
+  }})})})})}},window:{pdfjsLib:{}},requireAuth:()=>true,OCR_BATCH_PAGES:12,OCR_WORKER_LANG:'ara+msa+eng',
+    $:id=>nodes[id]??={scrollIntoView(){}},showUploadProgress(){},hideUploadProgress(){},renderSources(){},clearSourceReadCache(){},
+    toast:x=>notices.push(x),normalizeText:x=>x.trim(),document:{createElement:()=>({getContext(){}})},
+    loadStoredPdf:async()=>({numPages:85,getPage:async n=>{visited.push(n);return {getViewport:()=>({width:4,height:4}),render:()=>({promise:Promise.resolve()})}}}),
+    ensureOcrWorker:async()=>({recognize:async()=>{if(stopAt===visited.at(-1))nodes['#pauseOcr'].onclick();return {data:{text:'موريد ممباچ 3 ايات'}}}}),
+    loadSourceIndex:async()=>structuredClone(index),saveSourceIndex:async(_,data)=>{if(fail)throw Error('R2');index=structuredClone(data)}};
+  vm.runInNewContext(part('function ocrProgressMeta','async function ensureOcrWorker')+part('async function saveOcrPage','function renderSources()'),c);
+  fail=true;await c.ocrSourceBatch('book',true);
+  assert.equal(doc.metadata.ocr_next_page,37);assert.match(notices.at(-1),/R2/);
+  visited.length=0;fail=false;stopAt=39;await c.ocrSourceBatch('book',true);
+  assert.equal(doc.metadata.ocr_next_page,40);
+  await c.ocrSourceBatch('book',true);
+  assert.deepEqual(saved,[39,51,63,75,85]);
+  assert.deepEqual(visited,Array.from({length:49},(_,i)=>37+i));
+  assert.equal(doc.metadata.ocr_complete,true);
+  assert.equal(doc.extracted_chars,index.pages.reduce((n,p)=>n+p.content.length,0));
+  assert.equal(await c.saveOcrPage(doc,37,'english '.repeat(90),index),0);
+  console.log('PASS OCR pause, resume, failed checkpoint, Arabic script and totals');
+}
+
+{
+  const c={normalizeText:s=>s,instructionSentences:s=>s.split('\n')};
+  vm.runInNewContext(part('function cleanSourceActivityPhrase','function studentizeSourceTask')+
+    ['uniqueSentences','normalizeActivity'].map(n=>src.split('\n').find(x=>x.startsWith('function '+n+'('))).join('\n'),c);
+  const jawi='موريد ممباچ ايات دڠن بتول.';
+  assert.equal(c.exactBookTaskLines(jawi)[0],jawi);
+  assert.equal(c.isGenericBookReference('BT m/s 4: '+jawi),false);
+  assert.equal(c.isGenericBookReference('BT m/s 4: موريد ممباچ ايات دان'),true);
+}

@@ -411,7 +411,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101h.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101i.','bad');
     return false;
   }
 }
@@ -1213,9 +1213,9 @@ async function ensureOcrWorker(doc=null){
   if(OCR_WORKER){try{await OCR_WORKER.terminate()}catch{}OCR_WORKER=null;OCR_WORKER_LANG=''}
   const label=wanted==='msa+eng'?'Bahasa Melayu + English':wanted==='ara+msa+eng'?'Arab/Jawi + Bahasa Melayu + English':'English';
   if(!window.Tesseract)throw new Error('Tesseract OCR belum dimuatkan. Pastikan internet aktif.');toast(`Memuatkan enjin OCR ${label}...`,5000);
-  const opts={logger:m=>{if(m.status&&m.progress)showUploadProgress('OCR sumber',`${m.status} ${Math.round(m.progress*100)}%`,Math.round(m.progress*100))}};
+  const opts={logger:m=>{if(!activeOcr&&m.status&&m.progress)showUploadProgress('OCR sumber',`${m.status} ${Math.round(m.progress*100)}%`,Math.round(m.progress*100))}};
   try{const langs=wanted.includes('+')?wanted.split('+'):wanted;OCR_WORKER=await Tesseract.createWorker(langs,1,opts);OCR_WORKER_LANG=wanted}
-  catch(e){console.warn('OCR language fallback',e);OCR_WORKER=await Tesseract.createWorker('eng',1,opts);OCR_WORKER_LANG='eng';toast(`Paket OCR ${label} gagal dimuatkan; OCR diteruskan dengan English.`,5000)}
+  catch(e){if(wanted==='ara+msa+eng')throw Error('Paket OCR Arab/Jawi gagal dimuatkan. Semak internet dan sambung semula.');console.warn('OCR language fallback',e);OCR_WORKER=await Tesseract.createWorker('eng',1,opts);OCR_WORKER_LANG='eng';toast(`Paket OCR ${label} gagal dimuatkan; OCR diteruskan dengan English.`,5000)}
   return OCR_WORKER
 }
 async function loadStoredPdf(doc){if(!state.client||!state.user)throw new Error('Sambungan Supabase diperlukan.');if(!doc.storage_path)throw new Error('Fail asal tiada dalam Storage. Upload semula sumber ini.');let r;if(doc.storage_bucket==='r2'){r=await fetch('/api/source-files/'+doc.storage_path.split('/').map(encodeURIComponent).join('/'),{headers:await r2AuthHeaders()})}else{const {data,error}=await state.client.storage.from(doc.storage_bucket||'source-files').createSignedUrl(doc.storage_path,900);if(error)throw error;r=await fetch(data.signedUrl)}if(!r.ok)throw new Error('Gagal mengambil PDF asal dari Storage.');const ab=await r.arrayBuffer();return await pdfjsLib.getDocument({data:ab}).promise}
@@ -1223,27 +1223,101 @@ async function saveOcrPage(doc,pageNo,text,r2Index=null){
   const clean=normalizeText(text);if(clean.length<8)return 0;
   if(r2Index){
     const pages=Array.isArray(r2Index.pages)?r2Index.pages:(r2Index.pages=[]),existing=pages.find(p=>Number(p.page_no)===Number(pageNo));
-    const old=normalizeText(existing?.content||'');if(old.length>=120&&old.length>=clean.length*.85)return 0;
+    const old=normalizeText(existing?.content||'');
+    const letters=t=>(t.match(/\p{Script=Arabic}/gu)||[]).length;
+    const arabic=OCR_WORKER_LANG==='ara+msa+eng';
+    if(arabic&&letters(old)>=12&&letters(clean)<letters(old))return 0;
+    if(old.length>=120&&old.length>=clean.length*.85&&!(arabic&&letters(old)<5&&letters(clean)>=30))return 0;
     const replacement={page_no:pageNo,content:clean,kind:'ocr',metadata:{kind:'ocr',ocr:true,engine:OCR_WORKER_LANG||'tesseract'}};
-    if(existing)pages.splice(pages.indexOf(existing),1,replacement);else pages.push(replacement);pages.sort((a,b)=>Number(a.page_no)-Number(b.page_no));return clean.length;
+    if(existing)pages.splice(pages.indexOf(existing),1,replacement);else pages.push(replacement);pages.sort((a,b)=>Number(a.page_no)-Number(b.page_no));return clean.length-old.length;
   }
   const {data:existing}=await state.client.from('source_pages').select('content').eq('document_id',doc.id).eq('page_no',pageNo).maybeSingle();
   const old=normalizeText(existing?.content||'');
   // Buku teks digital biasanya mempunyai teks yang lebih tepat daripada OCR. OCR dijalankan sebagai semakan,
   // tetapi teks sedia ada dikekalkan jika lebih lengkap supaya indeks tidak merosot.
   if(old.length>=120&&old.length>=clean.length*.85)return 0;
-  await state.client.from('source_pages').delete().eq('document_id',doc.id).eq('page_no',pageNo);const {error}=await state.client.from('source_pages').insert({document_id:doc.id,page_no:pageNo,content:clean,metadata:{kind:'ocr',ocr:true,engine:OCR_WORKER_LANG||'tesseract'}});if(error)throw error;return clean.length
+  await state.client.from('source_pages').delete().eq('document_id',doc.id).eq('page_no',pageNo);const {error}=await state.client.from('source_pages').insert({document_id:doc.id,page_no:pageNo,content:clean,metadata:{kind:'ocr',ocr:true,engine:OCR_WORKER_LANG||'tesseract'}});if(error)throw error;return clean.length-old.length
 }
-async function ocrSourceBatch(id){if(!requireAuth())return;const doc=state.sources.find(x=>x.id===id);if(!doc)return toast('Sumber tidak ditemui.');if(!isLowTextPdf(doc)&&ocrProgressMeta(doc).complete)return toast('Sumber ini sudah mempunyai teks/OCR yang mencukupi.');if(!window.pdfjsLib)return toast('PDF.js belum dimuatkan.');try{const worker=await ensureOcrWorker(doc),pdf=await loadStoredPdf(doc),meta=ocrProgressMeta(doc),start=Math.max(1,meta.next),end=Math.min(pdf.numPages,start+OCR_BATCH_PAGES-1),r2Index=doc.metadata?.r2_index_path?await loadSourceIndex(doc):null;let chars=0,done=meta.done;for(let n=start;n<=end;n++){showUploadProgress(`OCR ${doc.file_name}`,`Halaman ${n}/${pdf.numPages}`,Math.round((n-start)/(Math.max(1,end-start+1))*100));const page=await pdf.getPage(n);const viewport=page.getViewport({scale:1.35});const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});canvas.width=Math.max(1,Math.floor(viewport.width));canvas.height=Math.max(1,Math.floor(viewport.height));await page.render({canvasContext:ctx,viewport}).promise;const res=await worker.recognize(canvas);chars+=await saveOcrPage(doc,n,res?.data?.text||'',r2Index);done++;canvas.width=1;canvas.height=1}
-      if(r2Index)await saveSourceIndex(doc,r2Index,p=>showUploadProgress(`Simpan indeks OCR ${doc.file_name}`,`${p}% ke Cloudflare R2`,p));const complete=end>=pdf.numPages,next=complete?pdf.numPages+1:end+1,oldMeta=doc.metadata||{};const {error}=await state.client.from('source_documents').update({metadata:{...oldMeta,ocr_next_page:next,ocr_pages_done:done,ocr_complete:complete,ocr_engine:OCR_WORKER_LANG||'tesseract',r2_index_updated_at:r2Index?new Date().toISOString():oldMeta.r2_index_updated_at},extracted_chars:Number(doc.extracted_chars||0)+chars,extraction_status:complete?'indexed_ocr':'indexed_ocr_partial'}).eq('id',doc.id);if(error)throw error;hideUploadProgress();await loadAll();toast(complete?`OCR selesai untuk ${doc.file_name}. Analisis Lesson Map semula.`:`OCR halaman ${start}–${end} siap. Tekan Sambung OCR untuk halaman seterusnya.`,6500)}catch(e){hideUploadProgress();console.error(e);toast('OCR gagal: '+e.message,7000)}}
+let activeOcr=null;
+async function ocrSourceBatch(id,continuous=false){
+  if(!requireAuth())return;
+  if(window.rphStorage?.busy())return toast("Tunggu urusan storan selesai.");
+  if(activeOcr)return toast('OCR sedang berjalan. Jeda dahulu sebelum memulakan OCR lain.');
+  const doc=state.sources.find(x=>x.id===id);
+  if(!doc)return toast('Sumber tidak ditemui.');
+  if(doc.metadata?.safe_move?.releasing)return toast("Tunggu pemindahan storan selesai.");
+  if(ocrProgressMeta(doc).complete)return toast('OCR sudah selesai.');
+  if(!window.pdfjsLib)return toast('PDF.js belum dimuatkan.');
+  const owner=state.user.id,job=activeOcr={id,pause:false},pause=$('#pauseOcr');
+  let pdf,done=ocrProgressMeta(doc).next-1;
+  const check=()=>{if(state.user?.id!==owner)throw Error('Sesi guru berubah.')};
+  try{
+    pause.hidden=false;
+    pause.disabled=false;
+    pause.onclick=()=>{job.pause=true;pause.disabled=true};
+    showUploadProgress('Menyediakan OCR',doc.file_name,100*done/Math.max(1,doc.page_count));
+    $('#uploadProgress').scrollIntoView({block:'center'});
+    const worker=await ensureOcrWorker(doc);
+    pdf=await loadStoredPdf(doc);
+    const index=doc.metadata?.r2_index_path?await loadSourceIndex(doc):null;
+    if(index&&!index.pages.length&&doc.metadata?.page_indexed>0)throw Error('Indeks asal kosong. Semak storan sebelum menyambung.');
+    const total=pdf.numPages;
+    if(done<0||done>=total||!Number.isInteger(done))throw Error('Kedudukan OCR tidak sepadan dengan PDF.');
+    do{
+      check();
+      const start=done+1,end=Math.min(total,done+OCR_BATCH_PAGES);
+      let last=done,delta=0;
+      for(let n=start;n<=end&&!job.pause;n++){
+        check();
+        showUploadProgress('OCR '+doc.file_name,'Halaman '+n+' daripada '+total+' · '+done+' disimpan',100*(n-1)/total);
+        const page=await pdf.getPage(n),canvas=document.createElement('canvas');
+        try{
+          const viewport=page.getViewport({scale:1.35});
+          canvas.width=Math.max(1,Math.floor(viewport.width));
+          canvas.height=Math.max(1,Math.floor(viewport.height));
+          await page.render({canvasContext:canvas.getContext('2d',{willReadFrequently:true}),viewport}).promise;
+          const res=await worker.recognize(canvas);
+          check();
+          delta+=await saveOcrPage(doc,n,res?.data?.text||'',index);
+          last=n;
+        }finally{canvas.width=canvas.height=1;page.cleanup?.()}
+      }
+      if(last===done)break;
+      check();
+      if(index)await saveSourceIndex(doc,index,p=>showUploadProgress('Menyimpan OCR hingga halaman '+last+'/'+total,p+'% ke R2',100*last/total));
+      check();
+      const complete=last===total;
+      const patch={metadata:{...doc.metadata,ocr_next_page:last+1,ocr_pages_done:last,ocr_complete:complete,
+        ocr_engine:OCR_WORKER_LANG||'tesseract',...(index?{r2_index_updated_at:new Date().toISOString()}:{})},
+        page_count:total,extracted_chars:index?index.pages.reduce((sum,p)=>sum+String(p.content||'').length,0):Math.max(0,Number(doc.extracted_chars||0)+delta),
+        extraction_status:complete?'indexed_ocr':'indexed_ocr_partial'};
+      const {error,data}=await state.client.from('source_documents').update(patch).eq('id',id).select('id').single();
+      if(error||!data)throw error||Error('Kemajuan OCR tidak disimpan.');
+      done=last;
+      Object.assign(doc,patch);
+      const current=state.sources.find(x=>x.id===id);
+      if(current&&current!==doc)Object.assign(current,patch);
+      clearSourceReadCache();
+      renderSources();
+    }while(continuous&&!job.pause&&done<total);
+    showUploadProgress('OCR '+done+'/'+total,done===total?'Selesai':'Dijeda',100*done/total);
+    toast(done===total?'OCR selesai. Analisis Lesson Map semula.':'OCR disimpan hingga halaman '+done+'. Sambung dari halaman '+(done+1)+'.',6500);
+  }catch(e){
+    toast('OCR terhenti. '+done+' halaman disimpan. '+e.message,8000);
+  }finally{
+    pause.hidden=true;pause.onclick=null;hideUploadProgress();
+    activeOcr=null;
+    try{await pdf?.destroy()}catch{}
+  }
+}
 
 function renderSources(){
   const subId=$('#sourceSubject')?.value,year=Number($('#sourceYear')?.value||0),ay=Number($('#sourceAcademicYear')?.value||0);const docs=state.sources.filter(x=>(!subId||x.subject_id===subId)&&(!year||Number(x.year)===year)&&(!ay||Number(x.academic_year||ay)===ay));
   const selectedSubject=getSubject(subId);const emptyMsg=`Belum ada fail untuk ${escapeHtml(selectedSubject?.name||'subjek ini')} • Tahun ${year||'—'} • Sesi ${ay||'—'}. Jumlah fail semua subjek: ${state.sources.length}.`;
-  $('#sourceRows').innerHTML=docs.map(d=>{const s=getSubject(d.subject_id),low=isLowTextPdf(d),om=ocrProgressMeta(d);let status=d.storage_path?`<span class="status-ok">${d.storage_bucket==='r2'?'R2':'Cloud'} ✓</span>`:state.connected?'<span class="status-warn">Teks sahaja</span>':'<span class="status-warn">Sesi demo</span>';if(low&&!om.complete)status+='<br><span class="status-warn">⚠ PDF scan / OCR perlu</span>';if(om.complete)status+='<br><span class="status-ok">OCR ✓</span>';const ocrEligible=['textbook','activity_book','dskp','rpt'].includes(d.source_type);const ocrBtn=state.connected&&d.storage_path&&/pdf/i.test(String(d.mime_type||d.file_name||''))&&!om.complete&&(low||om.done||ocrEligible)?`<button class="ghost ocr-source" data-id="${d.id}">${om.done?'Sambung OCR':(low?'OCR 12 hlm':'OCR pilihan')}</button>`:'';return `<tr><td>${escapeHtml(SOURCE_TYPES[d.source_type]||d.source_type)}</td><td><b>${escapeHtml(d.file_name||d.title)}</b></td><td>${escapeHtml(s?.name||'—')}<br><small>Tahun ${d.year||'—'} • Sesi ${d.academic_year||'—'}</small></td><td>${bytes(d.file_size)}</td><td>${Number(d.extracted_chars||0).toLocaleString()} aksara${d.page_count?`<br><small>${d.page_count} halaman • ${textDensity(d)} aks/hlm</small>`:''}</td><td>${status}<br><small>${escapeHtml(d.extraction_status||'—')}</small></td><td><div class="row-actions">${ocrBtn}<button class="danger delete-source" data-id="${d.id}">Buang</button></div></td></tr>`}).join('')||`<tr><td colspan="7">${emptyMsg}</td></tr>`;
-  $$('.delete-source').forEach(b=>b.addEventListener('click',()=>deleteSource(b.dataset.id)));$$('.ocr-source').forEach(b=>b.addEventListener('click',()=>ocrSourceBatch(b.dataset.id)));
+  $('#sourceRows').innerHTML=docs.map(d=>{const s=getSubject(d.subject_id),low=isLowTextPdf(d),om=ocrProgressMeta(d);let status=d.storage_path?`<span class="status-ok">${d.storage_bucket==='r2'?'R2':'Cloud'} ✓</span>`:state.connected?'<span class="status-warn">Teks sahaja</span>':'<span class="status-warn">Sesi demo</span>';if(low&&!om.complete)status+='<br><span class="status-warn">⚠ PDF scan / OCR perlu</span>';const progress=om.done||om.complete?'<br><strong>OCR '+om.done+' / '+Number(d.page_count||0)+(om.complete?' ✓':'')+'</strong>':'';const ocrEligible=['textbook','activity_book','dskp','rpt'].includes(d.source_type);const ocrBtn=state.connected&&d.storage_path&&/pdf/i.test(String(d.mime_type||d.file_name||''))&&!om.complete&&(low||om.done||ocrEligible)?`<button class="ghost ocr-source" data-id="${d.id}">${om.done?'Sambung dari hlm '+om.next:'Mula OCR'} · hingga selesai</button><button class="ghost ocr-source" data-single="1" data-id="${d.id}">OCR maksimum 12 hlm</button>`:'';return `<tr><td>${escapeHtml(SOURCE_TYPES[d.source_type]||d.source_type)}</td><td><b>${escapeHtml(d.file_name||d.title)}</b></td><td>${escapeHtml(s?.name||'—')}<br><small>Tahun ${d.year||'—'} • Sesi ${d.academic_year||'—'}</small></td><td>${bytes(d.file_size)}</td><td>${Number(d.extracted_chars||0).toLocaleString()} aksara${d.page_count?`<br><small>${d.page_count} halaman PDF • ${textDensity(d)} aks/hlm</small>`:''}${progress}</td><td>${status}<br><small>${escapeHtml(d.extraction_status||'—')}</small></td><td><div class="row-actions">${ocrBtn}<button class="danger delete-source" data-id="${d.id}">Buang</button></div></td></tr>`}).join('')||`<tr><td colspan="7">${emptyMsg}</td></tr>`;
+  $$('.delete-source').forEach(b=>b.addEventListener('click',()=>deleteSource(b.dataset.id)));$$('.ocr-source').forEach(b=>b.addEventListener('click',()=>ocrSourceBatch(b.dataset.id,!b.dataset.single)));
 }
-async function deleteSource(id){const d=state.sources.find(x=>x.id===id);if(!d)return;if(window.rphStorage?.busy())return toast('Tunggu urusan storan selesai.');if(!confirm(`Buang sumber ${d.file_name||d.title}?`))return;if(state.connected&&state.user){try{if(d.storage_path){if(d.storage_bucket==='r2')await r2Fetch(d.storage_path,{method:'DELETE'});else{const {error:se}=await state.client.storage.from(d.storage_bucket||'source-files').remove([d.storage_path]);if(se)throw se}}if(d.metadata?.r2_index_path)await r2Fetch(d.metadata.r2_index_path,{method:'DELETE'});const {error}=await state.client.from('source_documents').delete().eq('id',id);if(error)throw error;await loadAll()}catch(e){return toast('Gagal buang: '+e.message)}}toast('Sumber dibuang.')}
+async function deleteSource(id){if(activeOcr?.id===id)return toast("Jeda OCR dahulu.");const d=state.sources.find(x=>x.id===id);if(!d)return;if(window.rphStorage?.busy())return toast('Tunggu urusan storan selesai.');if(!confirm(`Buang sumber ${d.file_name||d.title}?`))return;if(state.connected&&state.user){try{if(d.storage_path){if(d.storage_bucket==='r2')await r2Fetch(d.storage_path,{method:'DELETE'});else{const {error:se}=await state.client.storage.from(d.storage_bucket||'source-files').remove([d.storage_path]);if(se)throw se}}if(d.metadata?.r2_index_path)await r2Fetch(d.metadata.r2_index_path,{method:'DELETE'});const {error}=await state.client.from('source_documents').delete().eq('id',id);if(error)throw error;await loadAll()}catch(e){return toast('Gagal buang: '+e.message)}}toast('Sumber dibuang.')}
 function migrateLegacySourcesToR2(){
   if(requireAuth()&&isAdmin())go('admin');
 }
@@ -1301,7 +1375,7 @@ async function getPagesForSubject(subjectId,year,types=['textbook','activity_boo
   return []
 }
 const STOPWORDS=new Set('yang dan untuk dengan dalam pada daripada kepada adalah ini itu murid guru tahun minggu standard pembelajaran kandungan aktiviti serta boleh akan atau sebagai telah buku teks muka surat halaman the and for with from into this that pupils students teacher teachers year week standard learning content activity activities lesson lessons scheme work school class listening speaking reading writing language arts topic unit based book page pages'.split(' '));
-function keywordSet(text){return [...new Set(normalizeText(text).toLowerCase().replace(/[^a-z0-9À-ž\s]/gi,' ').split(/\s+/).filter(w=>w.length>3&&!/^\d+$/.test(w)&&!STOPWORDS.has(w)))].slice(0,45)}
+function keywordSet(text){return [...new Set(normalizeText(text).toLowerCase().replace(/[^a-z0-9À-ž\s\p{Script=Arabic}]/giu,' ').split(/\s+/).filter(w=>w.length>3&&!/^\d+$/.test(w)&&!STOPWORDS.has(w)))].slice(0,45)}
 function textScore(text,keywords){const t=' '+normalizeText(text).toLowerCase()+' ';let score=0;keywords.forEach(k=>{if(t.includes(k))score+=1});return score}
 function bestPages(pages,query,limit=4){const keys=keywordSet(query);return pages.map(p=>({...p,match:textScore(p.content,keys)})).filter(p=>p.match>0).sort((a,b)=>b.match-a.match||Number(a.printed_page||a.page_no)-Number(b.printed_page||b.page_no)).slice(0,limit)}
 function numericPageCandidates(text,pdfPage){const nums=[...String(text||'').matchAll(/(?:^|[^\d.])(\d{1,3})(?![\d.])/g)].map(m=>Number(m[1])).filter(n=>n>0&&n<400&&Math.abs(n-Number(pdfPage))<=12);return [...new Set(nums)]}
@@ -1544,9 +1618,16 @@ function isLogicalObjectiveText(text=''){
   const s=String(text||'').trim();
   if(s.length<28)return false;
   if(/(?:menunjukkan\s+penguasaan\s+SP|evidens\s+yang\s+selaras\s+dengan\s+SP|demonstrate\s+Learning\s+Standard|observable\s+evidence\s+that\s+matches|mengikut\s+objektif|according\s+to\s+the\s+objective|kehendak\s+tugasan|respons\s+tepat\s+yang\s+boleh\s+disemak|tugasan\s+[“"]?sumber[”"]?|the\s+(?:source|listening|reading|writing|learning)\s+task)/i.test(s))return false;
+  if(isMeasuredJawi(s))return true;
   const observable=/(?:menyatakan|menyenaraikan|memberikan|mengenal pasti|mengelaskan|membanding|memerhati|mengukur|merekod|melabel|melukis|membina|menghasilkan|menjelaskan|menulis|membaca|memadankan|menentukan|menyusun|mengitlak|menyelesaikan|melengkapkan|menyampaikan|menyanyikan|menyebut|melafazkan|menceritakan|mengikuti|menjawab|respons|identify|classify|compare|observe|measure|record|label|draw|build|produce|explain|write|read|spell|reproduce|complete|respond|response|give|select|locate|point|follow|answer)/i.test(s);
   const measurable=/(?:sekurang-kurangnya|\b(?:satu|dua|tiga|empat)\b|dengan tepat|\b(?:tepat|betul|sesuai|relevan|tersusun|berfungsi)\b|boleh disemak|\b\d+\b|at least|accurately|correct|appropriate|relevant|intelligibly|can be checked)/i.test(s);
   return observable&&measurable;
+}
+
+function isMeasuredJawi(text){
+  const t=text.normalize('NFKC').replace(/[\p{M}ـ]/gu,'').replace(/ك/g,'ک');
+  return /(?:مڽاتاکن|مڠحفظکن|مڽالين|مڽمڤايکن|مڽبوت|مڠنل ڤستي|مڠنل ڤاستي|ممباچ|منوليس|مڠحافظ|مڠهافل|مڠحفظ|مڠورايکن|مڽنارايکن|ممبري|مڽوسون|منونجوقکن|منونجوق|ملاکساناکن|مڠعملکن|مڽلسايکن|ممادانکن|منراڠکن|منجلسکن|ملافظکن|ممبين|ممبيذاکن|مڠلسکن|منجواب|مڠاجي)/u.test(t)
+    && /[1-9١-٩۱-۹]|(?:ساتو|دوا|تيݢ|امڤت|ليما|انم|دڠن بتول|دڠن تڤت)/u.test(t);
 }
 
 // Use the actual sentence type and skill in the textbook instruction, even
@@ -1782,7 +1863,7 @@ function cleanSourceActivityPhrase(s=''){
     .replace(/\bor\s+and\b/gi,' and ')
     .replace(/\band\s+and\b/gi,' and ')
     .replace(/^\s*(?:and|&|then)\s+(?=(?:listen|read|write|look|match|complete|answer|choose|find|say|speak|ask|draw|tick|number|circle|colour|color|play|make|watch|repeat|practise|practice)\b)/i,'')
-    .replace(/^\s*[^A-Za-zÀ-ž0-9(]+/,'')
+    .replace(/^\s*[^A-Za-zÀ-ž0-9(\p{Script=Arabic}]+/u,'')
     .replace(/\s+/g,' ')
     .trim();
 }
@@ -1799,7 +1880,14 @@ function isThinSourceActivity(s=''){
   return /^(?:Murid\s+)?(?:Perhatikan|memerhati)\s+apa\s+yang\s+berlaku(?:\.\s*[A-Za-zÀ-ž]{2,}(?:\s+[A-Za-zÀ-ž]{2,}){0,5})?[.!]?$/i.test(t)
     || /^(?:Pupils?\s+)?(?:look|listen\s+and\s+look)\s+at\s+(?:the\s+)?(?:page|picture|pictures)[.!]?$/i.test(t);
 }
+function isJawiInstruction(text){
+  const t=text.normalize('NFKC').replace(/[\p{M}ـ]/gu,'').replace(/ك/g,'ک')
+    .replace(/^(?:RPT\s*\+\s*)?BT\s*(?:m\/s)?\s*\d+\s*:\s*/i,'');
+  return /^(?:موريد\s+)?(?:باچ|باچله|ممباچ|توليس|توليسکن|منوليس|سبوت|سبوتکن|مڽبوت|ڽاتاکن|مڽاتاکن|سنارايکن|مڽنارايکن|ڤادنکن|ممادانکن|سوسون|مڽوسون|لڠکڤکن|جواب|منجواب|لافظکن|ملافظکن|دڠر|دڠرکن|مندڠر|بيمبيڠ موريد|مينتا موريد)\s+\p{Script=Arabic}/u.test(t)
+    &&t.split(/\s+/).length>=3&&!/(?:^|\s)(?:دان|دڠن|اونتوق|اتاو|دالم|کڤد|يڠ)[.،]?$/u.test(t);
+}
 function isGenericBookReference(s=''){
+  if(isJawiInstruction(String(s||'')))return false;
   const t=cleanSourceActivityPhrase(s);
   if(!t)return true;
   if(/^(?:BT|Buku\s*Teks|Student['’]?s\s+Book)(?:\s+(?:(?:m\/?s|ms|p\.?|page|halaman)\s*)?\d{1,3}(?:\s*[-–—]\s*\d{1,3})?)?\s*:?\s*$/i.test(t))return true;
@@ -1818,6 +1906,7 @@ function isManualReviewActivityPlaceholder(text=''){
 }
 function cleanInstructionSentences(text=''){
   return instructionSentences(text).map(s=>cleanSourceActivityPhrase(s)).filter(s=>{
+    if(isJawiInstruction(s))return true;
     const words=s.match(/[A-Za-zÀ-ž]{2,}/g)||[];const singles=(s.match(/\b[A-Za-z]\b/g)||[]).length;const odd=(s.match(/[^A-Za-zÀ-ž0-9\s.,!?()'’\-]/g)||[]).length;
     return words.length>=3&&singles<=Math.max(3,Math.floor(words.length/2))&&odd<=Math.max(3,Math.floor(s.length*.08))&&!/^[A-Z]\s+[A-Z]\s+/i.test(s);
   }).map(s=>cleanSourceActivityPhrase(s.replace(/^\(?\d+\)?\s*/,'').replace(/^\s*[-–—]+\s*/,''))).filter(Boolean);
@@ -1834,8 +1923,8 @@ function exactBookTaskLines(text='',limit=8){
   const task=/^(?:bimbing\s+murid|minta\s+murid|murid\s+|baca(?:lah)?\b|jawab\b|tulis\b|padankan\b|lengkapkan\b|bina\b|kenal\s+pasti\b|lakukan\b|gunakan\b|salin\b|nyatakan\b|senaraikan\b|jelaskan\b|pilih\b|bulatkan\b|gariskan\b|warnakan\b|susun\b|catat\b|dengar\b|mendengar\s+dan\s+(?:menyebut|memberikan|menyatakan|mengulang|mengecam|memahami|menjawab)\b|sebut\b|tutur\b|ceritakan\b|lakonkan\b|simulasikan\b|perhati(?:kan)?\b|dekatkan\b|ulangi\b|mengamati\b|kelaskan\b|mengelaskan\b|bandingkan\b|mengukur\b|sukat\b|rekod(?:kan)?\b|menyiasat\b|siasat\b|uji\b|meramal\b|buat\s+inferens\b|membina\b|menulis\b|membaca\b|memberikan\b|mengenal\b|mempersembahkan\b|melafazkan\b|menyanyikan\b|bercerita\b|bertutur\b|menjawab\b|melengkapkan\b|memadankan\b|menggunakan\b|menyusun\b|mencatat\b|menghasilkan\b|create\b|read\b|write\b|answer\b|match\b|complete\b|identify\b|observe\b|classify\b|compare\b|sequence\b|measure\b|record\b|investigate\b|test\b|infer\b|predict\b|draw\b|label\b|build\b|design\b|communicate\b|solve\b|listen\b|say\b|ask\b|tell\b|choose\b|tick\b|circle\b|look\b|work\b|practise\b|practice\b|role[- ]?play\b|present\b)/i;
   const boiler=/pembelajaran\s+(?:konstruktivisme|kontekstual)|kemahiran\s+berfikir|nilai\s+murni|verbal[- ]linguistik|interpersonal|mengembangkan\s+idea|menjanakan\s+idea/i;
   let out=sentenceTask?[sentenceTask]:[];
-  for(const line of lines){const s=line.replace(/^[-–—•▪◦\s]+/,'').trim();if(!s||s.length<12||s.length>360||meta.test(s)||boiler.test(s))continue;if(task.test(s))out.push(s)}
-  for(const s0 of cleanInstructionSentences(src)){const s=cleanSourceActivityPhrase(s0);if(!s||meta.test(s)||boiler.test(s))continue;if(task.test(s))out.push(s)}
+  for(const line of lines){const s=line.replace(/^[-–—•▪◦\s]+/,'').trim();if(!s||s.length<12||s.length>360||meta.test(s)||boiler.test(s))continue;if(task.test(s)||isJawiInstruction(s))out.push(s)}
+  for(const s0 of cleanInstructionSentences(src)){const s=cleanSourceActivityPhrase(s0);if(!s||meta.test(s)||boiler.test(s))continue;if(task.test(s)||isJawiInstruction(s))out.push(s)}
   const expanded=[];const secondVerb=/^(?:membina|menulis|membaca|mengenal|memberikan|mempersembahkan|melafazkan|menyanyikan|bercerita|bertutur|menjawab|melengkapkan|memadankan|menghasilkan|menyusun|mencatat|menggunakan)\b/i;
   for(const s of uniqueSentences(out)){const parts=s.split(/\s+dan\s+(?=(?:membina|menulis|membaca|mengenal|memberikan|mempersembahkan|melafazkan|menyanyikan|bercerita|bertutur|menjawab|melengkapkan|memadankan|menghasilkan|menyusun|mencatat|menggunakan)\b)/i);if(parts.length===2&&secondVerb.test(parts[1]))expanded.push(parts[0],parts[1]);else expanded.push(s)}
   const candidates=uniqueSentences(expanded.map(cleanSourceActivityPhrase)),pruned=[];for(const s of candidates){const S=new Set(normalizeActivity(s).split(' ').filter(Boolean));if(S.size>=3&&pruned.some(x=>{const X=new Set(normalizeActivity(x).split(' ').filter(Boolean));return [...S].every(t=>X.has(t))}))continue;pruned.push(s)}return pruned.slice(0,limit);
@@ -1943,7 +2032,7 @@ function updateLessonMapLanguageUI(){const lang=lessonLanguage($('#mapSubject')?
 function stageLabel(v){return ({introduction:'Pengenalan',guided:'Latihan berpandu',application:'Aplikasi',assessment:'PBD / Pengukuhan',enrichment:'Pengayaan'})[v]||v||'Aplikasi'}
 function instructionSentences(text){const action=/(murid|baca|lihat|perhati|bincang|jawab|lengkap|tulis|bina|lakukan|hasilkan|kenal|padan|warnakan|kira|ukur|nyatakan|jelaskan|demonstrasi|latihan|aktiviti|permainan|simulasi|cuba|praktis|pupils?|students?|read|listen|look|say|speak|write|answer|match|circle|underline|complete|identify|describe|discuss|ask|tell|draw|colou?r|choose|point|repeat|practi[cs]e|play|work|compare|tick|number|label|make|create|present|role[- ]?play)/i;return normalizeText(text).split(/(?<=[.!?])\s+|\n+|\s+[•▪◦]\s+/).map(s=>s.trim().replace(/^[-–—•▪◦\d.)\s]+/,'')).filter(s=>s.length>14&&s.length<320&&action.test(s)&&!/^\d{1,2}\.\d{1,2}\.\d{1,2}\b/.test(s));}
 function uniqueSentences(list){const out=[];for(const s of list){const n=normalizeActivity(s);if(n&&!out.some(x=>normalizeActivity(x)===n))out.push(s)}return out}
-function normalizeActivity(s){return normalizeText(s).toLowerCase().replace(/\b(murid|guru|secara|aktiviti|kemudian|seterusnya|dan|yang|untuk|dengan|pada|dalam)\b/g,' ').replace(/[^a-z0-9À-ž\s]/gi,' ').replace(/\s+/g,' ').trim()}
+function normalizeActivity(s){return normalizeText(s).toLowerCase().replace(/\b(murid|guru|secara|aktiviti|kemudian|seterusnya|dan|yang|untuk|dengan|pada|dalam)\b/g,' ').replace(/[^a-z0-9À-ž\s\p{Script=Arabic}]/giu,' ').replace(/\s+/g,' ').trim()}
 function jaccard(a,b){const A=new Set(normalizeActivity(a).split(' ').filter(Boolean)),B=new Set(normalizeActivity(b).split(' ').filter(Boolean));if(!A.size||!B.size)return 0;let inter=0;A.forEach(x=>B.has(x)&&inter++);return inter/(A.size+B.size-inter)}
 function maxActivitySimilarity(text,subjectId,classId){const hist=state.activityHistory.filter(x=>x.subject_id===subjectId&&(!classId||x.class_id===classId)).slice(0,18);return hist.reduce((m,h)=>Math.max(m,jaccard(text,h.activity_text||'')),0)}
 function lessonMapKey(m){return `${m.subject_id}|${m.year}|${m.academic_year}|${m.week_no}|${m.session_no}`}
@@ -2735,7 +2824,12 @@ function safeFileName(v=''){return String(v||'RPH').replace(/[\\/:*?"<>|]+/g,'-'
 function xmlEscape(v=''){return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;')}
 function reflectionLabels(uiEn){return uiEn?{title:'Post-lesson Reflection',total:'Total pupils',present:'Present',achieved:'Achieved objective',active:'Completed activities / active',note:'Intervention / notes',generate:'Generate Reflection',placeholder:'Optional follow-up or intervention notes',empty:'Enter the post-lesson numbers first.',save:'Save RPH',word:'Download Word (.docx)',drive:'Upload to Google Drive',print:'Print RPH'}:{title:'Refleksi Selepas PdP',total:'Jumlah murid',present:'Hadir',achieved:'Mencapai objektif',active:'Lengkap aktiviti / aktif',note:'Intervensi / catatan',generate:'Jana Refleksi',placeholder:'Catatan tindakan susulan atau intervensi (opsyenal)',empty:'Masukkan bilangan selepas PdP dahulu.',save:'Simpan RPH',word:'Muat turun Word',drive:'Simpan ke Google Drive',print:'Cetak RPH'}}
 function currentReflectionData(){const c=state.currentGeneratedRph||{};const num=id=>{const el=$(id);return el&&el.value!==''?Number(el.value):null};return {total:num('#rphRefTotal'),present:num('#rphRefPresent'),achieved:num('#rphRefAchieved'),active:num('#rphRefActive'),note:($('#rphRefNote')?.value||'').trim(),text:($('#rphReflectionText')?.value||'').trim(),language:c.uiEn?'en':'ms'}}
-function generateReflectionText(){const c=state.currentGeneratedRph;if(!c)return '';const uiEn=!!c.uiEn,d=currentReflectionData();if(d.total===null||d.present===null||d.achieved===null||d.active===null){toast(uiEn?'Enter all reflection numbers first.':'Masukkan semua bilangan refleksi dahulu.');return ''}const absent=Math.max(0,d.total-d.present),need=Math.max(0,d.present-d.achieved);let text;if(uiEn){text=`${d.achieved} of ${d.present} pupils present achieved the learning objective. ${d.active} pupils completed the planned activities / participated actively.`;if(need>0)text+=` ${need} pupils require further support or reinforcement.`;if(absent>0)text+=` ${absent} pupils were absent.`;if(d.note)text+=` Follow-up / intervention: ${d.note}.`}else{text=`${d.achieved} daripada ${d.present} murid yang hadir mencapai objektif pembelajaran. ${d.active} murid melengkapkan aktiviti yang dirancang / terlibat aktif.`;if(need>0)text+=` ${need} murid memerlukan bimbingan atau pengukuhan lanjut.`;if(absent>0)text+=` ${absent} murid tidak hadir.`;if(d.note)text+=` Tindakan susulan / intervensi: ${d.note}.`}const out=$('#rphReflectionText');if(out)out.value=text;const view=$('#rphReflectionView');if(view){view.textContent=text;view.classList.remove('hidden')}return text}
+function generateReflectionText(){const c=state.currentGeneratedRph;if(!c)return '';const uiEn=!!c.uiEn,d=currentReflectionData();if(d.total===null||d.present===null||d.achieved===null||d.active===null){toast(uiEn?'Enter all reflection numbers first.':'Masukkan semua bilangan refleksi dahulu.');return ''}const absent=Math.max(0,d.total-d.present),need=Math.max(0,d.present-d.achieved);let text;if(lessonLanguage(c.subjectId)==='jawi'){
+    text=d.achieved+' درڤد '+d.present+' موريد يڠ حاضير منچاڤاي اوبجيکتيف ڤمبلاجرن. '+d.active+' موريد مڽلسايکن اکتيۏيتي.';
+    if(need>0)text+=' '+need+' موريد ممرلوکن بيمبيڠن لنجوت.';
+    if(absent>0)text+=' '+absent+' موريد تيدق حاضير.';
+    if(d.note)text+=' تيندقن سوسولن: '+d.note;
+  }else if(uiEn){text=`${d.achieved} of ${d.present} pupils present achieved the learning objective. ${d.active} pupils completed the planned activities / participated actively.`;if(need>0)text+=` ${need} pupils require further support or reinforcement.`;if(absent>0)text+=` ${absent} pupils were absent.`;if(d.note)text+=` Follow-up / intervention: ${d.note}.`}else{text=`${d.achieved} daripada ${d.present} murid yang hadir mencapai objektif pembelajaran. ${d.active} murid melengkapkan aktiviti yang dirancang / terlibat aktif.`;if(need>0)text+=` ${need} murid memerlukan bimbingan atau pengukuhan lanjut.`;if(absent>0)text+=` ${absent} murid tidak hadir.`;if(d.note)text+=` Tindakan susulan / intervensi: ${d.note}.`}const out=$('#rphReflectionText');if(out)out.value=text;const view=$('#rphReflectionView');if(view){view.textContent=text;view.classList.remove('hidden')}return text}
 function rphPushExportGroup(lines,label,steps,fallback,uiEn){
   lines.push(label);
 
@@ -2816,9 +2910,10 @@ lines.push(ped.penutup);
 rphClosureDetailRows(ped,uiEn).forEach(([label,value])=>lines.push(`${label}: ${value}`));
 if(refl.text){lines.push('');lines.push(uiEn?'POST-LESSON REFLECTION':'REFLEKSI SELEPAS PDP');lines.push(refl.text)}return lines}
 function rphDocxParagraph(value='',opts={}){
+  const rtl=/\p{Script=Arabic}/u.test(String(value));
   const text=String(value??'').split(/\r?\n/);
-  const runs=text.map((line,i)=>`${i?'<w:r><w:br/></w:r>':''}<w:r><w:rPr>${opts.bold?'<w:b/>':''}${opts.italic?'<w:i/>':''}<w:sz w:val="${opts.size||20}"/><w:szCs w:val="${opts.size||20}"/><w:color w:val="${opts.color||'1F2937'}"/><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial"/></w:rPr><w:t xml:space="preserve">${xmlEscape(line||' ')}</w:t></w:r>`).join('');
-  return `<w:p><w:pPr><w:jc w:val="${opts.align||'left'}"/><w:spacing w:before="${opts.before||0}" w:after="${opts.after??70}" w:line="${opts.line||270}" w:lineRule="auto"/>${opts.keepNext?'<w:keepNext/>':''}</w:pPr>${runs}</w:p>`;
+  const runs=text.map((line,i)=>`${i?'<w:r><w:br/></w:r>':''}<w:r><w:rPr>${opts.bold?'<w:b/>':''}${opts.italic?'<w:i/>':''}<w:sz w:val="${opts.size||20}"/><w:szCs w:val="${opts.size||20}"/><w:color w:val="${opts.color||'1F2937'}"/><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/>${rtl?'<w:rtl/>':''}</w:rPr><w:t xml:space="preserve">${xmlEscape(line||' ')}</w:t></w:r>`).join('');
+  return `<w:p><w:pPr>${rtl?'<w:bidi/>':''}<w:jc w:val="${opts.align||(rtl?'right':'left')}"/><w:spacing w:before="${opts.before||0}" w:after="${opts.after??70}" w:line="${opts.line||270}" w:lineRule="auto"/>${opts.keepNext?'<w:keepNext/>':''}</w:pPr>${runs}</w:p>`;
 }
 function rphDocxCell(content='',opts={}){
   const paragraphs=Array.isArray(content)?content: [rphDocxParagraph(content,{bold:opts.bold,size:opts.size,color:opts.color,align:opts.align,after:opts.after})];
@@ -3038,7 +3133,8 @@ async function buildDocxBlob(ctx){
     if(cs.length)compSp=[...new Set(cs)].join(', ');
   }
   const stage=uiEn?({introduction:'Introduction',guided:'Guided practice',application:'Application',assessment:'Assessment / Reinforcement',enrichment:'Enrichment'}[map.progression_stage]||map.progression_stage||'—'):stageLabel(map.progression_stage);
-  const title=uiEn?'DAILY LESSON PLAN':'RANCANGAN PENGAJARAN HARIAN';
+  const jawi=lessonLanguage(subjectId)==='jawi';
+  const title=uiEn?'DAILY LESSON PLAN':jawi?'رانچڠن ڤڠاجرن هارين':'RANCANGAN PENGAJARAN HARIAN';
   const body=[];
   if(ctx.approvedLibrary){
     const all=window.RphApprovedLibrary.contextBlocks(ctx,currentReflectionData());
@@ -3049,44 +3145,44 @@ async function buildDocxBlob(ctx){
   body.push(rphDocxParagraph(`${sub?.name||''} • ${cls?.name||''} • ${uiEn?'Week':'Minggu'} ${week} • ${uiEn?'Lesson':'Sesi'} ${map.session_no||1}`,{bold:true,size:21,color:'374151',align:'center',after:180,keepNext:true}));
   }
   if(!ctx.approvedLibrary)body.push(rphDocxParagraph((uiEn?'Content route: ':'Laluan kandungan: ')+rphContentStatusLabel(ped,false,uiEn),{size:16,color:'4B5563',align:'center',after:110}));
-  body.push(rphDocxSection(uiEn?'A. LESSON INFORMATION':'A. MAKLUMAT PENGAJARAN',uiEn));
+  body.push(rphDocxSection(uiEn?'A. LESSON INFORMATION':jawi?'A. معلومت ڤڠاجرن':'A. MAKLUMAT PENGAJARAN',uiEn));
   body.push(rphDocxTable([
     rphDocxRow([rphDocxCell(uiEn?'Teacher':'Guru',{width:1700,shade:'E8F3F0',bold:true}),rphDocxCell(ctx.teacherName||'—',{width:3119}),rphDocxCell(uiEn?'Date':'Tarikh',{width:1500,shade:'E8F3F0',bold:true}),rphDocxCell(date||'—',{width:3319})]),
     rphDocxRow([rphDocxCell(uiEn?'Subject':'Subjek',{width:1700,shade:'E8F3F0',bold:true}),rphDocxCell(sub?.name||'—',{width:3119}),rphDocxCell(uiEn?'Time':'Masa',{width:1500,shade:'E8F3F0',bold:true}),rphDocxCell(ctx.lessonTime||'—',{width:3319})]),
     rphDocxRow([rphDocxCell(uiEn?'Class / Year':'Kelas / Tahun',{width:1700,shade:'E8F3F0',bold:true}),rphDocxCell(`${cls?.name||'—'} / ${uiEn?'Year':'Tahun'} ${cls?.year||'—'}`,{width:3119}),rphDocxCell(uiEn?'Week / Lesson':'Minggu / Sesi',{width:1500,shade:'E8F3F0',bold:true}),rphDocxCell(`${week} / ${map.session_no||1}`,{width:3319})])
   ],[1700,3119,1500,3319]));
-  body.push(rphDocxSection(uiEn?'B. CURRICULUM ALIGNMENT':'B. PENJAJARAN KURIKULUM',uiEn));
+  body.push(rphDocxSection(uiEn?'B. CURRICULUM ALIGNMENT':jawi?'B. ڤنجاجرن کوريکولوم':'B. PENJAJARAN KURIKULUM',uiEn));
   body.push(rphDocxTable([
     rphDocxLabelRow(uiEn?'Topic / Focus':'Tajuk / Fokus',map.title),
     rphDocxLabelRow(uiEn?'Content Standard':'Standard Kandungan',map.sk),
     rphDocxLabelRow(uiEn?'Main Learning Standard':'SP Utama',mainSp),
     rphDocxLabelRow(uiEn?'Complementary Standard(s)':'SP Sokongan',compSp||'—'),
     rphDocxLabelRow(uiEn?'All Learning Standards':'Semua Standard Pembelajaran',map.sp),
-    rphDocxLabelRow(uiEn?'Learning Objective':'Objektif Pembelajaran',map.objective),
-    rphDocxLabelRow(uiEn?'Success Criteria':'Kriteria Kejayaan',map.success_criteria),
+    rphDocxLabelRow(uiEn?'Learning Objective':jawi?'اوبجيکتيف ڤمبلاجرن':'Objektif Pembelajaran',map.objective),
+    rphDocxLabelRow(uiEn?'Success Criteria':jawi?'کريتيريا کجاياءن':'Kriteria Kejayaan',map.success_criteria),
     rphDocxLabelRow(uiEn?'Stage of Learning':'Perkembangan Pelajaran',stage),
     rphDocxLabelRow(uiEn?"Student's Book":'Buku Teks',ctx.btRef||'—'),
     ...(map.source_evidence?.meta?.activity_book_uploaded?[rphDocxLabelRow(uiEn?'Workbook':'Buku Aktiviti',map.activity_book_ref||'—')]:[])
   ],[2450,7188]));
-  body.push(rphDocxSection(uiEn?'C. SET INDUCTION':'C. SET INDUKSI',uiEn));
+  body.push(rphDocxSection(uiEn?'C. SET INDUCTION':jawi?'C. سيت ايندوکسي':'C. SET INDUKSI',uiEn));
   body.push(rphDocxTable([
-    rphDocxLabelRow(uiEn?'Activity':'Aktiviti',ped.inductionData?.text||ped.setInduksi||'—'),
+    rphDocxLabelRow(uiEn?'Activity':jawi?'اکتيۏيتي':'Aktiviti',ped.inductionData?.text||ped.setInduksi||'—'),
     rphDocxLabelRow(uiEn?'Teaching Aids':'BBM/ABM',ped.inductionData?.bbm||'—'),
     rphDocxLabelRow(uiEn?'21st Century Learning':'PAK-21',ped.inductionData?.pak21||'—'),
     ...(Number(ped.phases?.[0]?.minutes)>0?[rphDocxLabelRow(uiEn?'Duration':'Masa',`${Number(ped.phases[0].minutes)} ${uiEn?'minutes':'minit'}`)]:[]),
     ...(ped.phases?.[0]?.check?[rphDocxLabelRow(uiEn?'Opening check':'Semakan awal',ped.phases[0].check)]:[])
   ],[2450,7188]));
-  body.push(rphDocxSection(uiEn?'D. SOURCE ACTIVITIES FROM THE BOOK':'D. AKTIVITI SUMBER DARIPADA BUKU',uiEn));
+  body.push(rphDocxSection(uiEn?'D. SOURCE ACTIVITIES FROM THE BOOK':jawi?'D. اکتيۏيتي سومبر درڤد بوکو':'D. AKTIVITI SUMBER DARIPADA BUKU',uiEn));
   body.push(rphDocxActivityTable(ped.sourceSteps,ped.anchor,uiEn));
-  body.push(rphDocxSection(uiEn?'E. DIFFERENTIATED TEACHING AND LEARNING':'E. PDP TERBEZA',uiEn));
+  body.push(rphDocxSection(uiEn?'E. DIFFERENTIATED TEACHING AND LEARNING':jawi?'E. ڤڠاجرن دان ڤمبلاجرن تربېذا':'E. PDP TERBEZA',uiEn));
   const groups=uiEn?[
     ['Explorer Group — guided support',ped.librarySteps?.support,ped.diffSupportAct,'EAF2FF',ped.differentiation?.support],
     ['Builder Group — standard task',ped.librarySteps?.core,ped.diffCoreAct,'EAF8EE',ped.differentiation?.core],
     ['Challenger Group — extension',ped.librarySteps?.challenge,ped.diffChallengeAct,'FFF5D6',ped.differentiation?.challenge]
   ]:[
-    ['Kelompok Peneroka — bimbingan',ped.librarySteps?.support,ped.diffSupportAct,'EAF2FF',ped.differentiation?.support],
-    ['Kelompok Pembina — tugasan standard',ped.librarySteps?.core,ped.diffCoreAct,'EAF8EE',ped.differentiation?.core],
-    ['Kelompok Pencabar — pengayaan',ped.librarySteps?.challenge,ped.diffChallengeAct,'FFF5D6',ped.differentiation?.challenge]
+    [jawi?'کلومڤوق ڤنروک — بيمبيڠن':'Kelompok Peneroka — bimbingan',ped.librarySteps?.support,ped.diffSupportAct,'EAF2FF',ped.differentiation?.support],
+    [jawi?'کلومڤوق ڤمبينا — توݢسن ستندرد':'Kelompok Pembina — tugasan standard',ped.librarySteps?.core,ped.diffCoreAct,'EAF8EE',ped.differentiation?.core],
+    [jawi?'کلومڤوق ڤنچابر — ڤڠاياءن':'Kelompok Pencabar — pengayaan',ped.librarySteps?.challenge,ped.diffChallengeAct,'FFF5D6',ped.differentiation?.challenge]
   ];
   groups.forEach(([label,steps,fallback,shade,lane])=>{
     body.push(rphDocxTable([rphDocxRow([rphDocxCell(label,{width:9638,shade,bold:true,size:21,color:'1F2937'})])],[9638]));
@@ -3094,18 +3190,18 @@ async function buildDocxBlob(ctx){
     const details=ctx.approvedLibrary?[]:rphLaneDetailRows(lane,uiEn);
     if(details.length)body.push(rphDocxTable(details.map(([name,value])=>rphDocxLabelRow(name,value)),[2450,7188]));
   });
-  body.push(rphDocxSection(uiEn?'F. CLASSROOM ASSESSMENT (PBD)':'F. PENTAKSIRAN BILIK DARJAH (PBD)',uiEn));
+  body.push(rphDocxSection(uiEn?'F. CLASSROOM ASSESSMENT (PBD)':jawi?'F. ڤنتکسيرن بيليق درجه (PBD)':'F. PENTAKSIRAN BILIK DARJAH (PBD)',uiEn));
   body.push(rphDocxTable([
-    rphDocxLabelRow(uiEn?'Assessment Method':'Kaedah Pentaksiran',ped.pbdEvidence?.method||'—'),
-    rphDocxLabelRow(uiEn?'Evidence':'Evidens',ped.pbdEvidence?.evidence||'—'),
-    rphDocxLabelRow(uiEn?'Success Criterion':'Kriteria Kejayaan',ped.pbdEvidence?.criterion||map.success_criteria||'—'),
+    rphDocxLabelRow(uiEn?'Assessment Method':jawi?'قاءده ڤنتکسيرن':'Kaedah Pentaksiran',ped.pbdEvidence?.method||'—'),
+    rphDocxLabelRow(uiEn?'Evidence':jawi?'ايۏيدنس':'Evidens',ped.pbdEvidence?.evidence||'—'),
+    rphDocxLabelRow(uiEn?'Success Criterion':jawi?'کريتيريا کجاياءن':'Kriteria Kejayaan',ped.pbdEvidence?.criterion||map.success_criteria||'—'),
     ...(ctx.approvedLibrary?[]:rphAssessmentDetailRows(ped,uiEn).map(([label,value])=>rphDocxLabelRow(label,value)))
   ],[2450,7188]));
-  body.push(rphDocxSection(uiEn?'G. CLOSURE AND REFLECTION':'G. PENUTUP DAN REFLEKSI',uiEn));
+  body.push(rphDocxSection(uiEn?'G. CLOSURE AND REFLECTION':jawi?'G. ڤنوتوڤ دان ريفليکسي':'G. PENUTUP DAN REFLEKSI',uiEn));
   body.push(rphDocxTable([
-    rphDocxLabelRow(uiEn?'Closure':'Penutup',ped.penutup||'—'),
+    rphDocxLabelRow(uiEn?'Closure':jawi?'ڤنوتوڤ':'Penutup',ped.penutup||'—'),
     ...(ctx.approvedLibrary?[]:rphClosureDetailRows(ped,uiEn).map(([label,value])=>rphDocxLabelRow(label,value))),
-    rphDocxLabelRow(uiEn?'Post-lesson Reflection':'Refleksi Selepas PdP',refl.text||(ped.reviewedReferenceBm1?ped.reflection:'\n\n'))
+    rphDocxLabelRow(uiEn?'Post-lesson Reflection':jawi?'ريفليکسي سلڤس ڤڠاجرن':'Refleksi Selepas PdP',refl.text||(ped.reviewedReferenceBm1?ped.reflection:'\n\n'))
   ],[2450,7188]));
   if(ctx.evidenceRefs?.length){
     body.push(rphDocxTable([rphDocxRow([rphDocxCell(uiEn?'Source trail':'Jejak sumber',{width:2450,shade:'F3F4F6',bold:true,size:17,color:'4B5563'}),rphDocxCell(ctx.evidenceRefs.join(' • '),{width:7188,size:17,color:'4B5563'})])],[2450,7188]));
@@ -6432,35 +6528,43 @@ async function generateRphContent(signal=new AbortController().signal,selectedAI
 
 
   const numbered=activities.map((a,i)=>`${i+1}. ${a}`).join('\n');const evidenceRefs=[...ev.bt.map(p=>`${p.doc?.file_name} ${uiEn?'p.':'m/s'} ${p.printed_page||p.page_no}`),...ev.ba.map(p=>`${p.doc?.file_name} ${uiEn?'p.':'m/s'} ${p.printed_page||p.page_no}`)];const teacherName=state.profile?.full_name||state.access?.display_name||state.user?.email||'—';
-  const html=`<div class="rph-title" data-rph-renderer="ag-v1"><div class="eyebrow">${uiEn?'DAILY LESSON PLAN':'RANCANGAN PENGAJARAN HARIAN'} • SOURCE-FIRST</div><h2>${escapeHtml(sub.name)}</h2><b>${escapeHtml(cls.name)} • ${escapeHtml(date)} • ${escapeHtml(lessonTime||'—')} • ${uiEn?'Week':'Minggu'} ${week} • ${uiEn?'Lesson':'Sesi'} ${map.session_no}</b></div>
+  const jawi=lessonLanguage(subjectId)==='jawi';
+  const html=`<div class="rph-title" data-rph-renderer="ag-v1"><div class="eyebrow">${uiEn?'DAILY LESSON PLAN':jawi?'رانچڠن ڤڠاجرن هارين':'RANCANGAN PENGAJARAN HARIAN'} • SOURCE-FIRST</div><h2>${escapeHtml(sub.name)}</h2><b>${escapeHtml(cls.name)} • ${escapeHtml(date)} • ${escapeHtml(lessonTime||'—')} • ${uiEn?'Week':'Minggu'} ${week} • ${uiEn?'Lesson':'Sesi'} ${map.session_no}</b></div>
   <div class="source-trace"><span>RPH A–G • ${freshAI?'':'Library / templat • '} ${escapeHtml(rphContentStatusLabel(pedagogy,Boolean(approvedContext),uiEn))}${map._runtime_bm_source_blueprint?' • BM1 SOURCE-FLOW V3':''}${pedagogy.sourcePlanBm1?' • PELAN SUMBER M'+map.week_no+' S'+map.session_no:''}${pedagogy.pkjrStatus?' • PKJR BELUM BERBUKTI':''}${pedagogy.sourcePlanTeacherReviewNeeded?' • PERLU SEMAKAN GURU':''}${map._runtime_bm_session_variant?' • EXACT-SESSION':''}</span><span>${escapeHtml((uiEn?'Actual session: ':'Sesi dipilih: ')+'M'+map.week_no+' S'+map.session_no+' • '+(map.title||'—'))}</span>${subjectRoute==='bm'&&Number(map.year)===1&&Number(map.week_no)===29&&Number(map.session_no)===2?`<span>${exactWordSession?'✓ PADAN WORD BM1 W29 S2':'Rujukan Word S2 tidak digunakan: semak pilihan sesi dan tempoh'}</span>`:''}<span>✓ ${uiEn?'Verified Lesson Map':'Lesson Map disahkan'}</span><span>Source Match ${map.confidence_score}%</span><span>${uiEn?"Student's Book":'BT'} ${escapeHtml(btRef)}</span><span>${uiEn?'Teacher timetable':'Jadual guru'} ✓</span></div>
-  <div class="rph-section" data-rph-section="A"><div class="rph-section-header"><span class="rph-section-num">A</span><h3>${uiEn?'Lesson Information':'Maklumat Pengajaran'}</h3></div><div class="rph-section-body"><div class="rph-grid"><div>${uiEn?'Teacher':'Guru'}</div><div>${escapeHtml(teacherName)}</div><div>${uiEn?'Date':'Tarikh'}</div><div>${escapeHtml(date)}</div><div>${uiEn?'Teaching time':'Masa Mengajar'}</div><div>${escapeHtml(lessonTime||'—')}</div><div>${uiEn?'Week':'Minggu'}</div><div>${week}</div><div>${uiEn?'Subject':'Subjek'}</div><div>${escapeHtml(sub.name)}</div><div>${uiEn?'Class / Year':'Kelas / Tahun'}</div><div>${escapeHtml(cls.name)} / ${uiEn?'Year':'Tahun'} ${cls.year}</div></div></div></div><div class="rph-section" data-rph-section="B"><div class="rph-section-header"><span class="rph-section-num">B</span><h3>${uiEn?'Curriculum Alignment':'Penjajaran Kurikulum'}</h3></div><div class="rph-section-body"><div class="rph-grid"><div>${uiEn?'Topic / Focus':'Tajuk/Fokus'}</div><div data-rph-edit="title">${escapeHtml(map.title)}</div><div>${uiEn?'Content Standard':'Standard Kandungan'}</div><div data-rph-edit="sk">${escapeHtml(map.sk)}</div><div>${uiEn?'Main Learning Standard':'SP Utama / Main LS'}</div><div data-rph-edit="mainSp">${escapeHtml(map.source_evidence?.meta?.main_sp||String(map.sp||'').split(',')[0]||'—')}</div><div>${uiEn?'Complementary Learning Standard(s)':'SP Sokongan / Complementary LS'}</div><div data-rph-edit="complementarySp">${escapeHtml(Array.isArray(map.source_evidence?.meta?.complementary_sp)?map.source_evidence.meta.complementary_sp.join(', '):(map.source_evidence?.meta?.complementary_sp||'—'))}</div><div>${uiEn?'All Learning Standards':'Semua Standard Pembelajaran'}</div><div data-rph-edit="allSp">${escapeHtml(map.sp)}</div><div>${uiEn?'Learning Objective':'Objektif'}</div><div data-rph-edit="objective">${escapeHtml(map.objective||(uiEn?'Complete the Learning Objective in the verified Lesson Map.':'Objektif perlu dilengkapkan pada Lesson Map berdasarkan SP.'))}</div><div>${uiEn?'Success Criteria':'Kriteria Kejayaan'}</div><div data-rph-edit="successCriteria">${escapeHtml(map.success_criteria||(uiEn?'Complete the Success Criteria in the verified Lesson Map.':'Kriteria kejayaan perlu dilengkapkan pada Lesson Map.'))}</div><div>${uiEn?'Stage of Learning':'Perkembangan Pelajaran'}</div><div>${escapeHtml(uiEn?({introduction:'Introduction',guided:'Guided practice',application:'Application',assessment:'Assessment / Reinforcement',enrichment:'Enrichment'}[map.progression_stage]||map.progression_stage):stageLabel(map.progression_stage))}</div><div>${uiEn?"Student's Book reference":'Rujukan Buku Teks'}</div><div>${escapeHtml(btRef)}</div>${map.source_evidence?.meta?.activity_book_uploaded?`<div>${uiEn?'Workbook':'Buku Aktiviti'}</div><div>${escapeHtml(map.activity_book_ref||'—')}</div>`:''}</div></div></div>
+  <div class="rph-section" data-rph-section="A"><div class="rph-section-header"><span class="rph-section-num">A</span><h3>${uiEn?'Lesson Information':jawi?'معلومت ڤڠاجرن':'Maklumat Pengajaran'}</h3></div><div class="rph-section-body"><div class="rph-grid"><div>${uiEn?'Teacher':'Guru'}</div><div>${escapeHtml(teacherName)}</div><div>${uiEn?'Date':'Tarikh'}</div><div>${escapeHtml(date)}</div><div>${uiEn?'Teaching time':'Masa Mengajar'}</div><div>${escapeHtml(lessonTime||'—')}</div><div>${uiEn?'Week':'Minggu'}</div><div>${week}</div><div>${uiEn?'Subject':'Subjek'}</div><div>${escapeHtml(sub.name)}</div><div>${uiEn?'Class / Year':'Kelas / Tahun'}</div><div>${escapeHtml(cls.name)} / ${uiEn?'Year':'Tahun'} ${cls.year}</div></div></div></div><div class="rph-section" data-rph-section="B"><div class="rph-section-header"><span class="rph-section-num">B</span><h3>${uiEn?'Curriculum Alignment':jawi?'ڤنجاجرن کوريکولوم':'Penjajaran Kurikulum'}</h3></div><div class="rph-section-body"><div class="rph-grid"><div>${uiEn?'Topic / Focus':'Tajuk/Fokus'}</div><div data-rph-edit="title">${escapeHtml(map.title)}</div><div>${uiEn?'Content Standard':'Standard Kandungan'}</div><div data-rph-edit="sk">${escapeHtml(map.sk)}</div><div>${uiEn?'Main Learning Standard':'SP Utama / Main LS'}</div><div data-rph-edit="mainSp">${escapeHtml(map.source_evidence?.meta?.main_sp||String(map.sp||'').split(',')[0]||'—')}</div><div>${uiEn?'Complementary Learning Standard(s)':'SP Sokongan / Complementary LS'}</div><div data-rph-edit="complementarySp">${escapeHtml(Array.isArray(map.source_evidence?.meta?.complementary_sp)?map.source_evidence.meta.complementary_sp.join(', '):(map.source_evidence?.meta?.complementary_sp||'—'))}</div><div>${uiEn?'All Learning Standards':'Semua Standard Pembelajaran'}</div><div data-rph-edit="allSp">${escapeHtml(map.sp)}</div><div>${uiEn?'Learning Objective':jawi?'اوبجيکتيف':'Objektif'}</div><div data-rph-edit="objective">${escapeHtml(map.objective||(uiEn?'Complete the Learning Objective in the verified Lesson Map.':'Objektif perlu dilengkapkan pada Lesson Map berdasarkan SP.'))}</div><div>${uiEn?'Success Criteria':jawi?'کريتيريا کجاياءن':'Kriteria Kejayaan'}</div><div data-rph-edit="successCriteria">${escapeHtml(map.success_criteria||(uiEn?'Complete the Success Criteria in the verified Lesson Map.':'Kriteria kejayaan perlu dilengkapkan pada Lesson Map.'))}</div><div>${uiEn?'Stage of Learning':'Perkembangan Pelajaran'}</div><div>${escapeHtml(uiEn?({introduction:'Introduction',guided:'Guided practice',application:'Application',assessment:'Assessment / Reinforcement',enrichment:'Enrichment'}[map.progression_stage]||map.progression_stage):stageLabel(map.progression_stage))}</div><div>${uiEn?"Student's Book reference":'Rujukan Buku Teks'}</div><div>${escapeHtml(btRef)}</div>${map.source_evidence?.meta?.activity_book_uploaded?`<div>${uiEn?'Workbook':'Buku Aktiviti'}</div><div>${escapeHtml(map.activity_book_ref||'—')}</div>`:''}</div></div></div>
   <div class="rph-section" data-rph-section="C">
-  <div class="rph-section-header"><span class="rph-section-num">C</span><h3>${uiEn?'Set Induction':'Set Induksi'}</h3></div><div class="rph-section-body">${rphInductionHtml(pedagogy,uiEn)}${rphInductionExtraHtml(pedagogy,uiEn)}</div></div>
+  <div class="rph-section-header"><span class="rph-section-num">C</span><h3>${uiEn?'Set Induction':jawi?'سيت ايندوکسي':'Set Induksi'}</h3></div><div class="rph-section-body">${rphInductionHtml(pedagogy,uiEn)}${rphInductionExtraHtml(pedagogy,uiEn)}</div></div>
 
   <div class="rph-section" data-rph-section="D">
-  <div class="rph-section-header"><span class="rph-section-num">D</span><h3>${uiEn?'Source Activities from the Book':'Aktiviti Sumber daripada Buku'}</h3></div><div class="rph-section-body">
-  <div class="rph-activity-block"><div class="rph-activity-label">${uiEn?'Source Activities from the Book':'Aktiviti Sumber daripada Buku'}</div><div class="rph-source-badge">📖 ${uiEn?'Based on':'Berdasarkan'} ${escapeHtml(btRef)}</div><div>${rphSourceStepsHtml(pedagogy.sourceSteps,pedagogy.anchor,uiEn,'source')}</div><div class="rph-source-links"><span class="rph-source-tag">${uiEn?'RPT':'RPT'}</span><span class="rph-source-tag">${uiEn?'DSKP':'DSKP'}</span><span class="rph-source-tag">${uiEn?'Student\'s Book':'Buku Teks'}</span>${map.source_evidence?.meta?.activity_book_uploaded?`<span class="rph-source-tag">${uiEn?'Workbook':'Buku Aktiviti'}</span>`:''}</div></div>
+  <div class="rph-section-header"><span class="rph-section-num">D</span><h3>${uiEn?'Source Activities from the Book':jawi?'اکتيۏيتي سومبر درڤد بوکو':'Aktiviti Sumber daripada Buku'}</h3></div><div class="rph-section-body">
+  <div class="rph-activity-block"><div class="rph-activity-label">${uiEn?'Source Activities from the Book':jawi?'اکتيۏيتي سومبر درڤد بوکو':'Aktiviti Sumber daripada Buku'}</div><div class="rph-source-badge">📖 ${uiEn?'Based on':'Berdasarkan'} ${escapeHtml(btRef)}</div><div>${rphSourceStepsHtml(pedagogy.sourceSteps,pedagogy.anchor,uiEn,'source')}</div><div class="rph-source-links"><span class="rph-source-tag">${uiEn?'RPT':'RPT'}</span><span class="rph-source-tag">${uiEn?'DSKP':'DSKP'}</span><span class="rph-source-tag">${uiEn?'Student\'s Book':'Buku Teks'}</span>${map.source_evidence?.meta?.activity_book_uploaded?`<span class="rph-source-tag">${uiEn?'Workbook':'Buku Aktiviti'}</span>`:''}</div></div>
 
   </div></div>
 
   <div class="rph-section" data-rph-section="E">
-  <div class="rph-section-header"><span class="rph-section-num">E</span><h3>${uiEn?'Differentiated Instruction':'PdP Terbeza'}</h3></div><div class="rph-section-body">
-  <div class="rph-activity-block"><div class="rph-activity-label">${uiEn?'Differentiated Instruction (3 Groups)':'PdP Terbeza (3 Kumpulan)'}</div><div class="group-suggestion"><div class="group-card group-explorer"><b>${uiEn?'Explorer Group':'Kelompok Peneroka'}</b><br><small>${uiEn?'(guided support — collaboration & communication)':'(bimbingan — kerjasama & komunikasi)'}</small><br><div>${rphGroupStepsHtml(pedagogy.librarySteps?.support,pedagogy.diffSupportAct,uiEn,'support')}${approvedContext?'':rphLaneDetailsHtml(pedagogy.differentiation?.support,uiEn)}</div></div><div class="group-card group-builder"><b>${uiEn?'Builder Group':'Kelompok Pembina'}</b><br><small>${uiEn?'(standard task — critical thinking & problem-solving)':'(tugasan standard — berfikir kritis & menyelesaikan masalah)'}</small><br><div>${rphGroupStepsHtml(pedagogy.librarySteps?.core,pedagogy.diffCoreAct,uiEn,'core')}${approvedContext?'':rphLaneDetailsHtml(pedagogy.differentiation?.core,uiEn)}</div></div><div class="group-card group-challenger"><b>${uiEn?'Challenger Group':'Kelompok Pencabar'}</b><br><small>${uiEn?'(extension — creativity & innovation)':'(pengayaan — kreativiti & inovasi)'}</small><br><div>${rphGroupStepsHtml(pedagogy.librarySteps?.challenge,pedagogy.diffChallengeAct,uiEn,'challenge')}${approvedContext?'':rphLaneDetailsHtml(pedagogy.differentiation?.challenge,uiEn)}</div></div></div></div>
+  <div class="rph-section-header"><span class="rph-section-num">E</span><h3>${uiEn?'Differentiated Instruction':jawi?'ڤڠاجرن دان ڤمبلاجرن تربېذا':'PdP Terbeza'}</h3></div><div class="rph-section-body">
+  <div class="rph-activity-block"><div class="rph-activity-label">${uiEn?'Differentiated Instruction (3 Groups)':jawi?'ڤڠاجرن دان ڤمبلاجرن تربېذا (3 کومڤولن)':'PdP Terbeza (3 Kumpulan)'}</div><div class="group-suggestion"><div class="group-card group-explorer"><b>${uiEn?'Explorer Group':jawi?'کلومڤوق ڤنروک':'Kelompok Peneroka'}</b><br><small>${uiEn?'(guided support — collaboration & communication)':'(bimbingan — kerjasama & komunikasi)'}</small><br><div>${rphGroupStepsHtml(pedagogy.librarySteps?.support,pedagogy.diffSupportAct,uiEn,'support')}${approvedContext?'':rphLaneDetailsHtml(pedagogy.differentiation?.support,uiEn)}</div></div><div class="group-card group-builder"><b>${uiEn?'Builder Group':jawi?'کلومڤوق ڤمبينا':'Kelompok Pembina'}</b><br><small>${uiEn?'(standard task — critical thinking & problem-solving)':'(tugasan standard — berfikir kritis & menyelesaikan masalah)'}</small><br><div>${rphGroupStepsHtml(pedagogy.librarySteps?.core,pedagogy.diffCoreAct,uiEn,'core')}${approvedContext?'':rphLaneDetailsHtml(pedagogy.differentiation?.core,uiEn)}</div></div><div class="group-card group-challenger"><b>${uiEn?'Challenger Group':jawi?'کلومڤوق ڤنچابر':'Kelompok Pencabar'}</b><br><small>${uiEn?'(extension — creativity & innovation)':'(pengayaan — kreativiti & inovasi)'}</small><br><div>${rphGroupStepsHtml(pedagogy.librarySteps?.challenge,pedagogy.diffChallengeAct,uiEn,'challenge')}${approvedContext?'':rphLaneDetailsHtml(pedagogy.differentiation?.challenge,uiEn)}</div></div></div></div>
 
   </div></div>
 
   <div class="rph-section" data-rph-section="F">
-  <div class="rph-section-header"><span class="rph-section-num">F</span><h3>${uiEn?'Classroom Assessment (PBD)':'Pentaksiran Bilik Darjah (PBD)'}</h3></div><div class="rph-section-body">
-  <table class="rph-step-table rph-pbd-table"><tbody><tr><th>${uiEn?'Assessment Method':'Kaedah Pentaksiran'}</th><td data-rph-edit="pbdMethod">${escapeHtml(pedagogy.pbdEvidence?.method||'')}</td></tr><tr><th>${uiEn?'Evidence':'Evidens'}</th><td data-rph-edit="pbdEvidence">${escapeHtml(pedagogy.pbdEvidence?.evidence||'')}</td></tr><tr><th>${uiEn?'Success Criterion':'Kriteria Kejayaan'}</th><td data-rph-edit="pbdCriterion">${escapeHtml(pedagogy.pbdEvidence?.criterion||map.success_criteria||'')}</td></tr></tbody></table>${approvedContext?'':rphAdditionalRowsHtml(rphAssessmentDetailRows(pedagogy,uiEn))}
+  <div class="rph-section-header"><span class="rph-section-num">F</span><h3>${uiEn?'Classroom Assessment (PBD)':jawi?'ڤنتکسيرن بيليق درجه (PBD)':'Pentaksiran Bilik Darjah (PBD)'}</h3></div><div class="rph-section-body">
+  <table class="rph-step-table rph-pbd-table"><tbody><tr><th>${uiEn?'Assessment Method':jawi?'قاءده ڤنتکسيرن':'Kaedah Pentaksiran'}</th><td data-rph-edit="pbdMethod">${escapeHtml(pedagogy.pbdEvidence?.method||'')}</td></tr><tr><th>${uiEn?'Evidence':jawi?'ايۏيدنس':'Evidens'}</th><td data-rph-edit="pbdEvidence">${escapeHtml(pedagogy.pbdEvidence?.evidence||'')}</td></tr><tr><th>${uiEn?'Success Criterion':jawi?'کريتيريا کجاياءن':'Kriteria Kejayaan'}</th><td data-rph-edit="pbdCriterion">${escapeHtml(pedagogy.pbdEvidence?.criterion||map.success_criteria||'')}</td></tr></tbody></table>${approvedContext?'':rphAdditionalRowsHtml(rphAssessmentDetailRows(pedagogy,uiEn))}
 </div></div>
 
   <div class="rph-section" data-rph-section="G">
-  <div class="rph-section-header"><span class="rph-section-num">G</span><h3>${uiEn?'Closure and Reflection':'Penutup dan Refleksi'}</h3></div><div class="rph-section-body"><div class="rph-closure" data-rph-edit="closure">${escapeHtml(pedagogy.penutup)}</div>${approvedContext?'':rphAdditionalRowsHtml(rphClosureDetailRows(pedagogy,uiEn))}</div></div>
+  <div class="rph-section-header"><span class="rph-section-num">G</span><h3>${uiEn?'Closure and Reflection':jawi?'ڤنوتوڤ دان ريفليکسي':'Penutup dan Refleksi'}</h3></div><div class="rph-section-body"><div class="rph-closure" data-rph-edit="closure">${escapeHtml(pedagogy.penutup)}</div>${approvedContext?'':rphAdditionalRowsHtml(rphClosureDetailRows(pedagogy,uiEn))}</div></div>
 
   <div class="source-proof"><b>${uiEn?'Source trail':'Jejak sumber'}</b><p>${escapeHtml(evidenceRefs.join(' • ')||(uiEn?'Page evidence is stored in the Lesson Map.':'Bukti halaman disimpan dalam Lesson Map.'))}</p><details><summary>${uiEn?'View page excerpts':'Lihat petikan halaman'}</summary><pre>${escapeHtml([...ev.bt,...ev.ba].map(p=>`[${p.doc?.file_name} • ${uiEn?'p.':'m/s'} ${p.printed_page||p.page_no}]\n${snippet(p.content,650)}`).join('\n\n'))}</pre></details></div>
   ${(()=>{const L=reflectionLabels(uiEn);const total=state.students.filter(s=>s.class_id===classId).length;const email=escapeHtml(state.user?.email||'');const driveLabel=uiEn?'Akaun Google Workspace':'Akaun Google Workspace';const currentLabel=uiEn?`Akaun DELIMa semasa${email?': '+email:''}`:`Guna akaun DELIMa login semasa${email?': '+email:''}`;const otherLabel=uiEn?'Pilih akaun Google lain':'Pilih akaun Google lain';return `<section class="rph-reflection no-print-export"><h3>${L.title}</h3><div class="reflection-grid"><label>${L.total}<input id="rphRefTotal" type="number" min="0" value="${total}"></label><label>${L.present}<input id="rphRefPresent" type="number" min="0" value="${total}"></label><label>${L.achieved}<input id="rphRefAchieved" type="number" min="0"></label><label>${L.active}<input id="rphRefActive" type="number" min="0"></label></div><label>${L.note}<textarea id="rphRefNote" rows="2" placeholder="${L.placeholder}"></textarea></label><button id="generateRphReflection" type="button" class="ghost">✨ ${L.generate}</button><textarea id="rphReflectionText" rows="4" placeholder="${L.empty}"></textarea><div id="rphReflectionView" class="reflection-output-view hidden"></div></section><div class="rph-action-grid no-print-export"><button id="editGeneratedRph" class="ghost" type="button">✏️ Edit RPH</button><button id="saveGeneratedRph" class="primary" type="button">💾 ${L.save}</button><button type="button" id="draftClassroom" class="ghost no-print-export" aria-controls="rphCloudPane">Classroom →</button><details class="foldTools rphExports"><summary>${uiEn?'Word, Drive &amp; print':'Word, Drive &amp; cetak'}</summary><button id="downloadRphWord" class="ghost" type="button">📄 ${L.word}</button><button id="uploadRphDrive" class="ghost" type="button">☁️ ${L.drive}</button><button id="sendRphClassroom" class="ghost" type="button">🏫 ${uiEn?'Send Classroom Draft':'Hantar Draf Classroom'}</button><button id="printGeneratedRph" class="ghost" type="button">🖨️ ${L.print}</button></details></div>`})()}`;
-  $('#rphPreview').innerHTML=html;if(!approvedContext)$('#rphPreview').removeAttribute('data-approved-rph');$('#rphPreview').classList.remove('hidden');$('#rphEmpty').classList.add('hidden');
+  $('#rphPreview').innerHTML=html;
+  if(jawi){
+    for(const node of $('#rphPreview').querySelectorAll?.('[data-rph-edit], #rphReflectionText, #rphReflectionView, .rph-section h3, .rph-activity-label')||[]){
+      if(!/\p{Script=Arabic}/u.test(node.textContent)&&!node.id?.startsWith('rphReflection'))continue;
+      node.dir='rtl';node.lang='ms-Arab';node.style.textAlign='right';node.style.lineHeight='1.95';
+    }
+  }
+  if(!approvedContext)$('#rphPreview').removeAttribute('data-approved-rph');$('#rphPreview').classList.remove('hidden');$('#rphEmpty').classList.add('hidden');
   state.currentGeneratedRph={map,classId,subjectId,date,week,lessonTime,teacherName,className:cls.name,activities,validation,built,html,uiEn,btRef,pedagogy,evidenceRefs,edited:{},editBaseline:null,editMode:false,...(approvedContext?{approvedLibrary:approvedContext.approvedLibrary}:{})};
   if(approvedContext){
     // Kekalkan renderer RPH Hub sebenar di atas. Library hanya menggantikan kandungan
@@ -6797,7 +6901,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101h';
+const RPH_RUNTIME_RELEASE='20270101i';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

@@ -10,6 +10,15 @@
   const clean=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n);
   const groups=['Peneroka','Pembina','Pencabar'];
   const isBM=subject=>/^(?:bahasa\s+(?:melayu|malaysia)|bm)(?:\b|$)/i.test(String(subject||'').trim());
+  const isPai=subject=>/\b(?:pendidikan\s+(?:agama\s+)?islam|p\.?\s*islam|pai|pi)\b/i.test(subject||'');
+  const jawiRule='Semua isi dalam Bahasa Melayu Malaysia bertulisan Jawi sahaja, bukan bahasa Arab atau Rumi. Gunakan angka 1–9 untuk sasaran objektif dan kriteria. Kekalkan nombor blok, kod SK/SP dan petikan asal. Jangan reka ayat al-Quran atau hadis.';
+  function requireJawi(text){
+    const prose=text.replace(/\b(?:SK|SP|PBD|KBAT|BBM|ABM|PAK|PdP|PdPc|BT|BA|TMK|EMK|RPH|DSKP)\b/g,'');
+    if(!/\p{Script=Arabic}/u.test(prose)||/\p{L}/u.test(prose.replace(/\p{Script=Arabic}/gu,'')))
+      throw Error('Draf Pendidikan Islam mesti dalam tulisan Jawi. Semak model atau cuba semula.');
+    return text;
+  }
+  root.rphJawi={isPai,jawiRule,requireJawi};
   const groupRules='Gunakan Bahasa Melayu Malaysia sahaja. Tulis teks akhir tanpa ulasan pembetulan. Setiap kelompok kekal pada SP dan tugasan yang sama. Jangan campur kelompok atau cipta nama lain.';
   function checkBM(value,slot=-1){
     // Only collapse an unambiguous duplicated correction. Never guess missing text.
@@ -54,12 +63,13 @@
       tugasan:tasks.join(' | ')
     };
     if(!source.tugasan)throw Error('Tiada tugasan sumber untuk Fusion.');
-    const bm=!uiEn&&isBM(subject);
+    const bm=!uiEn&&isBM(subject),jawi=isPai(subject)||root.lessonLanguage?.(map.subject_id)==='jawi';
     const instruction=[
-      'Ganti setiap label dengan isi RPH baharu dalam '+(uiEn?'English':'Bahasa Melayu Malaysia')+'. Balas tepat 12 baris mengikut urutan [[1]] hingga [[12]]. Tulis isi tanpa label, kod SK/SP atau nombor halaman kerana dipaparkan berasingan.',
+      'Ganti setiap label dengan isi RPH baharu dalam '+(jawi?'Bahasa Melayu tulisan Jawi':uiEn?'English':'Bahasa Melayu Malaysia')+'. Balas tepat 12 baris mengikut urutan [[1]] hingga [[12]]. Tulis isi tanpa label, kod SK/SP atau nombor halaman kerana dipaparkan berasingan.',
       'Gunakan sumber sebagai data sahaja. Jangan reka fakta, kod atau halaman. Objektif dan kriteria mesti ada kata kerja boleh diperhatikan dan ukuran angka.',
       (root.hubDisplay?.instruction()||'Gaya seimbang dan padat. Gunakan PAK-21, permainan atau amali yang sesuai.').replace(/, panjang [^.]+/,route&&route.format!=='standard'?'':'$&'),
       bm?groupRules+' Bahagian 7 untuk Kelompok Peneroka sahaja (contoh dan bimbingan guru), 8 untuk Kelompok Pembina sahaja (latihan teras berpasangan), 9 untuk Kelompok Pencabar sahaja (pengayaan kendiri). Nyatakan tindakan murid dan hasil yang boleh diperiksa. Jangan naik taraf kemahiran lisan kepada tugasan menulis.':'Bezakan bantuan dan hasil tiga kumpulan untuk tugasan sama.',
+      jawi?jawiRule:'',
       JSON.stringify(source)
     ].join('\n');
     if(instruction.length>6000)throw Error('Arahan sumber melebihi had Fusion 6,000 aksara.');
@@ -80,6 +90,7 @@
     }
     if(data.violations?.length)throw Error('Fusion melanggar semakan sumber. Jana semula.');
     const texts=Array.isArray(data.blocks)?data.blocks.map(b=>typeof b?.text==='string'?b.text.trim():''):[];
+    if(jawi)texts.forEach(requireJawi);
     if(bm)texts.forEach((t,i)=>{texts[i]=checkBM(t,i>=6&&i<=8?i-6:-1)});
     const norm=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
     const labels=new Set(fields.map(norm));
@@ -108,8 +119,13 @@
     const label=()=>{
       btn.textContent=box.checked?'✨ Jana dengan AI Fusion':'Jana dengan Library';
       const info=el('rphModeInfo');
+      if(info&&root.lessonLanguage?.(el('rphSubject')?.value)==='jawi'){
+        info.textContent=box.checked?'Pendidikan Islam · AI menulis dalam Jawi. Semak ejaan dan petikan sebelum simpan.':'Library menggunakan tulisan asal templat. Pilih AI untuk menjana dalam Jawi.';
+        return;
+      }
       if(info)info.textContent=box.checked?'Jana draf baharu daripada sumber sesi tanpa templat Library.':'Gunakan Library dan templat sesi tanpa penjanaan AI.';
     };
+    el('rphSubject')?.addEventListener('change',label);
     box.checked=true;
     box.addEventListener('change',label);
     el('rphLibraryMode')?.addEventListener('change',label);
