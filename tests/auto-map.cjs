@@ -181,6 +181,7 @@ const ev={text:'Baca petikan'},candidate={weekExact:true,spCrosscheck:true,sk:'1
    const p=env.autoMapPayload(f,candidate);
    assert.equal(p.title,['Suria Pagi','Bantu-membantu di Dapur','Butang Kenangan'][session_no-1]);
    assert.equal(env.autoMapIssue(p),'');
+   if(session_no===1)assert.match(p.objective,/dua ayat tunggal.*halaman 2/);
    if(session_no===3){
      assert.match(p.objective,/tiga huruf dalam tulisan berangkai.*halaman 4/);
      assert.match(p.success_criteria,/arah goresan/);
@@ -201,6 +202,23 @@ const ev={text:'Baca petikan'},candidate={weekExact:true,spCrosscheck:true,sk:'1
    assert.ok(acts.exactTextbookCount);
    assert.equal(env.validateRphMap(p,ev,acts).score,100);
  }
+ chunks[0].content='3\n26.01.2026 - 30.01.2026\n\nUnit 2: Keluarga\n\nLatihan | SP 2.1.1 | BT 6 (Jilid 1)\n\nKejayaan Kita Bersama | SP 1.1.1 | BT 7 (Jilid 1)\n\n4\n02.02.2026 - 06.02.2026';
+ chunks[1].content='1.1.1 Mendengar dan menyebut ayat tunggal dan ayat majmuk. 2.1.1 Membaca ayat tunggal.';
+ pages.push({...pages[0],page_no:12,content:'Latihan\nAktiviti\nMembaca ayat tunggal.'},
+   {...pages[0],page_no:13,content:'Kejayaan Kita Bersama\nAktiviti\nMendengar dan menyebut\nayat majmuk.'});
+ const filter={subject_id:'bm',year:3,academic_year:2026,week_no:3,session_no:2};
+ const {candidate}=await env.buildLessonCandidate(filter);
+ const map=env.autoMapPayload(filter,candidate);
+ assert.equal(map.title,'Kejayaan Kita Bersama');
+ assert.equal(env.autoMapIssue(map),'');
+ assert.match(map.objective,/dua ayat majmuk.*halaman 7/);
+ assert.match(map.success_criteria,/dua ayat majmuk/);
+ env.renderMapGate(candidate,false);
+ assert.equal(env.$('#verifyLessonMap').disabled,false);
+ assert.equal(env.lessonSaveIssue(map,'verified'),'');
+ assert.equal(env.bmTextbookOutcome('1.1.1','Membaca ayat majmuk.',7,'bm'),null);
+ assert.equal(env.bmTextbookOutcome('2.1.1',pages.at(-1).content,7,'bm'),null);
+ assert.match(env.bmTextbookOutcome('1.1.1','Mendengar dan menyebut ayat tunggal dan ayat majmuk',9,'bm').criteria,/satu ayat tunggal dan satu ayat majmuk/);
  const other=env.extractMurniSummaryTableMarks(block.replace('Suria Pagi | SP 1.1.1 | BT 2 (Jilid 1)','SP 1.1.1 | BT 2 | Tajuk Asal'),2);
  assert.equal(other[0].titleHint,'Tajuk Asal');
  console.log('DOCX and source validation passed');

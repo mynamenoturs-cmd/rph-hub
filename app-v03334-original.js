@@ -411,7 +411,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101f.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101g.','bad');
     return false;
   }
 }
@@ -1546,10 +1546,15 @@ function bmTextbookOutcome(code,bookText,btPage,subjectId){
     objective:'Pada akhir PdP, murid dapat menulis sekurang-kurangnya tiga huruf dalam tulisan berangkai mengikut contoh pada halaman '+btPage+'.',
     criteria:'Murid menulis sekurang-kurangnya tiga huruf dalam tulisan berangkai dengan bentuk dan arah goresan yang betul.'
   };
-  if(code==='1.1.1'&&/\bmendengar dan menyebut ayat tunggal[.!]/i.test(text))return {
-    objective:'Pada akhir PdP, murid dapat mendengar dan menyebut semula sekurang-kurangnya dua ayat tunggal daripada dialog pada halaman '+btPage+' dengan betul.',
-    criteria:'Murid menyebut semula dua ayat tunggal yang didengar dengan sebutan dan susunan perkataan yang betul.'
-  };
+  const listening=code==='1.1.1'&&text.match(/\bmendengar dan menyebut ayat (tunggal|majmuk)(?: dan (?:ayat )?(tunggal|majmuk))?(?=\s*(?:[.!?]|$))/i);
+  if(listening){
+    const first=listening[1].toLowerCase(),second=listening[2]?.toLowerCase();
+    const target=second&&second!==first?'satu ayat '+first+' dan satu ayat '+second:'dua ayat '+first;
+    return {
+      objective:'Pada akhir PdP, murid dapat mendengar dan menyebut semula sekurang-kurangnya '+target+' berdasarkan bahan pada halaman '+btPage+' dengan betul.',
+      criteria:'Murid menyebut semula '+target+' yang didengar dengan sebutan dan susunan perkataan yang betul.'
+    };
+  }
   if(code==='2.1.1'&&/\bmembaca ayat tunggal dan ayat majmuk dengan sebutan dan intonasi yang betul[.!]/i.test(text))return {
     objective:'Pada akhir PdP, murid dapat membaca satu ayat tunggal dan satu ayat majmuk daripada petikan pada halaman '+btPage+' dengan sebutan dan intonasi yang betul.',
     criteria:'Murid membaca kedua-dua ayat dengan sebutan yang betul dan intonasi yang sesuai dengan tanda baca.'
@@ -6776,7 +6781,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101f';
+const RPH_RUNTIME_RELEASE='20270101g';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;
