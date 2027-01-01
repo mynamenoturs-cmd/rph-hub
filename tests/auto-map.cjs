@@ -242,3 +242,37 @@ const ev={text:'Baca petikan'},candidate={weekExact:true,spCrosscheck:true,sk:'1
  assert.equal(other[0].titleHint,'Tajuk Asal');
  console.log('DOCX and source validation passed');
 })();
+
+// Existing class retained across sessions, with a new PAI Word RPT in R2.
+{
+ const cls={id:'old',academic_year:2026,year:3};
+ const doc={id:'p',subject_id:'pi',year:3,academic_year:2027,source_type:'rpt',
+   file_name:'RPT_PENDIDIKAN_ISLAM_TAHUN_3_SK_2027_KUMPULAN_A_B.docx',metadata:{method:'docx',r2_index_path:'idx'}};
+ const data={chunks:[{content:'wrong overlap'}],pages:[{content:
+  '٢\n\nKumpulan A\n10.01.2027 - 14.01.2027\nKumpulan B\n11.01.2027 - 15.01.2027\nSesi 1\nTajuk: Adab Belajar\nSP ٣.١.١\nBuku Teks 12\nMinggu 3\nSesi 1\nTajuk: Adab Makan\nSP 3.1.2\nBT 14'}]};
+ const state={sources:[doc],subjects:[{name:'PENDIDIKAN ISLAM',code:'PAI',id:'pi'}],lessonMaps:[]};
+ const e={state,window:{},console};
+ const line=n=>js.split('\n').find(x=>x.startsWith('function '+n+'('))+'\n';
+ vm.runInNewContext(['normalizeText','getSubject','normKey','isScienceSubject','snippet','sourceRef'].map(line).join('')+
+  part('function rptIndexParts','async function getRptWeekRangesForRph')+part('function rphSourceYear','async function prepareRphMap')+
+  part('const SUBJECT_SOURCE_ALIASES','function sourceRef')+part('const STOPWORDS','async function saveLessonMap'),e);
+ assert.equal(e.rphSourceYear(cls,'pi','2027-01-11'),2027);
+ assert.equal(e.rphSourceYear(cls,'pi','2026-01-11'),2026);
+ assert.equal(e.rphSourceYear(cls,'other','2027-01-11'),2026);
+ assert.equal(e.smartSourceDocs('pi',3,2027,['rpt']).length,1);
+ assert.equal(e.smartSourceDocs('pi',3,2026,['rpt']).length,0);
+ const {chunks,pages}=e.rptIndexParts(doc,data);
+ assert.equal(chunks.length,1);assert.equal(pages.length,0);
+ assert.equal(e.extractRptWeekRanges(chunks[0].content)[0].start,'2027-01-11');
+ const cov=week_no=>e.weekCoverageFromRptChunks([{...chunks[0],document_id:'p',doc}],{week_no,year:3,subject_id:'pi',academic_year:2027});
+ const s=cov(2).sessions[0];
+ assert.equal(s.id,'M02-S1');assert.equal(s.spCodes[0],'3.1.1');assert.equal(s.bt.pages[0],12);
+ assert.equal(s.title,'Adab Belajar');assert.doesNotMatch(s.context,/Adab Makan/);
+ assert.equal(cov(3).sessions[0].bt.pages[0],14);
+ assert.equal(cov(1).sessions.length,0);
+ assert.equal(cls.academic_year,2026);
+ const summary='Minggu 2\nKumpulan A: 10.01.2027 - 14.01.2027\nKumpulan B: 11.01.2027 - 15.01.2027\nAdab Belajar | SP 3.1.1 | BT m/s 12\nMinggu 3\nAdab Makan | SP 3.1.2 | BT 14';
+ assert.equal(e.extractMurniWeekSessions(summary,2,{pai:true})[0].bt.pages[0],12);
+ assert.equal(e.extractMurniWeekSessions(summary.replace('Minggu 3',''),2,{pai:true}).length,0);
+ assert.equal(e.extractMurniWeekSessions('PAI3-M02-S1\nSP 3.1.1\nBT m/s 12',2,{pai:true})[0].id,'PAI3-M02-S1');
+}

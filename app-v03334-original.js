@@ -209,6 +209,24 @@ function weekFromDate(dateStr){const d=new Date(dateStr+'T00:00:00');const start
 // Official PBD/TP codes are preserved.
 // v0.3.3.23: RPH weeks must come from the uploaded RPT/Scheme of Work date ranges,
 // never from ISO/calendar week. ISO week is retained only for legacy Lesson Map initial UI fallback.
+// Mammoth supplies a complete DOCX section alongside overlapping search chunks.
+// Read the section once so a split table row cannot duplicate or lose a session.
+function rptIndexParts(doc,index){
+  const chunks=index.chunks||[],pages=index.pages||[];
+  if(doc.source_type!=='rpt'||doc.metadata?.method!=='docx'||pages.length!==1||!pages[0].content?.trim())
+    return {chunks,pages};
+  let text=pages[0].content;
+  if(/pendidikan[\s_-]+(?:agama[\s_-]+)?islam|\bPAI\b/i.test(doc.file_name||'')){
+    text=text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'')
+      .replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16))
+      .replace(/^(?:ميڠݢو|ميڠڬو|ميڠگو|ميڠکو|MINGGU\s+KE)\s*[:#-]?\s*(\d{1,2})(?![\d.])/gim,'Minggu $1')
+      .replace(/^[ \t]*0?(\d{1,2})[ \t]*(?=\n\s*(?:Kump(?:ulan)?\.?\s*A\b|(?:\d{1,2}[./-]){2}\d{4}\s*[-–—]))/gim,'Minggu $1')
+      .replace(/\bKump(?:ulan)?\.?\s*([AB])\s*:?\s*(?=\d{1,2}[./-])/gi,'Kumpulan $1: ')
+      .replace(/\bBuku\s+Teks\s*:?\s*(?=(?:m\/?s|hlm|halaman|\d))/gi,'BT ')
+      .replace(/\bBT\s+(\d{2,3})\b/gi,'BT m/s $1');
+  }
+  return {chunks:[{chunk_no:0,content:text}],pages:[]};
+}
 function parseRptDateToken(v=''){
   const t=String(v||'').trim();let m;
   if((m=t.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/))){const [,d,mo,y]=m;return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
@@ -235,19 +253,19 @@ function extractRptWeekRanges(text='',doc=null){
 async function getRptWeekRangesForRph(subjectId,year,academicYear){
   if(!subjectId||!year)return[];
   let docs=state.sources.filter(d=>d.source_type==='rpt'&&d.subject_id===subjectId&&Number(d.year)===Number(year));
-  const exact=docs.filter(d=>!academicYear||Number(d.academic_year)===Number(academicYear));if(exact.length)docs=exact;
+  const exact=docs.filter(d=>!academicYear||Number(d.academic_year)===Number(academicYear));docs=exact;
   if(!docs.length)return[];const ids=docs.map(d=>d.id);let rows=[];
   if(state.connected&&state.user){
     const r2Docs=docs.filter(d=>d.metadata?.r2_index_path),legacyDocs=docs.filter(d=>!d.metadata?.r2_index_path);
     const indexes=await Promise.all(r2Docs.map(async d=>({doc:d,index:await loadSourceIndex(d)})));
-    indexes.forEach(({doc,index})=>(index.chunks||[]).forEach(chunk=>rows.push({...chunk,document_id:doc.id})));
+    indexes.forEach(({doc,index})=>rptIndexParts(doc,index).chunks.forEach(chunk=>rows.push({...chunk,document_id:doc.id})));
     if(legacyDocs.length){const {data,error}=await fetchAllRows(state.client.from('source_chunks').select('document_id,chunk_no,content').in('document_id',legacyDocs.map(d=>d.id)).order('chunk_no'));if(error){console.warn('RPT week resolver',error);return[]}rows.push(...(data||[]))}
   }
   const grouped=new Map();rows.sort((a,b)=>Number(a.chunk_no||0)-Number(b.chunk_no||0)).forEach(r=>{const a=grouped.get(r.document_id)||[];a.push(String(r.content||''));grouped.set(r.document_id,a)});
   const out=[];for(const d of docs){const text=(grouped.get(d.id)||[]).join('\n');out.push(...extractRptWeekRanges(text,d))}return out;
 }
 function verifiedRphMaps(classId,subjectId){
-  const cls=getClass(classId);if(!cls||!subjectId)return[];const ay=Number(cls.academic_year||String($('#rphDate')?.value||today).slice(0,4));
+  const cls=getClass(classId);if(!cls||!subjectId)return[];const ay=rphSourceYear(cls,subjectId,$('#rphDate')?.value||today);
   return state.lessonMaps.filter(x=>x.subject_id===subjectId&&Number(x.year)===Number(cls.year)&&Number(x.academic_year)===ay&&x.verification_status==='verified').sort((a,b)=>Number(a.week_no)-Number(b.week_no)||Number(a.session_no)-Number(b.session_no));
 }
 function setRphWeekHint(text='',kind=''){
@@ -255,7 +273,7 @@ function setRphWeekHint(text='',kind=''){
 }
 async function syncRphWeekFromDate({silent=false}={}){
   const date=$('#rphDate')?.value,classId=$('#rphClass')?.value,subjectId=$('#rphSubject')?.value,cls=getClass(classId);if(!date||!cls||!subjectId){renderRphClassHelper();return null}
-  const ay=Number(cls.academic_year||String(date).slice(0,4));const ranges=await getRptWeekRangesForRph(subjectId,cls.year,ay);const hits=ranges.filter(r=>dateKeyInRange(date,r.start,r.end));
+  const ay=rphSourceYear(cls,subjectId,date);const ranges=await getRptWeekRangesForRph(subjectId,cls.year,ay);const hits=ranges.filter(r=>dateKeyInRange(date,r.start,r.end));
   if(hits.length){const hit=hits.find(x=>x.group==='B')||hits[0];$('#rphWeek').value=hit.week;$('#rphWeek').dataset.source='rpt-date';setRphWeekHint(`✓ Tarikh ${date} dipadankan kepada Minggu RPT ${hit.week}${hit.group==='B'?' • Kumpulan B':''}.`,'ok');renderRphBadges();renderRphLessonOptions();if(!silent)toast(`Minggu RPT ${hit.week} dikesan daripada julat tarikh sumber.`);return hit.week}
   const maps=verifiedRphMaps(classId,subjectId);const weeks=[...new Set(maps.map(x=>Number(x.week_no)))];
   if(weeks.length===1){$('#rphWeek').value=weeks[0];$('#rphWeek').dataset.source='verified-map';setRphWeekHint(`Tarikh ini tidak mempunyai julat RPT yang sepadan. Menggunakan satu-satunya Lesson Map disahkan: Minggu ${weeks[0]}.`,'warn');renderRphBadges();renderRphLessonOptions();return weeks[0]}
@@ -411,7 +429,7 @@ async function openTeacherPortal(){
     $('#authGateTitle').textContent='Akaun DELIMa disahkan';
     btn.textContent='Cuba semula muat data';
     $('#gateRetry').hidden=false;
-    setGateStatus('Gagal memuatkan '+stage+' · 20270101i.','bad');
+    setGateStatus('Gagal memuatkan '+stage+' · 20270101j.','bad');
     return false;
   }
 }
@@ -513,7 +531,7 @@ function hydrate(){
   renderRphAccessSelectors();
   ['#transitDate','#bookDate','#rphDate'].forEach(s=>{if($(s)&&!$(s).value)$(s).value=today});
   if($('#rphWeek')&&!$('#rphWeek').dataset.init){const only=[...new Set(state.lessonMaps.filter(x=>x.verification_status==='verified').map(x=>Number(x.week_no)))];$('#rphWeek').value=only.length===1?only[0]:1;$('#rphWeek').dataset.init='1';$('#rphWeek').dataset.source=only.length===1?'verified-map':'manual'}
-  if($('#mapWeek')&&!$('#mapWeek').dataset.init){$('#mapWeek').value=weekFromDate(today);$('#mapWeek').dataset.init='1'}if($('#sourceAcademicYear')&&!$('#sourceAcademicYear').value)$('#sourceAcademicYear').value=getClass($('#rphClass')?.value)?.academic_year||new Date().getFullYear();if($('#mapAcademicYear')&&!$('#mapAcademicYear').value)$('#mapAcademicYear').value=new Date().getFullYear();
+  if($('#mapWeek')&&!$('#mapWeek').dataset.init){$('#mapWeek').value=weekFromDate(today);$('#mapWeek').dataset.init='1'}if($('#sourceAcademicYear')&&!$('#sourceAcademicYear').value)$('#sourceAcademicYear').value=new Date().getFullYear();if($('#mapAcademicYear')&&!$('#mapAcademicYear').value)$('#mapAcademicYear').value=new Date().getFullYear();
   syncTimetableDelimaAccount();renderTransitLessonOptions();renderTransitRows();renderBookRows();renderDashboard();renderAnalytics();renderSources();renderSetupLists();renderSourceReadiness();renderLessonMaps();renderRphClassHelper();renderRphBadges();renderRphLessonOptions();renderTeacherScheduleForDate({autoPick:true,silent:true});setTimeout(()=>syncRphWeekFromDate({silent:true}),0);
 }
 
@@ -1331,19 +1349,19 @@ function renderSourceReadiness(){const sub=$('#sourceSubject')?.value,year=Numbe
     $('#sourceReadiness').append(note);
   }
 }
-function renderRphBadges(){const sub=$('#rphSubject')?.value,cls=getClass($('#rphClass')?.value),year=cls?.year,ay=Number(cls?.academic_year||String($('#rphDate')?.value||today).slice(0,4)||new Date().getFullYear());renderRphClassHelper();if(!sub||!year){if($('#rphSourceBadges'))$('#rphSourceBadges').innerHTML=!state.classes.length?'<span class="source-badge">○ Tambah kelas untuk aktifkan RPH</span>':'';renderRphGate(null);return}const required=['rpt','dskp','textbook'],ttCount=state.timetable.filter(x=>
+function renderRphBadges(){const sub=$('#rphSubject')?.value,cls=getClass($('#rphClass')?.value),year=cls?.year,ay=rphSourceYear(cls,sub,$('#rphDate')?.value||today);renderRphClassHelper();if(!sub||!year){if($('#rphSourceBadges'))$('#rphSourceBadges').innerHTML=!state.classes.length?'<span class="source-badge">○ Tambah kelas untuk aktifkan RPH</span>':'';renderRphGate(null);return}const required=['rpt','dskp','textbook'],ttCount=state.timetable.filter(x=>
   x.class_id===$('#rphClass')?.value&&
   x.subject_id===sub&&
   (!state.user||!x.teacher_id||x.teacher_id===state.user.id)&&
   (!x.academic_year||Number(x.academic_year)===ay)
-).length,baCount=sourceCount('activity_book',sub,year,ay),week=Number($('#rphWeek')?.value||1),maps=state.lessonMaps.filter(x=>x.subject_id===sub&&Number(x.year)===Number(year)&&Number(x.academic_year)===ay&&Number(x.week_no)===week&&x.verification_status==='verified').length;$('#rphSourceBadges').innerHTML=required.map(k=>{const n=sourceCount(k,sub,year,ay);return `<span class="source-badge ${n?'have':''}">${n?'✓':'○'} ${SOURCE_TYPES[k]}${n?` ${n}`:''}</span>`}).join('')+`<span class="source-badge ${ttCount?'have':''}">${ttCount?'✓':'○'} Jadual Waktu${ttCount?` ${ttCount}`:''} <small>(opsyenal — auto-route)</small></span>`+`<span class="source-badge ${baCount?'have':''}">${baCount?'✓':'○'} Buku Aktiviti${baCount?` ${baCount}`:''} <small>(opsyenal)</small></span>`+`<span class="source-badge ${maps?'have':''}">${maps?'✓':'○'} Lesson Map Disahkan ${maps}</span>`;renderRphLessonOptions();renderRphGate(null)}
+).length,baCount=sourceCount('activity_book',sub,year,ay),week=Number($('#rphWeek')?.value||1),maps=state.lessonMaps.filter(x=>x.subject_id===sub&&Number(x.year)===Number(year)&&Number(x.academic_year)===ay&&Number(x.week_no)===week&&x.verification_status==='verified').length;$('#rphSourceBadges').innerHTML='<span class="source-badge">Sesi sumber '+ay+'</span>'+required.map(k=>{const n=sourceCount(k,sub,year,ay);return `<span class="source-badge ${n?'have':''}">${n?'✓':'○'} ${SOURCE_TYPES[k]}${n?` ${n}`:''}</span>`}).join('')+`<span class="source-badge ${ttCount?'have':''}">${ttCount?'✓':'○'} Jadual Waktu${ttCount?` ${ttCount}`:''} <small>(opsyenal — auto-route)</small></span>`+`<span class="source-badge ${baCount?'have':''}">${baCount?'✓':'○'} Buku Aktiviti${baCount?` ${baCount}`:''} <small>(opsyenal)</small></span>`+`<span class="source-badge ${maps?'have':''}">${maps?'✓':'○'} Lesson Map Disahkan ${maps}</span>`;renderRphLessonOptions();renderRphGate(null)}
 
 async function getChunksForSubject(subjectId,year,academicYear=null){
-  let docs=smartSourceDocs(subjectId,year,academicYear);if(!docs.length)docs=smartSourceDocs(subjectId,year,null);if(!docs.length)docs=smartSourceDocs(null,year,academicYear);docs=docs.filter(d=>['rpt','dskp'].includes(d.source_type));if(!docs.length)return[];const ids=docs.map(x=>x.id),cacheKey=sourceReadCacheKey('chunks',docs);
+  const docs=smartSourceDocs(subjectId,year,academicYear,['rpt','dskp']);if(!docs.length)return[];const ids=docs.map(x=>x.id),cacheKey=sourceReadCacheKey('chunks',docs);
   if(state.connected&&state.user)return cachedSourceRead(sourceReadCache.chunks,cacheKey,async()=>{
     const r2Docs=docs.filter(d=>d.metadata?.r2_index_path),legacyDocs=docs.filter(d=>!d.metadata?.r2_index_path);let chunks=[],pages=[];
     const indexes=await Promise.all(r2Docs.map(async doc=>({doc,index:await loadSourceIndex(doc)})));
-    indexes.forEach(({doc,index})=>{chunks.push(...(index.chunks||[]).map(row=>({...row,document_id:doc.id})));pages.push(...(index.pages||[]).map(row=>({...row,document_id:doc.id,metadata:row.metadata||{kind:row.kind||'page'}})))});
+    indexes.forEach(({doc,index})=>{index=rptIndexParts(doc,index);chunks.push(...(index.chunks||[]).map(row=>({...row,document_id:doc.id})));pages.push(...(index.pages||[]).map(row=>({...row,document_id:doc.id,metadata:row.metadata||{kind:row.kind||'page'}})))});
     if(legacyDocs.length){
       const legacyIds=legacyDocs.map(d=>d.id),[chunkResult,pageResult]=await Promise.all([
         fetchAllRows(state.client.from('source_chunks').select('document_id,chunk_no,content').in('document_id',legacyIds).order('chunk_no')),
@@ -2115,13 +2133,13 @@ function extractMurniSummaryTableMarks(src='',weekNo=null,maxSessions=5){
   // Some DOCX tables place the end date in a lower table row, after the
   // teaching cells. The week number + start-date pair is still a stable row
   // anchor; the SP/BT pairs below are required before a session is accepted.
-  const re=new RegExp('(?:^|\\n)\\s*'+w+'\\s*(?:\\n|\\s)+'+date+'\\s*[-–—]','i');
+  const re=new RegExp('(?:^|\\n)\\s*(?:Minggu\\s+)?0?'+w+'\\s*(?:\\n|\\s)+'+date+'\\s*[-–—]','i');
   const hit=re.exec(src);if(!hit)return [];
-  const next=new RegExp('(?:^|\\n)\\s*\\d{1,2}\\s*(?:\\n|\\s)+'+date+'\\s*[-–—]','g');
+  const next=new RegExp('(?:^|\\n)\\s*(?:Minggu\\s+\\d{1,2}(?![\\d.])|\\d{1,2}\\s+'+date+'\\s*[-–—])','gi');
   next.lastIndex=hit.index+hit[0].length;
   const n=next.exec(src);
   const block=src.slice(hit.index,n?n.index:src.length);
-  const er=/\bSP\s+(\d+\.\d+\.\d+)\s*(?:\|\s*)?BT\s+(\d{1,3})(?:\s*\(Jilid\s*(\d)\))?(?:\s*\|\s*([^|\n]{3,140}))?/gi;
+  const er=/\bSP\s+(\d+\.\d+\.\d+)\s*(?:\|\s*)?BT\s+(?:m\/s\s+)?(\d{1,3})(?:\s*\(Jilid\s*(\d)\))?(?:\s*\|\s*([^|\n]{3,140}))?/gi;
   return [...block.matchAll(er)].slice(0,Math.max(1,Number(maxSessions)||5)).map((m,i)=>{
     // Word tables can put the title before SP. Never borrow it from the previous row.
     const prefix=block.slice(block.lastIndexOf('\n',m.index)+1,m.index);
@@ -2251,10 +2269,41 @@ function extractMurniWeekSessions(text='',weekNo=null,opts={}){
   const src=normalizeText(text);
   const maxSessions=Math.max(0,Number(opts.maxSessions||0));
   // Primary format: BM1-M01-S1 (RPT murni with stable session IDs)
-  const bmMarks=[...src.matchAll(/\bBM\d+\s*-\s*M(\d{2})\s*-\s*S(\d{1,2})(?!\d)/gi)];
+  const bmMarks=[...src.matchAll(/\b(?:BM|PAI|PI)\d+\s*-\s*M(\d{2})\s*-\s*S(\d{1,2})(?!\d)/gi)];
   let marks=bmMarks.map(m=>({raw:m[0],week:Number(m[1]),session:Number(m[2]),index:m.index}));
   if(!marks.length)marks=extractWorkbookMappedSessions(src,weekNo);
   if(!marks.length)marks=extractEnglishMurniTableSessions(src,weekNo);
+  // Bound labelled sessions to a single week before accepting any SP or BT.
+  const headers=opts.pai?[...src.matchAll(/^[ \t]*(?:Minggu|Week)\s*[:#-]?\s*(\d{1,2})(?![\d.])/gim)]:[];
+  if(!marks.length&&headers.length){
+    const rows=headers.flatMap((h,i)=>{
+      if(+h[1]!==+weekNo)return [];
+      const block=src.slice(h.index,headers[i+1]?.index??src.length);
+      const labels=[...block.matchAll(/^[ \t]*(?:Sesi|Session|Pelajaran|Lesson)\s*[:#-]?\s*(\d{1,2})(?![\d.])/gim)];
+      return labels.map((label,j)=>{
+        const context=block.slice(label.index,labels[j+1]?.index??block.length).trim();
+        const titleHint=context.match(/(?:^|\n)\s*Tajuk\s*:\s*([^\n|]+)/i)?.[1]?.trim();
+        const codes=extractSkSp(context).spCodes;
+        const exact=Number(label[1])>0&&codes.length===1&&(context.match(/\bBT\b/gi)||[]).length===1;
+        return {raw:exact?'M'+h[1].padStart(2,'0')+'-S'+label[1]:label[0],index:h.index+label.index,
+          week:+weekNo,session:+label[1],titleHint,context};
+      });
+    });
+    if(rows.length)marks=rows;
+    else if(/^[ \t]*(?:Sesi|Session|Pelajaran|Lesson)\s*[:#-]?\s*\d+/im.test(src))return [];
+  }
+  if(!marks.length&&headers.length){
+    const pos=headers.findIndex(h=>+h[1]===+weekNo);
+    if(pos<0||headers.filter(h=>+h[1]===+weekNo).length!==1)return [];
+    const block=src.slice(headers[pos].index,headers[pos+1]?.index??src.length);
+    // A single explicitly paired SP + textbook reference can identify a
+    // session. Do not infer session order from unlabelled subject columns.
+    const dates=block.match(/\b\d{1,2}[./-]\d{1,2}[./-]\d{4}\s*[-–—]/);
+    if(dates&&extractSkSp(block).spCodes.length===1&&(block.match(/\bBT\b/gi)||[]).length===1){
+      marks=extractMurniSummaryTableMarks('Minggu '+weekNo+'\n'+block.slice(dates.index),weekNo,1);
+    }
+    if(!marks.length)return [];
+  }
   if(!marks.length)marks=extractMurniSummaryTableMarks(src,weekNo,maxSessions||5);
   // Fallback formats when BM-M-S not found: Sesi/Lesson/Pelajaran/Nombor markers
   if(!marks.length){
@@ -2309,7 +2358,7 @@ function renderSpecialMap(cov,f){
 function weekCoverageFromRptChunks(rptChunks=[],f=currentMapFilter()){
   const byDoc=new Map();for(const x of rptChunks){if(!byDoc.has(x.document_id))byDoc.set(x.document_id,[]);byDoc.get(x.document_id).push(x)}let best=null;
   const sessionLimit=subjectRPTSessionLimit(f.subject_id);
-  for(const items of byDoc.values()){const sorted=[...items].sort((a,b)=>Number(a.chunk_no||0)-Number(b.chunk_no||0));const full=sorted.map(x=>x.content||'').join('\n');const sessions=extractMurniWeekSessions(full,f.week_no,{maxSessions:sessionLimit});if(!sessions.length)continue;const completeCount=sessions.filter(x=>x.complete).length;const activityKeys=sessions.map(x=>normalizeActivity(x.activity)).filter(Boolean);const uniqueActivities=new Set(activityKeys).size;const sourceComplete=completeCount===sessions.length;const quality=sessions.length?completeCount/sessions.length:0;const sourceTime=Date.parse(sorted[0]?.doc?.updated_at||sorted[0]?.doc?.created_at||'')||0;const score=Math.round(quality*1000)+uniqueActivities;const row={mode:'stable-session-id',enforce:true,week:f.week_no,sessions,expected:sessions.length,completeCount,uniqueActivities,sourceComplete,doc:sorted[0]?.doc,sessionLimit,score,quality,sourceTime};if(!best||row.quality>best.quality||(row.quality===best.quality&&row.sourceTime>best.sourceTime))best=row}
+  for(const items of byDoc.values()){const sorted=[...items].sort((a,b)=>Number(a.chunk_no||0)-Number(b.chunk_no||0));const full=sorted.map(x=>x.content||'').join('\n');const sessions=extractMurniWeekSessions(full,f.week_no,{maxSessions:sessionLimit,pai:typeof getSubject==='function'&&/^(?:pai|pi|pendidikan (?:agama )?islam)$/i.test(getSubject(f.subject_id)?.name||'')});if(!sessions.length)continue;const completeCount=sessions.filter(x=>x.complete).length;const activityKeys=sessions.map(x=>normalizeActivity(x.activity)).filter(Boolean);const uniqueActivities=new Set(activityKeys).size;const sourceComplete=completeCount===sessions.length;const quality=sessions.length?completeCount/sessions.length:0;const sourceTime=Date.parse(sorted[0]?.doc?.updated_at||sorted[0]?.doc?.created_at||'')||0;const score=Math.round(quality*1000)+uniqueActivities;const row={mode:'stable-session-id',enforce:true,week:f.week_no,sessions,expected:sessions.length,completeCount,uniqueActivities,sourceComplete,doc:sorted[0]?.doc,sessionLimit,score,quality,sourceTime};if(!best||row.quality>best.quality||(row.quality===best.quality&&row.sourceTime>best.sourceTime))best=row}
   const periods=[];
   for(const rows of byDoc.values()){
     const text=rows.slice().sort((a,b)=>a.chunk_no-b.chunk_no).map(x=>x.content||'').join('\n');
@@ -2382,7 +2431,7 @@ function onRptPreviewClick(e){
 }
 function renderWeekCoverage(cov=currentWeekCoverage,f=currentMapFilter()){
   const box=$('#mapWeekCoverage');if(!box)return;if(!f.subject_id){box.innerHTML='<div class="empty-small">Pilih subjek untuk semak liputan mingguan.</div>';return}
-  const en=lessonLanguage(f.subject_id)==='en';if(cov?.nonTeaching){if(!state.lessonCandidate)renderSpecialMap(cov,f);const rawText=cov?.rawWeekText||'';if(cov.conflict){box.textContent=cov.nonTeachingReason;return}box.innerHTML=`<div class="week-coverage-head"><div><div class="eyebrow">${en?'NON-TEACHING WEEK':'MINGGU BUKAN PDP BIASA'}</div><h3>${en?'No regular lesson plan required':'RPH biasa tidak perlu dijana'}</h3></div><span class="pill demo">NO RPH</span></div><div class="week-coverage-warning">⚠ ${escapeHtml(cov.nonTeachingReason||'RPT menandakan minggu ini sebagai pentaksiran, cuti atau pengurusan akhir tahun.')}</div>${rawText?`<details class="rpt-week-preview"><summary>${en?'View RPT content for Week '+f.week_no:'Lihat kandungan RPT Minggu '+f.week_no}</summary><pre class="rpt-interactive">${renderInteractiveRptText(rawText,f.week_no)}</pre></details>`:''}`;return}if(!cov||!cov.enforce){const rawText=cov?.rawWeekText||'';box.innerHTML=`<div class="week-coverage-head"><div><div class="eyebrow">${en?'WEEKLY SOURCE COVERAGE':'LIPUTAN SUMBER MINGGUAN'}</div><h3>${en?'Stable session IDs not detected':'ID sesi stabil belum dikesan'}</h3></div><span class="pill demo">INFO</span></div><p class="field-note">${en?'This Scheme of Work does not expose stable per-session IDs, so weekly completeness is not enforced.':'RPT ini tidak mempunyai ID seperti BM2-M29-S1. Sistem tidak akan meneka jumlah sesi; gunakan RPT murni untuk semakan liputan penuh.'}</p>${rawText?`<details class="rpt-week-preview"><summary>${en?'View RPT content for Week '+f.week_no:'Lihat kandungan RPT Minggu '+f.week_no}</summary><pre class="rpt-interactive">${renderInteractiveRptText(rawText,f.week_no)}</pre><p class="field-note">${en?'Click SP codes, titles or BT references to auto-fill Lesson Map fields.':'Klik kod SP, tajuk atau rujukan BT untuk auto isi medan Lesson Map.'}</p></details>`:''}`;return}
+  const en=lessonLanguage(f.subject_id)==='en';if(cov?.nonTeaching){if(!state.lessonCandidate)renderSpecialMap(cov,f);const rawText=cov?.rawWeekText||'';if(cov.conflict){box.textContent=cov.nonTeachingReason;return}box.innerHTML=`<div class="week-coverage-head"><div><div class="eyebrow">${en?'NON-TEACHING WEEK':'MINGGU BUKAN PDP BIASA'}</div><h3>${en?'No regular lesson plan required':'RPH biasa tidak perlu dijana'}</h3></div><span class="pill demo">NO RPH</span></div><div class="week-coverage-warning">⚠ ${escapeHtml(cov.nonTeachingReason||'RPT menandakan minggu ini sebagai pentaksiran, cuti atau pengurusan akhir tahun.')}</div>${rawText?`<details class="rpt-week-preview"><summary>${en?'View RPT content for Week '+f.week_no:'Lihat kandungan RPT Minggu '+f.week_no}</summary><pre class="rpt-interactive">${renderInteractiveRptText(rawText,f.week_no)}</pre></details>`:''}`;return}if(!cov||!cov.enforce){const rawText=cov?.rawWeekText||'';box.innerHTML=`<div class="week-coverage-head"><div><div class="eyebrow">${en?'WEEKLY SOURCE COVERAGE':'LIPUTAN SUMBER MINGGUAN'}</div><h3>${en?'Stable session IDs not detected':'ID sesi stabil belum dikesan'}</h3></div><span class="pill demo">INFO</span></div><p class="field-note">${en?'This Scheme of Work does not expose stable per-session IDs, so weekly completeness is not enforced.':'Semak Tahun Sesi dan minggu. Untuk padanan automatik, setiap sesi memerlukan kod SP dan halaman Buku Teks yang jelas.'}</p>${rawText?`<details class="rpt-week-preview"><summary>${en?'View RPT content for Week '+f.week_no:'Lihat kandungan RPT Minggu '+f.week_no}</summary><pre class="rpt-interactive">${renderInteractiveRptText(rawText,f.week_no)}</pre><p class="field-note">${en?'Click SP codes, titles or BT references to auto-fill Lesson Map fields.':'Klik kod SP, tajuk atau rujukan BT untuk auto isi medan Lesson Map.'}</p></details>`:''}`;return}
   const expected=cov.expected||0,complete=cov.completeCount||0,verified=cov.verifiedCount||0,ok=Boolean(cov.sourceComplete);const status=ok?(en?'RPT ANCHORS COMPLETE':'JANGKAR RPT LENGKAP'):(en?'INCOMPLETE':'BELUM LENGKAP');
   box.innerHTML=`<div class="week-coverage-head"><div><div class="eyebrow">${en?'WEEKLY SOURCE COVERAGE':'LIPUTAN SUMBER MINGGUAN'}</div><h3>${en?'Week':'Minggu'} ${f.week_no}: ${complete}/${expected} ${en?'sessions have LS + Student’s Book references':'sesi ada SK/SP + rujukan Buku Teks'}</h3><p>${verified}/${expected} ${en?'Lesson Maps verified':'Lesson Map telah disahkan'} • ${cov.uniqueActivities}/${expected} ${en?'RPT activity anchors':'jangkar aktiviti RPT'}</p></div><span class="pill ${ok?'':'demo'}">${status}</span></div><div class="week-session-grid">${cov.sessions.map(s=>{const ver=cov.verifiedSessions?.includes(s.session);const refs=[s.bt?.raw,s.ba?.raw].filter(Boolean).join(' • ');return `<button type="button" class="week-session-card ${s.complete?'ok':'miss'}${Number(f.session_no)===s.session?' active':''}" data-week-session="${s.session}"><b>S${s.session} ${s.complete?'✓':'✕'} ${escapeHtml(s.title||'')}</b><small>${s.spCodes.length?'SP '+escapeHtml(s.spCodes.join(', ')):'✕ SP'} • ${s.activity?'✓ Aktiviti RPT':'✓ Rujukan Buku Teks'}${refs?' • '+escapeHtml(refs):''}</small><span>${ver?'✓ '+(en?'Verified':'Disahkan'):(en?'○ Not verified':'○ Belum disahkan')}</span></button>`}).join('')}</div>${ok?'':`<div class="week-coverage-warning">⚠ ${en?'Verification is blocked until every RPT session in this week has a valid LS and Student’s Book reference. The actual activity is then read from the exact book page.':'Sahkan Lesson Map disekat sehingga setiap sesi RPT minggu ini mempunyai SK/SP yang sah dan rujukan Buku Teks. Aktiviti sebenar kemudian mesti dibaca daripada halaman buku yang tepat.'}</div>`}`;
   const input=$('#mapSession');if(input&&expected){input.max=String(expected);if(Number(input.value)>expected){input.value='1';f.session_no=1}}
@@ -2469,7 +2518,10 @@ async function buildLessonCandidate(request){if(!requireAuth())return;
   if(auto){
     if(weeklyCoverage.nonTeaching)return {special:true,conflict:weeklyCoverage.conflict,reason:weeklyCoverage.nonTeachingReason||'Minggu bukan PdP biasa.'};
     const sessions=weeklyCoverage.sessions||[];
-    if(!sessions.length)return {reason:'Sesi khusus tidak ditemui dalam RPT. Semak minggu atau buat pengesahan manual.'};
+    if(!sessions.length){
+      if(!rptChunks.length)return {reason:'Tiada teks RPT untuk Tahun '+f.year+' sesi '+f.academic_year+'. Semak tahun sumber dan tarikh RPH.'};
+      return {reason:'RPT sesi '+f.academic_year+' dikesan. Minggu atau sesi belum dapat dipadankan. Semak tajuk, SP dan halaman Buku Teks dalam Lesson Map.'};
+    }
     if(sessions.some(x=>x.conflicting||!new RegExp('(?:^|-)[MW]0?'+f.week_no+'-S0?'+x.session+'$','i').test(x.id)))
       return {reason:'RPT tidak menyatakan minggu dan sesi dengan jelas atau mengandungi rekod bercanggah.'};
     if(!f.session_no&&sessions.length>1)return {choices:sessions.map(x=>Number(x.session))};
@@ -2494,7 +2546,7 @@ async function buildLessonCandidate(request){if(!requireAuth())return;
   const rptTop=rptRank[0];const rptRaw=exactRptSession?.context||(structured?[structured.title,structured.sk,structured.sp,structured.objective,structured.success_criteria,structured.suggested_activities].filter(Boolean).join('\n'):rptTop?.ctx||'');
   if(!rptRaw&&!auto){
     invalidateLessonAnalysis('silent');
-    const msg=!rptChunks.length?'Teks RPT tidak tersedia. Semak fail dan OCR dalam Sumber.':'Minggu '+f.week_no+' tidak dapat dipadankan dalam RPT. Semak nombor minggu dan kandungan fail.';
+    const msg=!rptChunks.length?'Tiada teks RPT untuk Tahun '+f.year+' sesi '+f.academic_year+'. Semak Tahun Sesi dalam Sumber.':'Minggu '+f.week_no+' tidak dapat dipadankan dalam RPT. Semak nombor minggu dan kandungan fail.';
     $('#mapAccuracyGate').textContent=msg;
     $('#mapEvidence').textContent=msg;
     return toast(msg,5500);
@@ -2586,11 +2638,7 @@ function renderRphLessonOptions(){
 
   if(!el)return;
 
-  const ay=Number(
-    cls?.academic_year||
-    String($('#rphDate')?.value||today).slice(0,4)||
-    new Date().getFullYear()
-  );
+  const ay=rphSourceYear(cls,sub,$('#rphDate')?.value||today);
 
   const maps=state.lessonMaps
     .filter(x=>
@@ -2699,7 +2747,7 @@ function timetableLessonRoute(classId,subjectId,date){
 function timetableLessonOrdinal(classId,subjectId,date){return timetableLessonRoute(classId,subjectId,date).session_no}
 function selectVerifiedLessonMap(classId,subjectId,week,date){
   const cls=getClass(classId),chosen=$('#rphLessonMap')?.value;
-  const ay=Number(cls?.academic_year||String(date||today).slice(0,4)||new Date().getFullYear());
+  const ay=rphSourceYear(cls,subjectId,date||today);
   const maps=state.lessonMaps.filter(x=>x.subject_id===subjectId&&Number(x.year)===Number(cls?.year)&&Number(x.academic_year)===ay&&Number(x.week_no)===Number(week)&&x.verification_status==='verified').sort((a,b)=>Number(a.session_no)-Number(b.session_no));
   if(!maps.length)return null;
   const route=timetableLessonRoute(classId,subjectId,date);
@@ -3279,7 +3327,7 @@ async function ensureDriveFolder(token,name,parentId='root'){const q=`name='${dr
 async function uploadBlobToDrive(token,blob,name,parentId){const boundary='erph_'+Math.random().toString(36).slice(2);const meta=JSON.stringify({name,mimeType:DOCX_MIME,parents:[parentId]});const body=new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${DOCX_MIME}\r\n\r\n`,blob,`\r\n--${boundary}--`],{type:`multipart/related; boundary=${boundary}`});const r=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':`multipart/related; boundary=${boundary}`},body});if(!r.ok){let msg='';try{msg=(await r.json())?.error?.message||''}catch{}throw new Error(msg||`Google Drive HTTP ${r.status}`)}return await r.json()}
 function driveFolderParts(ctx){
   const cls=getClass(ctx.classId),sub=getSubject(ctx.subjectId);
-  const academicYear=String(cls?.academic_year||String(ctx.date||today).slice(0,4)||new Date().getFullYear());
+  const academicYear=String(ctx.map?.academic_year||cls?.academic_year||String(ctx.date||today).slice(0,4)||new Date().getFullYear());
   const yearLevel=`Tahun ${cls?.year||'Tidak Ditetapkan'}`;
   const className=String(cls?.name||'Kelas Tidak Ditetapkan').trim();
   const weekName=`Minggu ${ctx.week||'Tidak Ditetapkan'}`;
@@ -6082,6 +6130,17 @@ function autoMapPayload(f,c){
     'textbook_page_start','textbook_page_end','activity_book_ref','progression_stage','source_document_ids'])p[key]=c[key];
   return p;
 }
+// A reused class can still carry last year's academic_year. Prefer the
+// teaching date when its subject and year level have a matching RPT or map.
+function rphSourceYear(cls,subjectId,date){
+  const year=Number(String(date||'').slice(0,4));
+  const prior=Number(cls?.academic_year);
+  if(!year)return prior||new Date().getFullYear();
+  if(!prior||year===prior)return year;
+  const matches=x=>x.subject_id===subjectId&&Number(x.year)===Number(cls.year)&&Number(x.academic_year)===year;
+  return (state.sources||[]).some(x=>x.source_type==='rpt'&&matches(x))||
+    (state.lessonMaps||[]).some(matches)?year:prior;
+}
 async function prepareRphMap({cls,subjectId,week,date,route,schedule,signal,selection}){
   let original=selection();
   const user=state.user,client=state.client;
@@ -6092,7 +6151,7 @@ async function prepareRphMap({cls,subjectId,week,date,route,schedule,signal,sele
   };
   check();
   const field=$('#rphLessonMap'),chosen=field.value;
-  const f={subject_id:subjectId,year:Number(cls.year),academic_year:Number(cls.academic_year||date.slice(0,4)),week_no:week};
+  const f={subject_id:subjectId,year:Number(cls.year),academic_year:rphSourceYear(cls,subjectId,date),week_no:week};
   const matches=x=>x.subject_id===subjectId&&Number(x.year)===f.year&&Number(x.academic_year)===f.academic_year&&Number(x.week_no)===week;
   const existing=state.lessonMaps.filter(matches);
   const picked=existing.find(x=>x.id===chosen);
@@ -6901,7 +6960,7 @@ const accountDlg=$('#accountDialog');
 $('#authButton').addEventListener('click',()=>{if(!state.user)return lockApp('Sila login dahulu.');applyRoleUi();accountDlg.showModal()});
 $('#signOut').addEventListener('click',async()=>{if(!state.client)return;await endSessionLog('logout');const {error}=await state.client.auth.signOut({scope:'local'});if(error)return toast('Log keluar gagal: '+error.message);accountDlg.close();state.user=null;state.profile=null;state.access=null;lockApp('Anda telah log keluar. Login semula dengan Google DELIMa.');setGateStatus('Anda telah log keluar.','ok')});
 
-const RPH_RUNTIME_RELEASE='20270101i';
+const RPH_RUNTIME_RELEASE='20270101j';
 function ensureRphRuntimeBadge(){
   const btn=$('#generateRph');
   if(!btn||document.getElementById('rphRuntimeBadge'))return;

@@ -23,7 +23,7 @@
   window.selectVerifiedLessonMap=function(classId,subjectId,week,date){
     const cls=typeof getClass==='function'?getClass(classId):null;
     const chosen=document.querySelector('#rphLessonMap')?.value;
-    const ay=Number(cls?.academic_year||String(date||today).slice(0,4)||new Date().getFullYear());
+    const ay=rphSourceYear(cls,subjectId,date||today);
     const maps=state.lessonMaps.filter(x=>
       x.subject_id===subjectId&&Number(x.year)===Number(cls?.year)&&
       Number(x.academic_year)===ay&&Number(x.week_no)===Number(week)&&hasEvidence(x)
@@ -96,7 +96,7 @@
     const el=document.querySelector('#rphLessonMap');
     if(!el)return;
     const route=timetableLessonRoute(cls?.id,sub,document.querySelector('#rphDate')?.value);
-    const ay=Number(cls?.academic_year||String(document.querySelector('#rphDate')?.value||today).slice(0,4)||new Date().getFullYear());
+    const ay=rphSourceYear(cls,sub,document.querySelector('#rphDate')?.value||today);
     const maps=state.lessonMaps.filter(x=>
       x.subject_id===sub&&Number(x.year)===Number(cls?.year)&&
       Number(x.academic_year)===ay&&Number(x.week_no)===week&&hasEvidence(x)

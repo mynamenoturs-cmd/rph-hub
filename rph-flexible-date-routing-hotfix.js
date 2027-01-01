@@ -28,11 +28,11 @@ function classInfo(classId){
   try{if(typeof root.getClass==='function')return root.getClass(classId)||null}catch{}
   return (appState()?.classes||[]).find(x=>String(x.id||'')===String(classId||''))||null;
 }
-function academicYearFor(classId,date=''){
-  const cls=classInfo(classId);return Number(cls?.academic_year||String(date||'').slice(0,4)||new Date().getFullYear());
+function academicYearFor(classId,date='',subjectId){
+  const cls=classInfo(classId);return root.rphSourceYear(cls,subjectId,date);
 }
 function weeklyEntries(classId,subjectId,date=''){
-  const st=appState()||{},ay=academicYearFor(classId,date),uid=st.user?.id;
+  const st=appState()||{},ay=academicYearFor(classId,date,subjectId),uid=st.user?.id;
   return mergeTeachingBlocks((st.timetable||[]).filter(x=>
     String(x.class_id||'')===String(classId||'')&&
     String(x.subject_id||'')===String(subjectId||'')&&
@@ -44,7 +44,7 @@ function mapDispositionBlocked(map){
   try{return !!root.lessonMapWeekDisposition?.(map)?.blocked}catch{return false}
 }
 function scopedMaps(classId,subjectId,week,date=''){
-  const cls=classInfo(classId),ay=academicYearFor(classId,date);
+  const cls=classInfo(classId),ay=academicYearFor(classId,date,subjectId);
   return (appState()?.lessonMaps||[]).filter(x=>
     String(x.subject_id||'')===String(subjectId||'')&&
     Number(x.year)===Number(cls?.year||0)&&

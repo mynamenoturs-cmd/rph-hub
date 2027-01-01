@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="hub-book-192.png">
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style-v03334.css" />
-  <link rel="stylesheet" href="style-premium.css?v=20270101i" />
+  <link rel="stylesheet" href="style-premium.css?v=20270101j" />
   <script async src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" integrity="sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
   <script async src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
@@ -20,9 +20,9 @@
   <script async src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <link rel="stylesheet" href="hub-display.css?v=20270101i">
-  <link rel="stylesheet" href="workspace.css?v=20270101i">
-  <link rel="stylesheet" href="aurora.css?v=20270101i">
+  <link rel="stylesheet" href="hub-display.css?v=20270101j">
+  <link rel="stylesheet" href="workspace.css?v=20270101j">
+  <link rel="stylesheet" href="aurora.css?v=20270101j">
   <style>
     html:has(#hubLaunch:not([hidden])){background:#0b1223}
     #hubLaunch[hidden]{display:none!important}
@@ -56,7 +56,7 @@
     #installGuide small{display:block;margin-top:16px;font-size:.85rem}
     body.midnight #installGuide{color:#edf4ff;background:#132039}
   </style>
-<link rel="stylesheet" href="storage-monitor.css?v=20270101i">
+<link rel="stylesheet" href="storage-monitor.css?v=20270101j">
 </head>
 <body class="auth-locked">
   <div id="hubLaunch" hidden>
@@ -158,7 +158,7 @@
         <p id="authGateMessage">Sila login sebelum mengakses RPH, data murid, Transit PBD, semakan buku dan fail sumber.</p>
         <button id="gateGoogleLogin" disabled type="button" class="google-login auth-primary"><span class="google-g">G</span><span>Teruskan dengan Google DELIMa</span></button>
         <div id="gateStatus" role="status" class="auth-status">Menyediakan log masuk DELIMa…</div>
-        <a id="gateRetry" href="./?login=20270101i">Muat semula jika tersekat</a>
+        <a id="gateRetry" href="./?login=20270101j">Muat semula jika tersekat</a>
         <a id="gateDirect" hidden>Teruskan ke Google</a>
         <button type="button" id="gateInstall" class="ghost" data-install-hub hidden><img src="hub-book-192.png" width="28" height="28" alt="">Pasang aplikasi</button>
         <small>Hanya ID DELIMa guru <b>g-...@moe-dl.edu.my</b> dibenarkan. Akaun baharu akan berstatus <b>Menunggu Kelulusan Admin</b> sehingga diluluskan.</small>
@@ -216,7 +216,7 @@
       <small>Sudah dipasang? Buka ikon buku dan kristal pada skrin utama. Log masuk DELIMa masih diperlukan.</small>
     </form>
   </dialog>
-  <script async src="rph-install.js?v=20270101i"></script>
+  <script async src="rph-install.js?v=20270101j"></script>
 
 
   <header class="topbar">
@@ -307,7 +307,7 @@
       <div class="card filters source-filter">
         <label>Subjek<select id="sourceSubject"></select></label>
         <label>Tahun Murid<select id="sourceYear"><option value="1">Tahun 1</option><option value="2">Tahun 2</option><option value="3">Tahun 3</option><option value="4">Tahun 4</option><option value="5">Tahun 5</option><option value="6">Tahun 6</option></select></label>
-        <label>Tahun Sesi<input id="sourceAcademicYear" type="number" min="2020" max="2100" value="2026"></label>
+        <label>Tahun Sesi<input id="sourceAcademicYear" type="number" min="2020" max="2100"></label>
         <label>Kelas (opsyenal)<select id="sourceClass"><option value="">Semua kelas</option></select></label>
         <div class="align-end"><button class="ghost" data-go="setupdata">+ Tambah Subjek/Kelas</button></div>
       </div>
@@ -427,7 +427,7 @@
       <div class="card filters lesson-filter">
         <label>Subjek<select id="mapSubject"></select></label>
         <label>Tahun<select id="mapYear"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
-        <label>Tahun Sesi<input id="mapAcademicYear" type="number" min="2020" max="2100" value="2026"></label>
+        <label>Tahun Sesi<input id="mapAcademicYear" type="number" min="2020" max="2100"></label>
         <label>Minggu<input id="mapWeek" type="number" min="1" max="53" value="1"></label>
         <label>Sesi Minggu<input id="mapSession" type="number" min="1" max="10" value="1"></label>
         <button id="buildLessonCandidate" class="primary align-end">Analisis Sumber</button>
@@ -508,7 +508,7 @@
           </div>
           <small id="rphModeInfo" aria-live="polite">Jana draf baharu daripada sumber sesi tanpa templat Library.</small>
         </fieldset>
-        <div id="ownWarning" role="status">Pilihan Gemini dan GPT belum dimuatkan. <a href="./?update=20270101i">Muat semula selepas simpan draf</a></div>
+        <div id="ownWarning" role="status">Pilihan Gemini dan GPT belum dimuatkan. <a href="./?update=20270101j">Muat semula selepas simpan draf</a></div>
         <details class="desk-row" id="aiSettings">
           <summary>Tetapan AI <span id="planSummary">Xyrus · Balanced · Standard</span><span id="personalBrief" hidden></span></summary>
         <fieldset id="ownAI" class="desk-row" hidden>
@@ -717,13 +717,13 @@
 
   <script>window.portalBoot?.step(24,"Memuatkan modul portal…")</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous"></script>
-  <script src="rph-connection.js?v=20270101i"></script>
-  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20270101i"></script>
-  <script src="storage-monitor.js?v=20270101i"></script>
-  <script src="rph-weekly.js?v=20270101i"></script>
-  <script src="rph-plan.js?v=20270101i"></script>
-  <script src="rph-workspace.js?v=20270101i"></script>
-  <script src="rph-personal.js?v=20270101i"></script>
-  <script src="hub-display.js?v=20270101i"></script>
+  <script src="rph-connection.js?v=20270101j"></script>
+  <script src="app-v03334.js?v=safe-history-20261009j&amp;bm2-parity=20261010b&amp;hermes-backend=20261011e&amp;fusion=20270101j"></script>
+  <script src="storage-monitor.js?v=20270101j"></script>
+  <script src="rph-weekly.js?v=20270101j"></script>
+  <script src="rph-plan.js?v=20270101j"></script>
+  <script src="rph-workspace.js?v=20270101j"></script>
+  <script src="rph-personal.js?v=20270101j"></script>
+  <script src="hub-display.js?v=20270101j"></script>
 </body>
 </html>
