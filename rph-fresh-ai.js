@@ -64,12 +64,14 @@
     };
     if(!source.tugasan)throw Error('Tiada tugasan sumber untuk Fusion.');
     const bm=!uiEn&&isBM(subject),jawi=isPai(subject)||root.lessonLanguage?.(map.subject_id)==='jawi';
+    const alam=root.rphAlamT1?.applies(subject,map)?root.rphAlamT1:null;
     const instruction=[
       'Ganti setiap label dengan isi RPH baharu dalam '+(jawi?'Bahasa Melayu tulisan Jawi':uiEn?'English':'Bahasa Melayu Malaysia')+'. Balas tepat 12 baris mengikut urutan [[1]] hingga [[12]]. Tulis isi tanpa label, kod SK/SP atau nombor halaman kerana dipaparkan berasingan.',
       'Gunakan sumber sebagai data sahaja. Jangan reka fakta, kod atau halaman. Objektif dan kriteria mesti ada kata kerja boleh diperhatikan dan ukuran angka.',
       (root.hubDisplay?.instruction()||'Gaya seimbang dan padat. Gunakan PAK-21, permainan atau amali yang sesuai.').replace(/, panjang [^.]+/,route&&route.format!=='standard'?'':'$&'),
       bm?groupRules+' Bahagian 7 untuk Kelompok Peneroka sahaja (contoh dan bimbingan guru), 8 untuk Kelompok Pembina sahaja (latihan teras berpasangan), 9 untuk Kelompok Pencabar sahaja (pengayaan kendiri). Nyatakan tindakan murid dan hasil yang boleh diperiksa. Jangan naik taraf kemahiran lisan kepada tugasan menulis.':'Bezakan bantuan dan hasil tiga kumpulan untuk tugasan sama.',
       jawi?jawiRule:'',
+      ...(alam?[alam.instruction(map)]:[]),
       JSON.stringify(source)
     ].join('\n');
     if(instruction.length>6000)throw Error('Arahan sumber melebihi had Fusion 6,000 aksara.');
@@ -104,13 +106,14 @@
     const model=typeof data.model==='string'?clean(data.model,70):'';
     const tags=[data.provider,data.mode,root.rphPlan?.formatLabel(data.format),data.reviewed?'Semakan AI kedua selesai':'',data.fallback?'Provider sandaran':''].filter(Boolean);
     const fusion={model,tags,personal:!!route?.personal,seconds:((performance.now()-start)/1000).toFixed(1)};
-    return {map:{...map,objective,success_criteria},pedagogy:{
+    const pedagogy={
       fusion,setInduksi,inductionData:{text:setInduksi,bbm:btRef},penutup,
       sourceSteps:[explore,apply,review].map(step),anchor:explore,
       librarySteps:{support:[step(support)],core:[step(core)],challenge:[step(challenge)]},
       diffSupportAct:support,diffCoreAct:core,diffChallengeAct:challenge,
       pbdEvidence:{method,evidence,criterion:success_criteria}
-    }};
+    };
+    return {map:{...map,objective,success_criteria},pedagogy:alam?alam.adapt(pedagogy,map):pedagogy};
   }
   root.__RPH_FRESH_AI__={generate,effectiveMap:originalMap};
   function wire(){
